@@ -9,6 +9,8 @@ const LIFE_WARN = 20, LIFE_CRIT = 10
 const DEFAULT_TH = { warn: 75, crit: 90 }
 const TOP = ["capacity", "attention", "hosts"]
 const lifeLevel = (life: number): Level => (life <= LIFE_CRIT ? "crit" : life <= LIFE_WARN ? "warn" : "ok")
+/** Hours left at the wear rate so far; none before the disk has worn at all. */
+export const hoursLeft = (life?: number | null, hours?: number | null) => (life == null || !hours || life >= 100 ? null : (hours * life) / (100 - life))
 const powerOn = (h?: number | null) => (h == null ? "—" : h >= 8760 ? t("{n} years", { n: fmt.num(h / 8760) }) : t("{n} days", { n: Math.round(h / 24) }))
 
 /** Total space of file systems. The datasets of a ZFS pool share its free space, so that counts once. */
@@ -64,7 +66,7 @@ export function DiskCards({ disks, hosts }: { disks: any[]; hosts?: boolean }) {
           {d.reason && <p className="text-[13px] text-fg2">{tn(d.reason)}</p>}
           {d.life_left_pct != null && (
             <div>
-              <div className="mb-1 flex justify-between text-xs text-fg2"><span>{t("Life left")}</span><span>{d.life_left_pct} %</span></div>
+              <div className="mb-1 flex justify-between text-xs text-fg2"><span>{t("Life left")}</span><span title={t("At the wear rate so far")}>{d.life_left_pct} %{hoursLeft(d.life_left_pct, d.power_on_hours) != null && ` · ≈ ${powerOn(hoursLeft(d.life_left_pct, d.power_on_hours))}`}</span></div>
               <div className="h-2 overflow-hidden rounded-full bg-surface"><div className={`h-full rounded-full ${levelBg[lifeLevel(d.life_left_pct)]}`} style={{ width: `${d.life_left_pct}%` }} /></div>
             </div>
           )}

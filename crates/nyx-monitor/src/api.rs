@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 12] = ["thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "proxmox", "nextdns", "updates", "map_layout", "probe_dns", "charts", "monitor_dashboard"];
+const SETTINGS: [&str; 13] = ["thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "proxmox", "nextdns", "updates", "map_layout", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
 const MAX_POINTS: usize = 400;
 
 fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
@@ -141,12 +141,15 @@ struct NewHost {
 }
 
 /// `relay` is the relay key, given only when `public_url` is the Cloudflare relay.
-fn install_info(public_url: &str, token: &str, key: &str, kind: &str, ct: bool, relay: Option<&str>) -> Value {
+/// `dns` is the `agent_dns` setting, so that a new agent starts with it.
+fn install_info(public_url: &str, token: &str, key: &str, kind: &str, ct: bool, relay: Option<&str>, dns: &[std::net::IpAddr]) -> Value {
     let flag = if ct { " --ct-autoinstall" } else { "" };
     let relay_flag = relay.map(|k| format!(" --relay-key {k}")).unwrap_or_default();
+    let dns: Vec<String> = dns.iter().map(ToString::to_string).collect();
+    let dns_flag = if dns.is_empty() { String::new() } else { format!(" --dns {}", dns.join(",")) };
     let mut info = json!({
-        "curl": format!("curl -fsSL {public_url}/install.sh | sudo sh -s -- --url {public_url} --token {token} --key {key} --kind {kind}{flag}{relay_flag}"),
-        "ansible": {"nyx_agent_url": public_url, "nyx_agent_token": token, "nyx_agent_key": key, "nyx_agent_kind": kind, "nyx_agent_ct_autoinstall": ct},
+        "curl": format!("curl -fsSL {public_url}/install.sh | sudo sh -s -- --url {public_url} --token {token} --key {key} --kind {kind}{flag}{dns_flag}{relay_flag}"),
+        "ansible": {"nyx_agent_url": public_url, "nyx_agent_token": token, "nyx_agent_key": key, "nyx_agent_kind": kind, "nyx_agent_ct_autoinstall": ct, "nyx_agent_dns": dns},
     });
     if let Some(k) = relay {
         info["ansible"]["nyx_agent_relay_key"] = k.into();
@@ -172,7 +175,8 @@ async fn add_host(_: Session, State(app): State<Arc<App>>, Json(b): Json<NewHost
     }
     let (token, key, id) = ingest::create_host(&app, b.name.trim(), kind.as_str(), &b.parent, 0, ct, "").await?;
     let env = &app.core.env;
-    let mut info = install_info(&env.public_url, &token, &key, kind.as_str(), ct, relay_key(env, &env.public_url));
+    let dns = app.lock().agent_dns.clone();
+    let mut info = install_info(&env.public_url, &token, &key, kind.as_str(), ct, relay_key(env, &env.public_url), &dns);
     info["id"] = id.into();
     Ok(Json(info))
 }
@@ -197,7 +201,7 @@ async fn install_line(_: Session, State(app): State<Arc<App>>, Path(id): Path<St
     let url = agent_url(q.url.as_deref(), &app.core.env.public_url)?;
     let st = app.lock();
     let h = st.hosts.get(&id).ok_or_else(ApiError::not_found)?;
-    Ok(Json(install_info(&url, &h.token, &h.key, &h.kind, h.ct_autoinstall, relay_key(&app.core.env, &url))))
+    Ok(Json(install_info(&url, &h.token, &h.key, &h.kind, h.ct_autoinstall, relay_key(&app.core.env, &url), &st.agent_dns)))
 }
 
 async fn delete_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -564,7 +568,7 @@ async fn get_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<St
 
 async fn put_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<String>, Json(v): Json<Value>) -> ApiResult<Json<Value>> {
     check_setting(&key)?;
-    if key == "probe_dns" {
+    if key == "probe_dns" || key == "agent_dns" {
         crate::probes::parse_servers(v["servers"].as_str().unwrap_or_default()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     }
     app.core.pb.set_setting(&key, &v).await?;

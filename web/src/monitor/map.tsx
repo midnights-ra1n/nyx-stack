@@ -1,4 +1,4 @@
-import { HomeModernIcon, ServerIcon, SignalIcon } from "@heroicons/react/24/outline"
+import { GlobeAltIcon, HomeModernIcon, ServerIcon, SignalIcon } from "@heroicons/react/24/outline"
 import { useRef, useState } from "react"
 import { MapControls, matches, useFullscreen, usePanZoom, zoomed } from "../ui/canvas"
 import { Button, Empty, ErrorNote, Status } from "../ui/components"
@@ -19,10 +19,10 @@ interface At { x: number; y: number }
 export { zoomed }
 
 /** Each node is a card; columns of cards fan out from the hub, on both of its sides. */
-const CARD_W = 184, CARD_H = 52, HUB_R = 38
+const CARD_W = 212, CARD_H = 64, HUB_R = 38
 /** A card and the room its connector needs to bend. */
-const COLUMN = 272
-const ROW = 68
+const COLUMN = 300
+const ROW = 84
 const PADDING = 40
 const STATES: Level[] = ["ok", "warn", "crit", "off"]
 /** Seconds a dot takes to run one dash along a connector: an alert hurries. */
@@ -83,6 +83,19 @@ export function family(nodes: Pick<MapNode, "parent">[], i: number) {
   return out
 }
 
+/** Box around a host and everything it runs, from where the cards actually are. */
+export function frameOf(at: At[], members: Iterable<number>) {
+  const pts = [...members].map((i) => at[i])
+  const x = Math.min(...pts.map((p) => p.x)) - CARD_W / 2 - 12, y = Math.min(...pts.map((p) => p.y)) - CARD_H / 2 - 12
+  return { x, y, w: Math.max(...pts.map((p) => p.x)) + CARD_W / 2 + 12 - x, h: Math.max(...pts.map((p) => p.y)) + CARD_H / 2 + 12 - y }
+}
+
+/** The figures a card has room for, from what the server sent: none on a public page. */
+export function figures(detail?: Record<string, string | null>) {
+  return ([["CPU", detail?.CPU], ["RAM", detail?.Memory], ["", detail?.Temperature], ["", detail?.Latency]] as const)
+    .filter(([, v]) => v).map(([k, v]) => (k ? `${k} ${v}` : v)).join(" · ")
+}
+
 /** How many hops from the hub, so that cards pop in ring after ring. */
 const depthOf = (nodes: MapNode[], i: number) => {
   let d = 1
@@ -90,7 +103,10 @@ const depthOf = (nodes: MapNode[], i: number) => {
   return d
 }
 
-const ICONS: Record<string, any> = { ...HOST_TYPES, probe: { label: "Probe", icon: SignalIcon } }
+/** `internet` is the node that VPS and hosts at a public address hang from, outside the homelab. */
+const ICONS: Record<string, any> = { ...HOST_TYPES, probe: { label: "Probe", icon: SignalIcon }, internet: { label: "External providers", icon: GlobeAltIcon } }
+/** The icon tile takes the colour of the kind of thing, as on the manager's map; the state has the border and the dot. */
+const FAMILY: Record<string, string> = { proxmox: "text-accent", physical: "text-accent", vm: "text-s3", ct: "text-s3", oci: "text-s3", vps: "text-s4", internet: "text-s4", probe: "text-info" }
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 const stroke = (l: Level) => (l === "ok" ? "var(--color-line2)" : `var(--color-${l})`)
 
@@ -118,7 +134,9 @@ function Connector({ d, from, to, state, lit, hot, delay, label }: ReturnType<ty
 
 function Card({ at, n, dim, mark, delay, onDown, onShow, onHide }: { at: At; n: MapNode; dim?: boolean; mark?: boolean; delay: number; onDown?: (e: React.PointerEvent) => void; onShow?: () => void; onHide?: () => void }) {
   const I = ICONS[n.type]?.icon ?? ServerIcon
-  const sub = n.detail?.Address ?? n.detail?.Target ?? t(ICONS[n.type]?.label ?? n.type)
+  const address = n.detail?.Address ?? n.detail?.Target
+  const kind = t(ICONS[n.type]?.label ?? n.type)
+  const third = n.state === "off" ? t("Offline") : figures(n.detail) || (address ? kind : "")
   const [w, h] = [CARD_W, CARD_H]
   const box = { x: -w / 2, y: -h / 2, width: w, height: h, rx: 12 }
   return (
@@ -128,10 +146,13 @@ function Card({ at, n, dim, mark, delay, onDown, onShow, onHide }: { at: At; n: 
         {n.state === "crit" && <rect {...box} fill="none" stroke="var(--color-crit)" strokeWidth={2} className="map-ping" />}
         {mark && <rect x={box.x - 6} y={box.y - 6} width={w + 12} height={h + 12} rx={16} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeDasharray="4 3" />}
         <rect {...box} fill="var(--color-surface)" stroke={stroke(n.state)} strokeOpacity={n.state === "ok" ? 0.6 : 1} strokeWidth={1.5} className="card" />
-        <rect x={box.x + 8} y={-18} width={36} height={36} rx={9} fill={`var(--color-${n.state})`} fillOpacity={0.16} />
-        <I x={box.x + 16} y={-10} width={20} height={20} className={levelText[n.state]} />
-        <text x={box.x + 54} y={-3} fontSize={13} fontWeight={500} fill="var(--color-fg)">{short(n.label, 17)}</text>
-        <text x={box.x + 54} y={14} fontSize={11} fill="var(--color-fg3)">{short(sub, 21)}</text>
+        <g className={FAMILY[n.type] ?? "text-fg2"}>
+          <rect x={box.x + 10} y={-18} width={36} height={36} rx={9} fill="currentColor" fillOpacity={0.16} />
+          <I x={box.x + 18} y={-10} width={20} height={20} />
+        </g>
+        <text x={box.x + 56} y={third ? -9 : -3} fontSize={13} fontWeight={500} fill="var(--color-fg)">{short(n.label, 19)}</text>
+        <text x={box.x + 56} y={third ? 7 : 14} fontSize={11} fill="var(--color-fg3)" fontFamily={address ? "var(--font-mono, monospace)" : undefined}>{short(address ?? kind, 22)}</text>
+        {third && <text x={box.x + 56} y={23} fontSize={10.5} fill={n.state === "off" ? "var(--color-off)" : "var(--color-fg2)"}>{short(third, 28)}</text>}
         <circle cx={w / 2 - 12} cy={box.y + 12} r={4} fill={`var(--color-${n.state})`} />
       </g>
     </g>
@@ -220,6 +241,12 @@ export function LiveMap({ nodes, still, onMove }: { nodes: MapNode[]; still?: bo
           className={`size-full select-none outline-none ${still ? "pointer-events-none" : `cursor-grab active:cursor-grabbing ${onMove ? "touch-none" : "touch-pan-y"}`}`} role="group" aria-label={t("Map of the homelab")}
           onPointerDown={zoom.handlers.onPointerDown} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <g ref={inner} transform={zoom.transform}>
+            {nodes.map((n, i) => {
+              if (!nodes.some((c) => c.parent === i)) return null
+              const at = nodes.map((_, j) => pos(j))
+              const f = frameOf(at, [...family(nodes, i)].filter((j) => j === i || depthOf(nodes, j) > depthOf(nodes, i)))
+              return <rect key={`f${n.id ?? i}`} x={f.x} y={f.y} width={f.w} height={f.h} rx={16} fill="var(--color-bg)" fillOpacity={0.5} stroke="var(--color-line)" opacity={lit(i) ? 1 : 0.3} className="pointer-events-none transition-opacity" />
+            })}
             {nodes.map((n, i) => {
               const [a, aw] = n.parent == null ? [{ x: 0, y: 0 }, HUB_R * 2] : [pos(n.parent), CARD_W]
               const on = lit(i) && (n.parent == null || lit(n.parent))

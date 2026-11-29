@@ -226,6 +226,8 @@ pub struct Host {
     /// For a VM with its own agent: the VMID it has on its Proxmox host, 0 until found.
     pub guest_vmid: u32,
     pub ct_autoinstall: bool,
+    /// Proxmox only: VMIDs of the containers left without an agent, see `known_cts`.
+    pub ct_known: Option<Vec<u32>>,
     pub hostname: String,
     pub ip: String,
     pub os: String,
@@ -340,6 +342,7 @@ impl Host {
             vmid: r["vmid"].as_u64().unwrap_or(0) as u32,
             guest_vmid: r["guest_vmid"].as_u64().unwrap_or(0) as u32,
             ct_autoinstall: r["ct_autoinstall"].as_bool().unwrap_or(false),
+            ct_known: serde_json::from_value(r["ct_known"].clone()).unwrap_or_default(),
             hostname: s("hostname"),
             ip: Some(s("ip")).filter(|ip| !is_vpn_ip(ip)).unwrap_or_default(),
             os: s("os"),
@@ -499,6 +502,8 @@ pub struct State {
     pub power_problems: HashMap<String, String>,
     /// Where nodes were placed on the map, by id. In memory as public pages read it.
     pub map_layout: Value,
+    /// The `agent_dns` setting: servers every new agent resolves the monitor through.
+    pub agent_dns: Vec<std::net::IpAddr>,
     /// Version of the agents fetched from GitHub, while beta agents are on.
     pub beta_agent: Option<String>,
     pub uptime: crate::pages::Uptime,
@@ -579,7 +584,9 @@ impl App {
         let map_layout = self.core.pb.setting("map_layout").await?.unwrap_or_default();
         let probe_dns = self.core.pb.setting("probe_dns").await?.unwrap_or_default();
         *self.probes.dns.write().unwrap() = crate::probes::parse_servers(probe_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
+        let agent_dns = self.core.pb.setting("agent_dns").await?.unwrap_or_default();
         let mut st = self.lock();
+        st.agent_dns = crate::probes::parse_servers(agent_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
         st.map_layout = map_layout;
         st.thresholds = thresholds;
         st.maintenance = maintenance;
@@ -889,6 +896,7 @@ impl State {
         }
 
         if is_vpn_ip(&r.ip) { r.ip.clear(); } // Older agents can report a mesh address.
+        if r.kind == HostKind::Lxc { r.temp_c = None; } // The host's sensors, as older agents read them.
         merge_vpn(&mut live.vpn, std::mem::take(&mut r.vpn), now);
 
         let disk = r.disks.iter().map(|d| pct(d.used, d.total)).fold(0.0, f32::max);

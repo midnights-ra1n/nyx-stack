@@ -55,6 +55,8 @@ pub struct Collector {
     repos_every: Every,
     last_guests: Instant,
     detected: Option<HostKind>,
+    /// Inside a container: its cgroup's CPU time at the last report, and when.
+    cgroup_cpu: Option<(u64, Instant)>,
     containers: Option<Vec<Container>>,
     /// CPU counters of each container at the last report: its own, then the whole system's.
     container_cpu: HashMap<String, (u64, u64)>,
@@ -88,6 +90,7 @@ impl Collector {
             repos_every: Every(RARE, None),
             last_guests: Instant::now(),
             detected: detected_kind(),
+            cgroup_cpu: None,
             containers: None,
             container_cpu: HashMap::new(),
             services: None,
@@ -165,6 +168,8 @@ impl Collector {
         let tx: u64 = real().map(|(_, d)| d.transmitted()).sum();
 
         let kind = effective_kind(cfg.kind, self.detected);
+        let in_ct = self.detected == Some(HostKind::Lxc);
+        let cpu_pct = if in_ct { self.cgroup_cpu_pct() } else { None }.unwrap_or_else(|| self.sys.global_cpu_usage());
         let mut r = Report {
             agent_version: env!("CARGO_PKG_VERSION").into(),
             hostname: System::host_name().unwrap_or_default(),
@@ -176,7 +181,7 @@ impl Collector {
             ct_autoinstall: cfg.ct_autoinstall,
             dns: cfg.dns.iter().map(ToString::to_string).collect(),
             uptime_s: System::uptime().unwrap_or(0),
-            cpu_pct: self.sys.global_cpu_usage(),
+            cpu_pct,
             mem_used: self.sys.used_memory(),
             mem_total: self.sys.total_memory(),
             swap_used: self.sys.used_swap(),
@@ -184,7 +189,8 @@ impl Collector {
             net_rx_bps: (rx as f64 / secs) as u64,
             net_tx_bps: (tx as f64 / secs) as u64,
             disks: real_disks(&self.disks),
-            temp_c: self.temps.iter().filter_map(|c| c.temperature()).filter(|t| t.is_finite() && *t > 0.0).reduce(f32::max),
+            // A container sees the sensors of its host, which reports them itself.
+            temp_c: if in_ct { None } else { self.temps.iter().filter_map(|c| c.temperature()).filter(|t| t.is_finite() && *t > 0.0).reduce(f32::max) },
             vpn: vpn_links(&self.nets, secs),
             logs: std::mem::take(&mut self.pending_logs),
             results: std::mem::take(&mut self.pending_results),
@@ -230,6 +236,28 @@ impl Collector {
         }
         r
     }
+
+    /// `/proc/stat` in a container is the host's: its own cgroup says what it used, as a
+    /// share of the cores it may use, like Proxmox shows it. `None` without cgroup v2.
+    fn cgroup_cpu_pct(&mut self) -> Option<f32> {
+        let used: u64 = std::fs::read_to_string("/sys/fs/cgroup/cpu.stat").ok()?.lines().find_map(|l| l.strip_prefix("usage_usec "))?.trim().parse().ok()?;
+        let now = Instant::now();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        let cores = std::fs::read_to_string("/sys/fs/cgroup/cpu.max").ok().and_then(|m| quota_cores(&m)).map_or(cores, |q| q.min(cores));
+        let pct = self.cgroup_cpu.map_or(0.0, |(before, t)| cgroup_share(used.saturating_sub(before), (now - t).as_secs_f64(), cores));
+        self.cgroup_cpu = Some((used, now));
+        Some(pct)
+    }
+}
+
+/// `200000 100000` is two cores; `max` is no limit.
+fn quota_cores(cpu_max: &str) -> Option<f64> {
+    let (quota, period) = cpu_max.trim().split_once(' ')?;
+    Some(quota.parse::<f64>().ok()? / period.parse::<f64>().ok()?).filter(|c| *c > 0.0)
+}
+
+fn cgroup_share(used_usec: u64, secs: f64, cores: f64) -> f32 {
+    if secs <= 0.0 { 0.0 } else { (used_usec as f64 / 1e6 / secs / cores * 100.0).min(100.0) as f32 }
 }
 
 /// What the machine is, according to systemd. `None` where it cannot say, as in the
@@ -495,6 +523,14 @@ mod tests {
         assert_eq!(log_line(long.as_bytes()).unwrap().chars().count(), MAX_LOG_LINE);
         assert!(log_line(b"").is_none());
         assert!(log_line(br#"{"__REALTIME_TIMESTAMP":"1000000","MESSAGE":null}"#).is_none());
+    }
+
+    #[test]
+    fn a_container_cpu_is_a_share_of_the_cores_it_may_use() {
+        assert_eq!((quota_cores("200000 100000\n"), quota_cores("max 100000\n"), quota_cores("")), (Some(2.0), None, None));
+        assert_eq!(cgroup_share(3_000_000, 30.0, 1.0), 10.0);
+        assert_eq!(cgroup_share(3_000_000, 30.0, 2.0), 5.0);
+        assert_eq!((cgroup_share(90_000_000, 30.0, 1.0), cgroup_share(5, 0.0, 1.0)), (100.0, 0.0));
     }
 
     #[test]

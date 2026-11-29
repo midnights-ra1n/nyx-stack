@@ -37,7 +37,10 @@ that it reaches the real monitor.
 
 To change many agents at once, **Change DNS** on the **Hosts** page sends the same servers
 to the online agents you tick. Each row then shows, live, whether its agent took them or
-why it kept its previous servers.
+why it kept its previous servers. With **Hosts added later too** ticked, the servers are also
+saved as **DNS for new agents** (Settings → Monitoring): the install command of every new
+host carries them, and an agent installed another way, by Ansible without `nyx_agent_dns` or
+in a Proxmox container, receives them with its first report.
 
 ### Through the Cloudflare relay
 
@@ -133,8 +136,12 @@ the agent installs itself in the containers:
 - a destroyed container leaves Nyx
 - logs, updates and Docker state need an agent: OCI containers do not have them
 
-With the option off, containers do not appear at all. Turning it off removes the hosts
-of watched containers and their history. VMs are always listed under their Proxmox host,
+With the option off, the containers that exist when the Proxmox agent first reports are
+left alone, and only the ones created after get the agent, the same way. Existing Proxmox
+agents do this without being reinstalled. A new container gets a host as soon as Proxmox lists
+it, and the agent once it runs; until its own agent reports it shows no figures, since the
+node reads containers only every 5 minutes. A new OCI container gets no host. Turning the
+option off removes the hosts of watched containers without an agent, and their history. VMs are always listed under their Proxmox host,
 and need an agent of their own for metrics.
 
 Reading the figures starts `pvesh`, which is heavier than the rest of the agent. It runs
@@ -222,8 +229,8 @@ Caddy and Traefik pass WebSockets on as they are. Agent binary downloads still u
 
 | Data | Frequency | Notes |
 | --- | --- | --- |
-| Uptime, CPU, RAM, swap, network, disk usage | Each report | |
-| Temperature | Each report | Highest sensor |
+| Uptime, CPU, RAM, swap, network, disk usage | Each report | In an LXC container, CPU comes from its own cgroup, as a share of the cores it may use: `/proc/stat` there is the host's |
+| Temperature | Each report | Highest sensor. None in an LXC container, which would only see its host's |
 | Docker containers | When changed | Through `/var/run/docker.sock`, skipped if absent |
 | systemd services | Once a minute, when changed | Every loaded service: state, since when, main PID, memory, CPU share, restarts, start at boot, type, last result and unit file. Two `systemctl` calls, at most 400 services. Skipped without systemd |
 | VPN tunnels | Each report | Interface, type, address and traffic |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { autoLayout, connector, hubState, type MapNode, zoomed } from "./map"
+import { autoLayout, connector, figures, frameOf, hubState, type MapNode, zoomed } from "./map"
 
 const node = (parent: number | null = null, state: MapNode["state"] = "ok"): MapNode => ({ label: "n", state, type: "vm", parent })
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -57,5 +57,19 @@ describe("zoomed", () => {
   it("stops at its limits", () => {
     expect(zoomed({ k: 3.5, x: 0, y: 0 }, 0, 0, 2).k).toBe(4)
     expect(zoomed({ k: 0.4, x: 0, y: 0 }, 0, 0, 0.5).k).toBe(0.3)
+  })
+})
+
+describe("cards", () => {
+  it("show the figures they were sent, and none on a public page", () => {
+    expect(figures({ Address: "10.0.0.2", CPU: "12 %", Memory: "40 %", Temperature: "45 °C" })).toBe("CPU 12 % · RAM 40 % · 45 °C")
+    expect(figures({ CPU: null, Latency: "8 ms" })).toBe("8 ms")
+    expect(figures(undefined)).toBe("")
+  })
+  it("frame a host with what it runs", () => {
+    const f = frameOf([{ x: 0, y: 0 }, { x: 300, y: 100 }], [0, 1])
+    expect(f.x).toBeLessThan(-100)
+    expect(f.x + f.w).toBeGreaterThan(400)
+    expect(f.y + f.h).toBeGreaterThan(130)
   })
 })

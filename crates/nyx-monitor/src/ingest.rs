@@ -48,7 +48,16 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) ->
     let (id, _) = authenticate(&app, &headers, &body)?;
     let report: Report = serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let guests = report.guests.clone();
+    // A new agent takes the default DNS servers, however it was installed: by hand, Ansible or in a container.
+    let dns = {
+        let st = app.lock();
+        let new = st.hosts.get(&id).is_some_and(|h| h.agent_version.is_empty()) && report.dns.is_empty();
+        Some(st.agent_dns.clone()).filter(|d| new && !d.is_empty())
+    };
     let first = absorb(&app, &id, report).await?;
+    if let Some(servers) = dns {
+        app.enqueue(&id, Action::SetDns { servers });
+    }
     if let Some(guests) = guests {
         watch_containers(&app, &id, &guests).await?;
         link_vms(&app, &id, &guests).await?;
@@ -118,6 +127,8 @@ struct Watch {
     measure: Vec<(String, Guest)>,
     /// Containers the Proxmox host should install the agent in: `(host, vmid)`.
     install: Vec<(String, u32)>,
+    /// A new value for the node's `ct_known`, to save.
+    known: Option<Option<Vec<u32>>>,
 }
 
 /// A failed installation is tried again after this long.
@@ -138,24 +149,46 @@ fn is_host_of(h: &Host, parent: &str, g: &Guest) -> bool {
     (h.parent == parent || h.is_container()) && (h.name == g.name || h.hostname == g.name)
 }
 
+/// The containers a Proxmox node had when first seen without "Manage LXC containers": they
+/// are left alone, and only those created after get the agent. `None` until a list came.
+fn known_cts(parent: &Host, guests: &[Guest]) -> Option<Vec<u32>> {
+    if parent.kind != "proxmox" || parent.ct_autoinstall {
+        return None;
+    }
+    let listed: Vec<u32> = guests.iter().filter(|g| g.kind == "lxc").map(|g| g.vmid).collect();
+    match &parent.ct_known {
+        // An empty list can be Proxmox restarting: it would make every container look new.
+        _ if guests.is_empty() => parent.ct_known.clone(),
+        None => Some(listed),
+        // Proxmox hands a freed VMID to the next container, which is then a new one.
+        Some(k) => Some(k.iter().copied().filter(|v| listed.contains(v)).collect()),
+    }
+}
+
 fn plan_watch(hosts: &HashMap<String, Host>, parent: &Host, guests: &[Guest], now: i64) -> Watch {
     let mut plan = Watch::default();
-    let watching = parent.kind == "proxmox" && parent.ct_autoinstall;
-    let containers: Vec<&Guest> = guests.iter().filter(|g| g.kind == "lxc").collect();
+    let all = parent.kind == "proxmox" && parent.ct_autoinstall;
+    let known = known_cts(parent, guests);
+    if known != parent.ct_known {
+        plan.known = Some(known.clone());
+    }
+    let watched = |vmid: u32| all || known.as_ref().is_some_and(|k| !k.contains(&vmid));
+    let containers: Vec<&Guest> = guests.iter().filter(|g| g.kind == "lxc" && watched(g.vmid)).collect();
     // An agent inside knows more than the node, for as long as it reports.
     let own_agent = |h: &Host| !h.agent_version.is_empty() && h.online(now);
     for h in hosts.values().filter(|h| h.parent == parent.id && h.vmid > 0) {
         let listed = containers.iter().any(|g| g.vmid == h.vmid);
         // An empty list can be Proxmox restarting, which is no reason to lose a history.
-        let gone = if watching { !listed && !guests.is_empty() && !own_agent(h) } else { h.agent_version.is_empty() };
+        let gone = if watched(h.vmid) { !listed && !guests.is_empty() && !own_agent(h) } else { h.agent_version.is_empty() };
         if gone {
             plan.forget.push(h.id.clone());
         }
     }
-    if !watching {
-        return plan;
-    }
     for g in containers {
+        // Only new containers: one without an init can never take the agent, so it gets no host.
+        if !all && g.oci {
+            continue;
+        }
         let Some(h) = hosts.values().find(|h| h.id != parent.id && is_host_of(h, &parent.id, g)) else {
             plan.create.push(g.clone());
             continue;
@@ -164,7 +197,11 @@ fn plan_watch(hosts: &HashMap<String, Host>, parent: &Host, guests: &[Guest], no
             plan.link.push((h.id.clone(), g.vmid, g.node.clone()));
         }
         if !own_agent(h) {
-            plan.measure.push((h.id.clone(), g.clone()));
+            // The node reads containers every 5 minutes unless it watches them all: too
+            // seldom to keep a host online, so a new one waits for its own agent.
+            if all {
+                plan.measure.push((h.id.clone(), g.clone()));
+            }
             if wants_agent(g) && h.agent_version.is_empty() && now - h.ct_install_at >= INSTALL_RETRY_S {
                 plan.install.push((h.id.clone(), g.vmid));
             }
@@ -233,12 +270,21 @@ async fn watch_containers(app: &App, parent: &str, guests: &[Guest]) -> ApiResul
         }
         app.core.pb.update("hosts", &id, &json!({"parent": parent, "vmid": vmid, "pve_node": node})).await?;
     }
+    if let Some(known) = plan.known {
+        if let Some(p) = app.lock().hosts.get_mut(parent) {
+            p.ct_known = known.clone();
+        }
+        app.core.pb.update("hosts", parent, &json!({"ct_known": known})).await?;
+    }
+    let all = app.lock().hosts.get(parent).is_some_and(|p| p.ct_autoinstall);
     for g in plan.create {
         let (_, _, id) = create_host(app, &g.name, "lxc", parent, g.vmid, false, &g.node).await?;
         if wants_agent(&g) {
             plan.install.push((id.clone(), g.vmid));
         }
-        plan.measure.push((id, g));
+        if all {
+            plan.measure.push((id, g));
+        }
     }
     // The node measures the container until its own agent reports, then lets it.
     let now = Utc::now().timestamp();
@@ -409,6 +455,42 @@ mod tests {
         let agent = with_agent(fed("legacy", 102), 0); // Silent: a stopped container is no reason to lose it.
         let p = plan(vec![fed("web", 101), agent], false, &[ct(101, "web"), ct(102, "legacy")]);
         assert_eq!(p.forget, ["web"]);
+    }
+
+    fn new_only(hosts: Vec<(String, Host)>, known: &[u32], guests: &[Guest]) -> Watch {
+        let p = Host { ct_known: Some(known.to_vec()), ..pve(false) };
+        plan_watch(&hosts.into_iter().collect(), &p, guests, NOW)
+    }
+
+    #[test]
+    fn an_unticked_node_first_notes_its_containers_and_leaves_them_alone() {
+        let p = plan(vec![], false, &[ct(101, "web"), Guest { kind: "qemu".into(), ..ct(100, "db") }]);
+        assert_eq!(p.known, Some(Some(vec![101])));
+        assert!(p.create.is_empty() && p.install.is_empty());
+        assert_eq!(plan(vec![], false, &[]).known, None, "an empty list may be Proxmox restarting");
+    }
+
+    #[test]
+    fn an_unticked_node_installs_the_agent_in_new_containers_only() {
+        let guests = [ct(101, "old"), ct(102, "new"), Guest { oci: true, ..ct(103, "app") }];
+        let p = new_only(vec![], &[101], &guests);
+        assert_eq!(p.create.iter().map(|g| g.vmid).collect::<Vec<_>>(), [102], "nor the OCI one, which cannot take it");
+        assert_eq!(p.known, None);
+        let p = new_only(vec![fed("new", 102)], &[101], &guests);
+        assert_eq!(p.install, [("new".to_string(), 102)]);
+        assert!(p.measure.is_empty() && p.forget.is_empty(), "read every 5 minutes, it would look offline in between");
+        let stopped = Guest { status: "stopped".into(), ..ct(102, "new") };
+        let p = new_only(vec![fed("new", 102)], &[101], &[stopped]);
+        assert!(p.install.is_empty() && p.forget.is_empty());
+    }
+
+    #[test]
+    fn a_freed_vmid_makes_the_next_container_new() {
+        assert_eq!(new_only(vec![], &[101, 102], &[ct(101, "web")]).known, Some(Some(vec![101])));
+        assert_eq!(new_only(vec![], &[101, 102], &[]).known, None);
+        assert_eq!(new_only(vec![fed("gone", 105)], &[101], &[ct(101, "web")]).forget, ["gone"]);
+        let p = Host { ct_known: Some(vec![101]), ..pve(true) };
+        assert_eq!(plan_watch(&HashMap::new(), &p, &[ct(101, "web")], NOW).known, Some(None), "ticking it watches them all");
     }
 
     #[test]

@@ -347,6 +347,9 @@ export function HostName({ h, onSaved, link = true, className = "" }: { h: any; 
   )
 }
 
+/** Reachable or not: alerts have their own chip, so a red dot is never read as "down". */
+const linkLevel = (h: any): Level => (h.status === "off" ? "off" : "ok")
+
 /** The type's icon on a tile, its corner dot coloured by the state. */
 function Avatar({ type, level }: { type: string; level: Level }) {
   const { icon: I = ServerIcon, label = type } = HOST_TYPES[type] ?? {}
@@ -378,14 +381,14 @@ function Chip({ level, icon: I, label, to, children }: { level: Level; icon: Ico
   return to ? <Link to={to} title={label} className={`${look} hover:brightness-125`}>{body}</Link> : <span title={label} className={look}>{body}</span>
 }
 
-/** Name, then address, CPU, memory, disk, temperature and what needs a look. Columns drop as the list narrows instead of spilling out. */
-const COLS = "grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_auto] @2xl:grid-cols-[minmax(0,1fr)_6rem_6rem_7.5rem] @4xl:grid-cols-[minmax(0,1fr)_6rem_6rem_6rem_3rem_7.5rem] @5xl:grid-cols-[minmax(0,1fr)_7rem_6rem_6rem_6rem_3rem_7.5rem]"
+/** Name, what needs a look right beside it so it catches the eye, then address, CPU, memory, disk and temperature. Columns drop as the list narrows instead of spilling out. */
+const COLS = "grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_auto] @2xl:grid-cols-[minmax(0,1fr)_7.5rem_6rem_6rem] @4xl:grid-cols-[minmax(0,1fr)_7.5rem_6rem_6rem_6rem_3rem] @5xl:grid-cols-[minmax(0,1fr)_7.5rem_7rem_6rem_6rem_6rem_3rem]"
 const AT = { address: "hidden @5xl:block", cpu: "hidden @2xl:flex", mem: "hidden @2xl:flex", disk: "hidden @4xl:flex", temp: "hidden @4xl:block" }
 
 function Flags({ h }: { h: any }) {
   const level = hostLevel(h.status)
   return (
-    <span className="flex flex-wrap items-center justify-end gap-1.5">
+    <span className="flex flex-wrap items-center justify-end gap-1.5 @2xl:justify-start">
       {!h.installed ? <span className="text-xs text-fg3">{t(h.kind === "lxc" ? "Stopped" : "Waiting for install")}</span>
         : h.status === "off" ? <span className="text-xs font-medium text-off">{t("Offline")}</span>
         : (level === "warn" || level === "crit") && <Chip level={level} icon={ExclamationTriangleIcon} label={h.issues?.map((i: any) => tn(i.message)).join("\n") || t(level === "crit" ? "Critical" : "Warning")}>{h.issues?.length || ""}</Chip>}
@@ -418,18 +421,18 @@ function HostRow({ r, last, all, th, open, onToggle, onSaved }: { r: TreeRow; la
       {r.depth > 0 && <Guide depth={r.depth} last={last} />}
       <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: r.depth * 64 }}>
         {r.hasChildren && <button type="button" aria-label={t("Toggle children")} aria-expanded={open} className="flex size-5 shrink-0 items-center justify-center text-fg3 hover:text-fg" onClick={onToggle}><ChevronRightIcon className={`size-4 ${open ? "rotate-90" : ""}`} aria-hidden /></button>}
-        <Avatar type={type} level={hostLevel(h.status)} />
+        <Avatar type={type} level={linkLevel(h)} />
         <div className="min-w-0 flex-1">
           <HostName h={h} onSaved={onSaved} className={`font-medium ${r.depth === 0 && r.hasChildren ? "text-[15px]" : ""}`} />
           <p className="truncate text-xs text-fg3">{dots([t(HOST_TYPES[type]?.label ?? h.kind), h.os && <OsText os={h.os} name={osName(h.os)} />, h.hostname && h.hostname !== h.name && h.hostname])}</p>
         </div>
       </div>
+      <Flags h={h} />
       <span className={`${AT.address} truncate font-mono text-[13px] text-fg2`}>{h.ip || "—"}</span>
       <Bar className={AT.cpu} pct={on ? h.cpu : null} warn={th.warn} crit={th.crit} />
       <Bar className={AT.mem} pct={on ? h.mem : null} warn={th.warn} crit={th.crit} />
       <Bar className={AT.disk} pct={on ? h.disk : null} warn={th.disk_warn ?? th.warn} crit={th.disk_crit ?? th.crit} />
       <span className={`${AT.temp} text-right text-xs tabular-nums ${h.temp >= (th.temp_crit ?? 90) ? "text-crit" : h.temp >= (th.temp_warn ?? 80) ? "text-warn" : "text-fg2"}`}>{on && h.temp != null ? fmt.temp(h.temp) : "—"}</span>
-      <Flags h={h} />
     </li>
   )
 }
@@ -449,12 +452,12 @@ function GuestRow({ r, last, pve }: { r: TreeRow; last: boolean; pve?: string })
           <p className="truncate text-xs text-fg3">{dots([t(g.kind === "lxc" ? "LXC container" : "VM"), distroName(g.os) && <OsText os={g.os} name={distroName(g.os)} />, g.vmid, t("no agent"), g.status !== "running" && t("Stopped")])}</p>
         </div>
       </div>
+      <span className="flex justify-end @2xl:justify-start">{pve && <a className="text-xs font-medium text-accent hover:text-accent-hover" target="_blank" rel="noreferrer" href={consoleUrl(pve, r.parent, g)}>{t("Console")}</a>}</span>
       <span className={`${AT.address} truncate font-mono text-[13px] text-fg3`}>{g.ip || "—"}</span>
       <Bar className={AT.cpu} pct={running ? g.cpu_pct : null} />
       <Bar className={AT.mem} pct={pct(g.mem_used, g.mem_total)} />
       <Bar className={AT.disk} pct={pct(g.disk_used, g.disk_total)} />
       <span className={`${AT.temp} text-right text-fg3`}>—</span>
-      <span className="flex justify-end">{pve && <a className="text-xs font-medium text-accent hover:text-accent-hover" target="_blank" rel="noreferrer" href={consoleUrl(pve, r.parent, g)}>{t("Console")}</a>}</span>
     </li>
   )
 }
@@ -477,7 +480,7 @@ function FleetList({ rows, all, th, collapsed, onToggle, onSaved, pve }: { rows:
   return (
     <div className="@container flex flex-col gap-3">
       <div className={`${COLS} sticky top-14 z-[5] -mb-1 bg-bg/90 px-[17px] py-1.5 text-xs text-fg3 backdrop-blur max-sm:top-[calc(56px+env(safe-area-inset-top))]`} aria-hidden>
-        {head("Host")}{head("Address", AT.address)}{head("CPU", AT.cpu)}{head("Memory", AT.mem)}{head("Disk", AT.disk)}{head("Temp.", AT.temp, true)}{head("State", "", true)}
+        {head("Host")}<span className="text-right @2xl:text-left">{t("State")}</span>{head("Address", AT.address)}{head("CPU", AT.cpu)}{head("Memory", AT.mem)}{head("Disk", AT.disk)}{head("Temp.", AT.temp, true)}
       </div>
       {fleetGroups(rows).map((g) => (
         <section key={g.lead?.key ?? "alone"} aria-label={g.lead ? g.lead.host.name : t("Standalone hosts")} className="overflow-hidden rounded-panel border border-line bg-surface">
@@ -509,7 +512,7 @@ function HostCard({ h, all, th, onTag }: { h: any; all: any[]; th: any; onTag: (
   return (
     <li className="flex cursor-pointer flex-col gap-3 rounded-box border border-line bg-surface p-3 hover:border-accent" onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button")) navigate(`/hosts/${h.id}`) }}>
       <div className="flex items-center gap-2">
-        <span className={`size-2.5 shrink-0 rounded-full ${levelBg[hostLevel(h.status)]}`} aria-hidden />
+        <span className={`size-2.5 shrink-0 rounded-full ${levelBg[linkLevel(h)]}`} aria-hidden />
         <HostIcon type={hostType(h, all)} />
         <Link to={`/hosts/${h.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent">{h.name}</Link>
         <DistroIcon os={h.os} className="size-4 text-fg3" />
@@ -646,6 +649,7 @@ export function dnsRunState(runs: DnsRun[], results: any[]): DnsRun[] {
 function BulkDns({ hosts, onClose }: { hosts: any[]; onClose: () => void }) {
   const [picked, setPicked] = useState(() => new Set(hosts.map((h) => h.id)))
   const [dns, setDns] = useState("")
+  const [later, setLater] = useState(true)
   const [runs, setRuns] = useState<DnsRun[]>([])
   const pending = runs.some((r) => r.id && r.ok === undefined)
   useEffect(() => {
@@ -660,6 +664,9 @@ function BulkDns({ hosts, onClose }: { hosts: any[]; onClose: () => void }) {
     e.preventDefault()
     const servers = dns.split(/[\s,]+/).filter(Boolean)
     const chosen = hosts.filter((h) => picked.has(h.id))
+    if (later) {
+      try { await api("/api/settings/agent_dns", { method: "PUT", body: { servers: servers.join(", ") } }) } catch (err) { setRuns([{ host: "", name: t("Hosts added later"), ok: false, output: (err as Error).message }]); return }
+    }
     setRuns(chosen.map((h) => ({ host: h.id, name: h.name, output: t("Sending…") })))
     const sent = await Promise.all(chosen.map(async (h): Promise<DnsRun> => {
       try {
@@ -684,6 +691,7 @@ function BulkDns({ hosts, onClose }: { hosts: any[]; onClose: () => void }) {
             {hosts.map((h) => <Check key={h.id} label={<>{h.name}</>} hint={h.dns?.length ? h.dns.join(", ") : "System resolver"} checked={picked.has(h.id)} onChange={() => toggle(h.id)} />)}
           </div>
         </fieldset>
+        <Check label="Hosts added later too" hint="Saved as the DNS for new agents, in the settings." checked={later} onChange={(e) => setLater(e.target.checked)} />
         <div><Button variant="primary" type="submit" disabled={!picked.size || pending}>{t("Apply to {n} hosts", { n: picked.size })}</Button></div>
       </form>
       {runs.length > 0 && (

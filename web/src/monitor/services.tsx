@@ -115,7 +115,8 @@ export function HostServices({ host, edit }: { host: any; edit?: any }) {
     <Panel title={t("Services")} flush edit={edit} help="systemd services, read every minute. Click one for its details, logs and unit file.">
       {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No services reported yet. Up-to-date agents list them from systemd.")}</Empty></div> : <>
         <div className="px-4 pb-4"><Counts rows={rows} /></div>
-        <ServiceTable rows={rows} hostId={host.id} compact />
+        {/* Hosts run dozens of services: the card scrolls instead of stretching the page. */}
+        <div className="max-h-96 overflow-y-auto"><ServiceTable rows={rows} hostId={host.id} compact /></div>
       </>}
     </Panel>
   )

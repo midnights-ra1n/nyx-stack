@@ -277,8 +277,18 @@ containers too.
 **Map** draws the whole homelab as cards around one hub, updated at the refresh rate of
 the interface. Top-level hosts and probes are shared between the left and the right of
 the hub so that both columns stay short; a Proxmox or physical server has its VMs and
-containers in the next column out. Each card shows the icon of its type, its name, its
-address (or a probe's target) and a dot in the colour of its state.
+containers in the next column out. Each card shows the icon of its type, tinted by kind as on
+the manager's map (servers, guests, VPS and the Internet, probes), its name, its address in
+a monospace font (or a probe's target), its figures (CPU, memory and temperature of a host,
+response time of a probe, or "Offline") and a dot in the colour of its state. A host that
+runs others sits in a frame with everything it runs, so a Proxmox server and its guests, or
+the Internet and the hosts outside, read as one block. Public pages show no figures.
+
+Hosts outside the homelab do not hang from the hub: every **VPS**, and every host whose
+address is public (a dedicated server or anything else rented from a provider), hangs from
+an **Internet** card instead, in the worst state of those hosts. Private, link-local and
+mesh VPN (100.64.0.0/10) addresses stay in the homelab. The Internet card only appears
+while at least one host is outside.
 
 Cards are tied to their parent by connectors: a cable that leaves the side of one card
 facing the other, with a port at each end. While a host is up, dots run along its
@@ -508,7 +518,7 @@ Each physical disk has a card, on the host page and on **Storage**, with a simpl
 | Field | Notes |
 | --- | --- |
 | Model, device, type, capacity | NVMe, SSD or HDD |
-| Life left | When the drive reports wear. Attention from 20 %, critical from 10 % |
+| Life left | When the drive reports wear. Attention from 20 %, critical from 10 %. Also shown as time left, projected from the hours powered on and the wear so far |
 | Temperature, powered on, power cycles | |
 | Bad sectors | Reallocated, pending and uncorrectable together. Any of them means attention |
 | Written | Lifetime writes, when the drive counts them |

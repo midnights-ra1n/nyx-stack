@@ -461,7 +461,32 @@ fn map_nodes(c: &Ctx, rows: &[Row], guests: bool) -> Vec<(String, Value)> {
             nodes.push((id, json!({"label": g.name, "state": state, "type": kind, "parent": i, "x": x, "y": y})));
         }
     }
+    // Hosts at a provider hang from the Internet, not from the homelab.
+    let outside: Vec<usize> = rows.iter().enumerate()
+        .filter(|(i, r)| nodes[*i].1["parent"].is_null() && matches!(r.target, Target::Host(h) if external(h)))
+        .map(|(i, _)| i).collect();
+    if !outside.is_empty() {
+        let state = |l: &str| outside.iter().any(|&i| rows[i].state == l);
+        let state = if state("crit") { "crit" } else if state("warn") || state("off") { "warn" } else { "ok" };
+        let (x, y) = place(INTERNET);
+        for &i in &outside {
+            nodes[i].1["parent"] = nodes.len().into();
+        }
+        nodes.push((INTERNET.into(), json!({"label": "Internet", "state": state, "type": "internet", "parent": null, "x": x, "y": y})));
+    }
     nodes
+}
+
+/// Id of the map node every host at a provider hangs from.
+const INTERNET: &str = "internet";
+
+/// Rented from a provider rather than in the homelab: a VPS, or a host reached at a public address.
+fn external(h: &Host) -> bool {
+    use std::net::IpAddr;
+    h.kind == "vps" || h.ip.parse::<IpAddr>().is_ok_and(|ip| match ip {
+        IpAddr::V4(v) => !(v.is_private() || v.is_loopback() || v.is_link_local() || v.is_unspecified() || nyx_proto::is_vpn_ip(&h.ip)),
+        IpAddr::V6(v) => v.segments()[0] & 0xe000 == 0x2000, // global unicast
+    })
 }
 
 /// The map of the signed-in page: everything, with what a visitor must not see.
@@ -482,6 +507,7 @@ pub fn map_json(app: &App) -> Value {
                 node["detail"] = json!({"Target": p.def.target, "Latency": figure("latency")});
                 node["link"] = "/network".into();
             }
+            None if id == INTERNET => node["detail"] = json!({}),
             None => node["detail"] = json!({"Agent": "None"}),
         }
         node["id"] = id.into();
@@ -1162,6 +1188,23 @@ mod tests {
         assert_eq!((web["parent"].as_u64(), web["type"].as_str()), (Some(index("pve-secret") as u64), Some("ct")));
         assert_eq!((web["x"].as_f64(), web["y"].as_f64()), (Some(12.0), Some(-4.0)));
         assert!(nodes[index("pve-secret")]["x"].is_null());
+    }
+
+    #[test]
+    fn a_vps_or_a_public_host_hangs_from_the_internet_not_the_homelab() {
+        let now = Local::now().timestamp();
+        let mut st = fleet(now);
+        st.hosts.insert("v".into(), Host::from_record(&json!({"id": "v", "name": "cloud", "kind": "vps", "ip": "10.0.0.9"})));
+        st.hosts.insert("d".into(), Host::from_record(&json!({"id": "d", "name": "dedi", "kind": "physical", "ip": "51.15.1.2"})));
+        st.hosts.insert("l".into(), Host::from_record(&json!({"id": "l", "name": "nas", "kind": "physical", "ip": "192.168.1.5"})));
+        let nodes = map_of(&st, "wall", &map_page("", vec![]));
+        let index = |label: &str| nodes.iter().position(|n| n["label"] == label).unwrap();
+        let net = index("Internet");
+        assert_eq!((nodes[net]["type"].as_str(), nodes[net]["parent"].is_null()), (Some("internet"), true));
+        assert_eq!(nodes[index("cloud")]["parent"].as_u64(), Some(net as u64));
+        assert_eq!(nodes[index("dedi")]["parent"].as_u64(), Some(net as u64));
+        assert!(nodes[index("nas")]["parent"].is_null());
+        assert!(map_of(&fleet(now), "wall", &map_page("", vec![])).iter().all(|n| n["type"] != "internet"), "no Internet without a host there");
     }
 
     #[test]
