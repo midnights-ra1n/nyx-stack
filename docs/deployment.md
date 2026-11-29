@@ -71,8 +71,7 @@ volumes:
   manager-data:
 ```
 
-Both can go in one file: put the two services under one `services:` and the two volumes
-under one `volumes:`.
+To run both on one machine, see [Monitor and manager together](#monitor-and-manager-together).
 
 **Agent**, on a host to monitor. Press **Add host** in the monitor and copy the token and
 key it shows:
@@ -113,11 +112,173 @@ The first page asks [where to keep the data](#choosing-a-database): **Local** ne
 nothing else. Then create your account. Any other [variable](configuration.md#servers)
 goes under `environment:`. Passkeys and MCP need [HTTPS](#https).
 
+### Monitor and manager together
+
+The two services and their volumes in one file. Each keeps its own data and its own
+account, and each stays signed in on its own port.
+
+```yaml
+services:
+  monitor:
+    image: ghcr.io/midnights-ra1n/nyx-monitor:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PUBLIC_URL: http://192.168.1.10:8081
+    ports:
+      - 8081:8081
+    volumes:
+      - monitor-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647
+  manager:
+    image: ghcr.io/midnights-ra1n/nyx-manager:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PUBLIC_URL: http://192.168.1.10:8082
+    ports:
+      - 8082:8082
+    volumes:
+      - manager-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647
+volumes:
+  monitor-data:
+  manager-data:
+```
+
+To have the manager's overview show the monitor's panels, [link them](#linking-manager-and-monitor)
+afterwards.
+
+### With a shared database
+
+One account for both servers: they keep their data in `db`. Make the password with
+`openssl rand -hex 24` and use the same values in the three services. With these
+variables the servers skip the [database choice](#choosing-a-database).
+
+```yaml
+x-db: &db
+  NYX_PB_URL: http://db:8090
+  NYX_PB_EMAIL: nyx@localhost.invalid
+  NYX_PB_PASSWORD: CHANGE-ME                     # openssl rand -hex 24
+services:
+  db:
+    image: ghcr.io/midnights-ra1n/nyx-db:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PB_EMAIL: nyx@localhost.invalid
+      NYX_PB_PASSWORD: CHANGE-ME
+    volumes:
+      - db-data:/data                            # no port: only the servers reach it
+  monitor:
+    image: ghcr.io/midnights-ra1n/nyx-monitor:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: *db
+      NYX_PUBLIC_URL: http://192.168.1.10:8081
+    ports:
+      - 8081:8081
+    volumes:
+      - monitor-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647
+    depends_on: [db]
+  manager:
+    image: ghcr.io/midnights-ra1n/nyx-manager:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: *db
+      NYX_PUBLIC_URL: http://192.168.1.10:8082
+    ports:
+      - 8082:8082
+    volumes:
+      - manager-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647
+    depends_on: [db]
+volumes:
+  db-data:
+  monitor-data:
+  manager-data:
+```
+
+Create the account on the first server you open; the second shows the sign-in page.
+Back up `db-data`: it holds the data of both. To update, pull and restart `db` first.
+
+### With HTTPS
+
+Caddy in front gets a Let's Encrypt certificate and renews it. The domain must point to
+this machine and ports 80 and 443 must reach it. The monitor publishes no port, so Caddy
+is the only way in. For the manager, add it the same way with a second site block.
+
+```yaml
+services:
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/udp
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy-data:/data                         # certificates
+  monitor:
+    image: ghcr.io/midnights-ra1n/nyx-monitor:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PUBLIC_URL: https://monitor.example.com
+    volumes:
+      - monitor-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647
+configs:
+  caddyfile:
+    content: |
+      monitor.example.com {
+          reverse_proxy monitor:8081
+      }
+volumes:
+  caddy-data:
+  monitor-data:
+```
+
+Inline `configs` need Compose 2.23 or later. For a proxy already running on the host,
+see [HTTPS behind a proxy](#https-behind-a-proxy-on-the-same-machine).
+
+### Through the Cloudflare relay
+
+Add the three relay lines from [Cloudflare relay](cloudflare.md#3-link-the-server) to the
+server's `environment:`, and set its public URL to the Worker's address:
+
+```yaml
+    environment:
+      NYX_PUBLIC_URL: https://nyx-relay.you.workers.dev
+      NYX_RELAY_URL: https://nyx-relay.you.workers.dev
+      NYX_RELAY_SECRET: RELAY-SECRET
+      NYX_RELAY_KEY: RELAY-KEY                   # openssl rand -hex 32
+```
+
+The relay needs no inbound port: you may publish `8081` on your LAN only
+(`192.168.1.10:8081:8081`). Agents add `NYX_RELAY_KEY` with the same key.
+
+### Grafana
+
+Grafana comes with the full file below: its `grafana` profile adds VictoriaMetrics and
+the Nyx dashboard, see [Grafana](grafana.md).
+
 ### The full compose file
 
 `packaging/docker/compose.yaml` has every service behind a profile, with its settings in
-`.env`: the monitor, the manager, the shared database (`db`), the agent and Grafana. Use
-it for a shared login or Grafana.
+`.env`: the monitor, the manager, the shared database (`db`), the agent and Grafana. It
+does what the files above do, with every setting in one `.env`.
 
 ```sh
 mkdir nyx && cd nyx

@@ -53,6 +53,16 @@ so check it was not overridden.
 Check `smartctl --version` on the host, and that the type is `physical` or `proxmox`.
 Disks behind a RAID controller or some USB bridges do not expose SMART.
 
+## Signing in shows the sign-in page again, with no error
+
+The browser refused the session cookie. Versions after 1.1.0 name it after each install
+and mark it `Secure` only on HTTPS pages, which covers the usual causes: a server
+reinstalled on the same machine, a monitor and a manager on one address, or an
+`https://` public URL opened over plain `http://`. On 1.1.0 and older, clear this site's
+cookies in the browser, or open the address set in `NYX_PUBLIC_URL`.
+
+Updating signs everyone out once, since the cookie changes name.
+
 ## "Passkeys need HTTPS" or MCP answers 403
 
 `NYX_PUBLIC_URL` must start with `https://`. Behind a proxy, it must also send

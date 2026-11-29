@@ -20,7 +20,6 @@ use std::{
 };
 use webauthn_rs::prelude::*;
 
-const COOKIE: &str = "nyx_session";
 const SESSION_S: u64 = 7 * 86400;
 const MAX_FAILS: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(60);
@@ -46,8 +45,15 @@ fn decode(secret: &str, value: &str, now: u64) -> Option<String> {
     (exp > now && verify(secret, exp, uid.as_bytes(), sig)).then(|| uid.to_string())
 }
 
-fn cookie_value(headers: &HeaderMap) -> Option<&str> {
-    headers.get(header::COOKIE)?.to_str().ok()?.split(';').find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+/// Named after this install's secret: browsers share cookies between ports of one host, so a
+/// fixed name let the other server, or an earlier install there, clobber or shadow the session.
+/// A shared database shares the secret, hence the name, and its sessions stay valid on both.
+fn cookie_name(secret: &str) -> String {
+    format!("nyx_session_{}", &sign(secret, 0, b"cookie")[..8])
+}
+
+fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(header::COOKIE)?.to_str().ok()?.split(';').find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Session {
@@ -55,7 +61,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Session {
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
         let core = parts.extensions.get::<Arc<Core>>().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "core missing"))?;
-        cookie_value(&parts.headers)
+        cookie_value(&parts.headers, &cookie_name(&core.secret))
             .and_then(|v| decode(&core.secret, v, now()))
             .map(Session)
             .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "login required"))
@@ -68,14 +74,17 @@ pub async fn inject(State(core): State<Arc<Core>>, mut req: Request, next: Next)
     next.run(req).await
 }
 
-fn session_cookie(core: &Core, uid: &str) -> String {
-    let secure = if core.https_enabled() { "; Secure" } else { "" };
-    format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_S}{secure}", encode(&core.secret, uid, now() + SESSION_S))
+/// `Secure` follows the page the browser is on, not the public URL: a browser silently drops a
+/// `Secure` cookie on plain HTTP, which sent people opening `http://IP:port` back to the sign-in page.
+fn session_cookie(core: &Core, headers: &HeaderMap, uid: &str) -> String {
+    let https = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()).map_or(core.https_enabled(), |o| o.starts_with("https://"));
+    let secure = if https { "; Secure" } else { "" };
+    format!("{}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_S}{secure}", cookie_name(&core.secret), encode(&core.secret, uid, now() + SESSION_S))
 }
 
-fn logged_in(core: &Core, user: &Value) -> Response {
+fn logged_in(core: &Core, headers: &HeaderMap, user: &Value) -> Response {
     let uid = user["id"].as_str().unwrap_or_default();
-    ([(header::SET_COOKIE, session_cookie(core, uid))], Json(json!({"email": user["email"]}))).into_response()
+    ([(header::SET_COOKIE, session_cookie(core, headers, uid))], Json(json!({"email": user["email"]}))).into_response()
 }
 
 /// Per-identity failure counter, in memory on purpose: a restart forgives.
@@ -105,7 +114,7 @@ async fn has_users(core: &Core) -> anyhow::Result<bool> {
 }
 
 async fn status(State(core): State<Arc<Core>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
-    let uid = cookie_value(&headers).and_then(|v| decode(&core.secret, v, now()));
+    let uid = cookie_value(&headers, &cookie_name(&core.secret)).and_then(|v| decode(&core.secret, v, now()));
     let email = match &uid {
         Some(uid) => core.pb.get("users", uid).await.ok().map(|u| u["email"].clone()),
         None => None,
@@ -140,6 +149,7 @@ async fn setup(State(core): State<Arc<Core>>, req: Request) -> ApiResult<Respons
     if has_users(&core).await? {
         return Err(ApiError::new(StatusCode::CONFLICT, "already set up"));
     }
+    let headers = req.headers().clone();
     let body = to_bytes(req.into_body(), SETUP_BODY).await.map_err(|_| ApiError::bad_request("request too large"))?;
     let c: Setup = serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(e.to_string()))?;
     drop(body);
@@ -156,15 +166,15 @@ async fn setup(State(core): State<Arc<Core>>, req: Request) -> ApiResult<Respons
         // Roles keep hosts, probes and settings in memory: a fresh start loads the restored ones.
         core.restart.notify_one();
     }
-    Ok(logged_in(&core, &user))
+    Ok(logged_in(&core, &headers, &user))
 }
 
-async fn login(State(core): State<Arc<Core>>, Json(c): Json<Credentials>) -> ApiResult<Response> {
+async fn login(State(core): State<Arc<Core>>, headers: HeaderMap, Json(c): Json<Credentials>) -> ApiResult<Response> {
     if core.limiter.lock().unwrap().blocked(&c.email) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many attempts, wait a minute"));
     }
     match core.pb.user_login(&c.email, &c.password).await {
-        Ok(user) => Ok(logged_in(&core, &user)),
+        Ok(user) => Ok(logged_in(&core, &headers, &user)),
         Err(_) => {
             core.limiter.lock().unwrap().fail(&c.email);
             Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid email or password"))
@@ -172,8 +182,8 @@ async fn login(State(core): State<Arc<Core>>, Json(c): Json<Credentials>) -> Api
     }
 }
 
-async fn logout() -> impl IntoResponse {
-    ([(header::SET_COOKIE, format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"))], Json(Value::Null))
+async fn logout(State(core): State<Arc<Core>>) -> impl IntoResponse {
+    ([(header::SET_COOKIE, format!("{}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0", cookie_name(&core.secret)))], Json(Value::Null))
 }
 
 #[derive(Deserialize)]
@@ -311,7 +321,7 @@ struct LoginFinish {
     credential: PublicKeyCredential,
 }
 
-async fn login_finish(State(core): State<Arc<Core>>, Json(b): Json<LoginFinish>) -> ApiResult<Response> {
+async fn login_finish(State(core): State<Arc<Core>>, headers: HeaderMap, Json(b): Json<LoginFinish>) -> ApiResult<Response> {
     let (state, uid, _) = core.passkey_flows.lock().unwrap().login.remove(&b.flow).ok_or_else(|| ApiError::bad_request("login expired, try again"))?;
     let result = webauthn(&core)?
         .finish_passkey_authentication(&b.credential, &state)
@@ -323,7 +333,7 @@ async fn login_finish(State(core): State<Arc<Core>>, Json(b): Json<LoginFinish>)
         }
     }
     let user = core.pb.get("users", &uid).await?;
-    Ok(logged_in(&core, &user))
+    Ok(logged_in(&core, &headers, &user))
 }
 
 pub fn router() -> Router<Arc<Core>> {
@@ -354,6 +364,15 @@ mod tests {
         assert_eq!(decode("s", &v.replace("user1", "admin"), 999), None, "forged user");
         assert_eq!(decode("s", &v.replace(".1000.", ".9999."), 999), None, "extended expiry");
         assert_eq!(decode("s", "garbage", 0), None);
+    }
+
+    #[test]
+    fn cookie_name_is_per_secret_and_matched_exactly() {
+        assert_eq!(cookie_name("a"), cookie_name("a"));
+        assert_ne!(cookie_name("a"), cookie_name("b"));
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, format!("{}=old; {}=new", cookie_name("b"), cookie_name("a")).parse().unwrap());
+        assert_eq!(cookie_value(&h, &cookie_name("a")), Some("new"));
     }
 
     #[test]
