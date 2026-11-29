@@ -22,104 +22,143 @@ Both give the same servers. You can run the monitor one way and the manager the 
 
 ## Docker
 
-### What you need
+You need Docker Engine with the Compose plugin. Images are published for `linux/amd64`
+and `linux/arm64` as `ghcr.io/midnights-ra1n/nyx-{monitor,manager,db,agent}`. Server
+containers run as the unprivileged user `nyx` (uid 10001).
 
-- Docker Engine with the Compose plugin, so that `docker compose version` answers.
-- The ports in [Ports](#ports) free on the machine.
-- A public URL for each server. Plain `http://192.168.1.10:8081` is fine to start with,
-  but passkeys and MCP need [HTTPS](#https).
+### Minimal compose files
 
-Images are published for `linux/amd64` and `linux/arm64`, and Docker picks the right one:
-`ghcr.io/midnights-ra1n/nyx-{monitor,manager,db,agent}`. Each server container runs as
-the unprivileged user `nyx` (uid 10001).
+One file per role, nothing else to download. Put each in its own folder as
+`compose.yaml`, change the URL, then run `docker compose up -d`.
 
-### 1. Get the files
+**Monitor**, port 8081:
+
+```yaml
+services:
+  monitor:
+    image: ghcr.io/midnights-ra1n/nyx-monitor:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PUBLIC_URL: http://192.168.1.10:8081   # how users and agents reach it
+    ports:
+      - 8081:8081
+    volumes:
+      - monitor-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647    # ICMP probes without root
+volumes:
+  monitor-data:
+```
+
+**Manager**, port 8082:
+
+```yaml
+services:
+  manager:
+    image: ghcr.io/midnights-ra1n/nyx-manager:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PUBLIC_URL: http://192.168.1.10:8082
+    ports:
+      - 8082:8082
+    volumes:
+      - manager-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647    # IPAM ping scans
+volumes:
+  manager-data:
+```
+
+Both can go in one file: put the two services under one `services:` and the two volumes
+under one `volumes:`.
+
+**Agent**, on a host to monitor. Press **Add host** in the monitor and copy the token and
+key it shows:
+
+```yaml
+services:
+  agent:
+    image: ghcr.io/midnights-ra1n/nyx-agent:stable
+    restart: unless-stopped
+    init: true
+    pid: host
+    network_mode: host
+    privileged: true                             # SMART needs raw disk access
+    environment:
+      NYX_URL: http://192.168.1.10:8081          # the monitor's URL
+      NYX_TOKEN: TOKEN
+      NYX_KEY: KEY
+      NYX_KIND: vm                               # vm, physical, proxmox or vps
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /var/log/journal:/var/log/journal:ro
+```
+
+Treat this container as root on its host. It cannot apply system updates, and its
+self-update is lost when it is recreated: where you can, prefer the
+[install line or the package](agent.md#installing).
+
+Then check that it runs, and open port 8081 or 8082:
+
+```sh
+docker compose ps                            # "running"
+docker compose logs -f                       # ends with "listening on"
+curl -s http://localhost:8081/api/health     # answers ok
+```
+
+The first page asks [where to keep the data](#choosing-a-database): **Local** needs
+nothing else. Then create your account. Any other [variable](configuration.md#servers)
+goes under `environment:`. Passkeys and MCP need [HTTPS](#https).
+
+### The full compose file
+
+`packaging/docker/compose.yaml` has every service behind a profile, with its settings in
+`.env`: the monitor, the manager, the shared database (`db`), the agent and Grafana. Use
+it for a shared login or Grafana.
 
 ```sh
 mkdir nyx && cd nyx
 curl -fsSLO https://raw.githubusercontent.com/midnights-ra1n/nyx-stack/stable/packaging/docker/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/midnights-ra1n/nyx-stack/stable/packaging/docker/.env.example
+# Set NYX_MONITOR_URL and NYX_MANAGER_URL in .env, then pick the profiles:
+docker compose --profile monitor --profile manager up -d
 ```
 
-The folder name becomes the prefix of your volumes (`nyx_monitor-data`), so keep it.
-
-### 2. Fill in `.env`
-
-| Variable | Needed for | Meaning |
+| Profile | Starts | Needs in `.env` |
 | --- | --- | --- |
-| `NYX_VERSION` | All | `latest` by default, or `stable`, `beta`, or a fixed version such as `1.1.0` |
-| `NYX_MONITOR_URL` | Always | The URL users and agents reach the monitor on |
-| `NYX_MANAGER_URL` | Always | The URL users reach the manager on |
-| `NYX_DB_EMAIL` | `db` profile | Superuser of the shared database |
-| `NYX_DB_PASSWORD` | `db` profile | Its password: `openssl rand -hex 24` |
-| `NYX_AGENT_URL`, `NYX_AGENT_TOKEN`, `NYX_AGENT_KEY`, `NYX_AGENT_KIND` | `agent` profile | See [Agent in a container](#agent-in-a-container) |
-| `NYX_METRICS_TOKEN`, `NYX_GRAFANA_PASSWORD`... | `grafana` profile | See [Grafana](grafana.md) |
+| `monitor` | The monitor | `NYX_MONITOR_URL` |
+| `manager` | The manager | `NYX_MANAGER_URL` |
+| `db` | The shared database, at `http://db:8090` for the servers | `NYX_DB_PASSWORD`: `openssl rand -hex 24` |
+| `agent` | An agent on this machine | `NYX_AGENT_URL`, `NYX_AGENT_TOKEN`, `NYX_AGENT_KEY`, `NYX_AGENT_KIND` |
+| `grafana` | Grafana with the Nyx dashboard | See [Grafana](grafana.md) |
 
-Keep both URL lines even if you run a single role: Compose reads the whole file, and an
-unset URL stops it with `set it in .env`. Agents use `NYX_MONITOR_URL` to call home, so it
-must be reachable from them, and `localhost` will not do.
+Keep both URL lines even for a single role: Compose reads the whole file and stops on an
+unset one. `COMPOSE_PROFILES=monitor,manager` in `.env` saves repeating the profiles. The
+folder name prefixes the volumes (`nyx_monitor-data`), so keep it.
 
-Any other [server variable](configuration.md#servers) goes under `environment:` in
-`compose.yaml`.
+### HTTPS behind a proxy on the same machine
 
-### 3. Start what you want
-
-Profiles pick the roles. Nothing starts without one.
-
-```sh
-docker compose --profile monitor --profile manager up -d   # both
-docker compose --profile monitor up -d                     # monitoring only
-docker compose --profile manager up -d                     # management only
-```
-
-For one shared login across both, add the database. It needs `NYX_DB_PASSWORD`:
-
-```sh
-docker compose --profile monitor --profile manager --profile db up -d
-```
-
-For Grafana with the Nyx dashboard, add `--profile grafana`: see [Grafana](grafana.md).
-
-To avoid repeating the profiles, add `COMPOSE_PROFILES=monitor,manager` to `.env`, and
-every command below becomes a plain `docker compose ...`.
-
-### 4. Check it, then open it
-
-```sh
-docker compose --profile monitor --profile manager ps      # both should be "running"
-docker compose logs -f monitor                             # ends with "listening on"
-curl -s http://localhost:8081/api/health                   # answers ok
-```
-
-Open port 8081 or 8082. The first page asks [where to keep the data](#choosing-a-database):
-**Local** needs nothing else. For a shared one choose **Remote**, enter `http://db:8090`
-and the `NYX_DB_*` values. Then create your account.
-
-### 5. Put HTTPS in front
-
-If a reverse proxy runs on the same machine, stop publishing the ports to the network.
-Create `compose.override.yaml` next to `compose.yaml` (`!override` needs a recent
-Compose):
+Publish the ports on localhost only, set the `https://` URLs and follow [HTTPS](#https):
 
 ```yaml
-services:
-  monitor:
-    ports: !override
+    ports:
       - 127.0.0.1:8081:8081
-  manager:
-    ports: !override
-      - 127.0.0.1:8082:8082
 ```
 
-Then set the `https://` URLs in `.env`, run `up -d` again and follow [HTTPS](#https).
+With the full file, put this in a `compose.override.yaml` under each service, with
+`ports: !override`.
 
 ### ICMP probes
 
-The monitor's service sets `net.ipv4.ping_group_range` so ICMP probes work as a non-root
-user, and the manager's does the same for IPAM scans. If your platform forbids this sysctl, add `cap_add: [NET_RAW]` and run the container
-as root (`user: root`).
+The `sysctls` line lets probes and IPAM scans ping without root. If your platform forbids
+it, add `cap_add: [NET_RAW]` and `user: root` instead.
 
 ### Data and backups
+
+Volumes are prefixed with the folder name, `nyx_` below: `docker volume ls` shows yours.
 
 | Volume | Contents |
 | --- | --- |
@@ -152,8 +191,8 @@ docker compose pull
 docker compose up -d
 ```
 
-Set `NYX_VERSION` in `.env` to follow a [channel](#release-channels) or to stay on one
-version. To go back after a bad update, set the previous version and run the same two
+The image tag picks the [channel](#release-channels): `stable`, `beta` or a fixed version
+such as `1.1.0` (`NYX_VERSION` in `.env` with the full file). To go back after a bad update, set the previous version and run the same two
 commands. Restore a backup too if the new version changed the database.
 
 With a shared database, update `db` first. **Check on GitHub** in the UI still tells you
@@ -161,24 +200,10 @@ when a version is out, but only packages update from there.
 
 Agents come from the monitor image, so they follow once the monitor is updated.
 
-### Agent in a container
-
-Prefer the [package or the install line](agent.md#installing): inside a container the
-agent cannot apply system updates, and its self-update is lost when the container is
-recreated. For hosts where only Docker is an option, press **Add host** in the monitor,
-copy the token and key into `.env`, then:
-
-```sh
-docker compose --profile agent up -d
-```
-
-This container uses the host's PID namespace and network and runs privileged, because
-SMART needs raw disk access. Treat it as root on that host.
-
 ### Removing
 
 ```sh
-docker compose --profile monitor --profile manager --profile db --profile agent --profile grafana down
+docker compose down    # with the full file, add the profiles you started
 ```
 
 Volumes stay. Add `--volumes` to delete them, and all your data with them.
@@ -412,7 +437,7 @@ sudo userdel nyx
 | Stable | `stable` | Normal release, `v1.2.3` | `:stable`, `:latest`, `:1.2.3` |
 | Beta | `beta` | Pre-release, `v1.2.3-beta.4` | `:beta`, `:1.2.3-beta.4` |
 
-With Docker, set `NYX_VERSION=beta` in `.env`, then pull.
+With Docker, use the `:beta` tag (`NYX_VERSION=beta` with the full file), then pull.
 
 A beta leads up to the stable version of the same number, so a stable release is offered
 once it is out. Unticking **Include beta versions** does not go back: the server stays on

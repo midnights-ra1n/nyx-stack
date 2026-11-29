@@ -107,7 +107,7 @@ After editing `.env`, run the `up -d` command again.
 
 Grafana is set not to contact grafana.com: no usage reports, no update or news
 checks. To keep port 3000 off the network, put Grafana behind your reverse proxy as
-described in [Put HTTPS in front](deployment.md#5-put-https-in-front).
+described in [HTTPS behind a proxy](deployment.md#https-behind-a-proxy-on-the-same-machine).
 
 ## Already have Prometheus or Grafana?
 

@@ -85,7 +85,8 @@ sudo systemctl start nyx-agent
 
 ### Docker
 
-Use the `agent` profile in `compose.yaml`. It needs the host's PID namespace and
+Copy the [minimal agent compose file](deployment.md#minimal-compose-files), or use the
+`agent` profile of the full `compose.yaml`. It needs the host's PID namespace and
 network, and privileges for SMART. It cannot apply system updates, and the
 self-update is lost when the container is recreated, so prefer systemd where you can.
 

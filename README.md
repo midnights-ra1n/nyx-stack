@@ -26,6 +26,36 @@ Nyx 1.1.0 is the current stable release, with images and packages on the
 project: its tests pass, but it has only seen light use on real systems, so keep backups
 and report what breaks. You can also [build it from source](docs/development.md).
 
+## Quick start with Docker
+
+Save this as `compose.yaml`, put your machine's address in the URL, and run
+`docker compose up -d`:
+
+```yaml
+services:
+  monitor:
+    image: ghcr.io/midnights-ra1n/nyx-monitor:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PUBLIC_URL: http://192.168.1.10:8081
+    ports:
+      - 8081:8081
+    volumes:
+      - monitor-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647   # ICMP probes without root
+volumes:
+  monitor-data:
+```
+
+Open port 8081 and create your account. Choose **Add host** and run the generated line on
+each machine to monitor.
+
+The manager and the agent have files as short: see
+[minimal compose files](docs/deployment.md#minimal-compose-files). Packages for Debian and
+RHEL, HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
+
 ## Features
 
 - **Agent:** uptime, CPU, RAM, swap, network, disks, temperature, Docker containers,
@@ -131,21 +161,6 @@ Both interfaces work as installable web apps.
   <img src="docs/images/phone-host.png" width="240" alt="Host detail on a phone">
   <img src="docs/images/phone-alerts.png" width="240" alt="Alerts on a phone">
 </p>
-
-## Quick start with Docker
-
-```sh
-curl -fsSLO https://raw.githubusercontent.com/midnights-ra1n/nyx-stack/stable/packaging/docker/compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/midnights-ra1n/nyx-stack/stable/packaging/docker/.env.example
-# Set your two URLs in .env, then:
-docker compose --profile monitor --profile manager up -d
-```
-
-Open port 8081 or 8082 and create your account. In the monitor, choose **Add host**
-and run the generated line on the machine to monitor.
-
-Each step, packages for Debian and RHEL, HTTPS, backups, updates and removal are in the
-[deployment guide](docs/deployment.md).
 
 ## Documentation
 

@@ -3,29 +3,40 @@
 This guide takes you from nothing to a monitored host with an alert on your phone. It
 uses Docker. For packages, see [deployment.md](deployment.md).
 
-> **Before the first release,** the images in this guide are not published yet. See
-> [Project status](../README.md#project-status).
+## 1. Start the monitor
 
-## 1. Start the servers
+Create a folder with this `compose.yaml`, and put the address of the machine in the URL:
 
-```sh
-mkdir nyx && cd nyx
-curl -fsSLO https://raw.githubusercontent.com/midnights-ra1n/nyx-stack/stable/packaging/docker/compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/midnights-ra1n/nyx-stack/stable/packaging/docker/.env.example
+```yaml
+services:
+  monitor:
+    image: ghcr.io/midnights-ra1n/nyx-monitor:stable
+    restart: unless-stopped
+    init: true
+    environment:
+      NYX_PUBLIC_URL: http://192.168.1.10:8081
+    ports:
+      - 8081:8081
+    volumes:
+      - monitor-data:/data
+    sysctls:
+      net.ipv4.ping_group_range: 0 2147483647
+volumes:
+  monitor-data:
 ```
 
-In `.env`, set the two public URLs. Then:
-
 ```sh
-docker compose --profile monitor --profile manager up -d
+docker compose up -d
 ```
 
-Skip a profile if you only want one role.
+The manager and the agent have files as short, in
+[minimal compose files](deployment.md#minimal-compose-files).
 
 ## 2. Create your account
 
 Open the monitor on port 8081. The first visit asks for an email and a password. If both
 servers share a database, the same account works on the manager, on port 8082.
+Choose **Local** when asked where to keep the data.
 
 ## 3. Add a host
 
@@ -33,8 +44,8 @@ servers share a database, the same account works on the manager, on port 8082.
 2. Enter a name and pick the type: VM, LXC container, physical, Proxmox or VPS.
 3. Copy the line and run it on the host, as root.
 
-The host appears within 15 seconds. To use Ansible instead, see
-[agent.md](agent.md#ansible).
+The host appears within 15 seconds. Ansible and Docker work too, see
+[agent.md](agent.md#installing).
 
 ## 4. Add a probe
 
