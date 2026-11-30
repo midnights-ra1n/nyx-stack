@@ -425,16 +425,33 @@ async fn series(_: Session, State(app): State<Arc<App>>, Query(q): Query<SeriesQ
 /// Every measure of one host: from RAM for the last hour, from its rollups beyond.
 async fn host_series(app: &App, id: &str, range: &str, since: chrono::DateTime<Utc>) -> ApiResult<Vec<Value>> {
     if range == "1h" {
-        let st = app.lock();
-        let points = st.hosts.get(id).and_then(|h| h.live.as_ref()).map_or(vec![], |l| l.series.iter().filter(|p| p.t >= since.timestamp()).map(|p| json!(p)).collect()); // idle pace: the buffer spans 4 h
+        let (ram, first): (Vec<Value>, i64) = {
+            let st = app.lock();
+            let live: Vec<_> = st.hosts.get(id).and_then(|h| h.live.as_ref()).map_or(vec![], |l| l.series.iter().filter(|p| p.t >= since.timestamp()).copied().collect()); // idle pace: the buffer spans 4 h
+            (live.iter().map(|p| json!(p)).collect(), live.first().map_or(i64::MAX, |p| p.t))
+        };
+        // After a restart RAM only holds what came since: the five-minute rollups fill the hour before.
+        if first - since.timestamp() <= 300 {
+            return Ok(ram);
+        }
+        let mut points = rollups(app, id, since, chrono::DateTime::from_timestamp(first, 0)).await?;
+        points.extend(ram);
         return Ok(points);
     }
-    let filter = format!("t >= {} && host = {}", pb_quote(&pb_date(since)), pb_quote(id));
+    Ok(thin(rollups(app, id, since, None).await?))
+}
+
+/// The rollups of a host from `since`, and before `until` when given.
+async fn rollups(app: &App, id: &str, since: chrono::DateTime<Utc>, until: Option<chrono::DateTime<Utc>>) -> ApiResult<Vec<Value>> {
+    let mut filter = format!("t >= {} && host = {}", pb_quote(&pb_date(since)), pb_quote(id));
+    if let Some(u) = until {
+        filter += &format!(" && t < {}", pb_quote(&pb_date(u)));
+    }
     let mut points = vec![];
     app.core.pb.each("rollups", &filter, "t", "t,cpu,mem,disk,temp,rx,tx", |r| {
         points.extend(rollup_time(&r).map(|t| json!({"t": t, "cpu": r["cpu"], "mem": r["mem"], "disk": r["disk"], "temp": r["temp"], "rx": r["rx"], "tx": r["tx"]})))
     }).await?;
-    Ok(thin(points))
+    Ok(points)
 }
 
 fn range_hours(range: &str) -> ApiResult<i64> {
