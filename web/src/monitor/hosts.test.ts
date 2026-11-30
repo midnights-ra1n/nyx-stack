@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest"
-import { buildTree, consoleUrl, filterHosts, fleetGroups, hostType, noAgent, updateRun } from "./hosts"
+import { buildTree, consoleUrl, filterHosts, fleetGroups, hostType, noAgent, pveIdOf, updateRun } from "./hosts"
 
 const pve = { id: "p", kind: "proxmox", hostname: "pve1", guests: [{ vmid: 101, name: "web", kind: "lxc", node: "pve1" }, { vmid: 102, name: "db", kind: "qemu", node: "pve1" }] }
 const ct = { id: "c", parent: "p", vmid: 101 }
+
+describe("pveIdOf", () => {
+  it("takes the VMID the monitor tied, else the guest of the same name", () => {
+    expect(pveIdOf(ct, pve)).toBe(101)
+    expect(pveIdOf({ parent: "p", guest_vmid: 102 }, pve)).toBe(102)
+    expect(pveIdOf({ parent: "p", name: "db" }, pve)).toBe(102)
+    expect(pveIdOf({ name: "db" }, undefined)).toBe(0)
+  })
+})
 
 describe("hostType", () => {
   const hosts = [pve, { id: "v", kind: "vm", parent: "p", name: "db" }, { id: "n", kind: "vm", parent: "p", name: "web" }]

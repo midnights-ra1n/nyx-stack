@@ -98,6 +98,16 @@ export function hostType(h: any, hosts: any[]): string {
 /** The Proxmox guest a host runs as: by the VMID the monitor tied it to, else by name. */
 export const guestOf = (h: any, parent: any) => parent?.guests?.find((g: any) => (h.vmid > 0 && g.vmid === h.vmid) || (h.guest_vmid > 0 && g.vmid === h.guest_vmid) || g.name === h.name)
 
+/** The VMID or CTID a host has on its Proxmox host, 0 when it runs on none. */
+export const pveIdOf = (h: any, parent: any): number => h.vmid || h.guest_vmid || guestOf(h, parent)?.vmid || 0
+
+/** The VMID or CTID as a small badge beside the name, what it is said in its tooltip. */
+const PveId = ({ ct, id }: { ct: boolean; id: number }) => id ? (
+  <span title={t(ct ? "CTID" : "VMID")} className="shrink-0 rounded-md border border-line bg-raised px-1.5 font-mono text-xs font-normal leading-5 text-fg2 tabular-nums">
+    <span className="sr-only">{t(ct ? "CTID" : "VMID")} </span>{id}
+  </span>
+) : null
+
 /** A container watched by its Proxmox host, with no agent of its own to send commands to. */
 export const noAgent = (h: any) => h.kind === "lxc" && !h.agent_version
 
@@ -320,7 +330,7 @@ const OsText = ({ os, name }: { os?: string; name: string }) => <><DistroIcon os
  * The name shown in Nyx, renamed in place: Enter or leaving the field saves, Escape
  * cancels. The machine's hostname does not change.
  */
-export function HostName({ h, onSaved, link = true, className = "" }: { h: any; onSaved: () => void; link?: boolean; className?: string }) {
+export function HostName({ h, onSaved, link = true, badge, className = "" }: { h: any; onSaved: () => void; link?: boolean; badge?: React.ReactNode; className?: string }) {
   const [editing, setEditing] = useState(false)
   const done = useRef(false)
   const save = async (value: string) => {
@@ -339,6 +349,7 @@ export function HostName({ h, onSaved, link = true, className = "" }: { h: any; 
   return (
     <span className={`group/name flex min-w-0 items-center gap-1 ${className}`}>
       {link ? <Link to={`/hosts/${h.id}`} className="truncate hover:text-accent">{h.name}</Link> : <span className="truncate">{h.name}</span>}
+      {badge}
       <button type="button" aria-label={t("Rename")} title={t("Rename")} onClick={() => { done.current = false; setEditing(true) }}
         className="flex size-6 shrink-0 items-center justify-center rounded-md text-fg3 opacity-0 group-hover/name:opacity-100 group-hover/row:opacity-100 hover:bg-raised hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100">
         <PencilIcon className="size-3.5" aria-hidden />
@@ -423,7 +434,7 @@ function HostRow({ r, last, all, th, open, onToggle, onSaved }: { r: TreeRow; la
         {r.hasChildren && <button type="button" aria-label={t("Toggle children")} aria-expanded={open} className="flex size-5 shrink-0 items-center justify-center text-fg3 hover:text-fg" onClick={onToggle}><ChevronRightIcon className={`size-4 ${open ? "rotate-90" : ""}`} aria-hidden /></button>}
         <Avatar type={type} level={linkLevel(h)} />
         <div className="min-w-0 flex-1">
-          <HostName h={h} onSaved={onSaved} className={`font-medium ${r.depth === 0 && r.hasChildren ? "text-[15px]" : ""}`} />
+          <HostName h={h} onSaved={onSaved} badge={<PveId ct={type !== "vm"} id={pveIdOf(h, all.find((p) => p.id === h.parent))} />} className={`font-medium ${r.depth === 0 && r.hasChildren ? "text-[15px]" : ""}`} />
           <p className="truncate text-xs text-fg3">{dots([t(HOST_TYPES[type]?.label ?? h.kind), h.os && <OsText os={h.os} name={osName(h.os)} />, h.hostname && h.hostname !== h.name && h.hostname])}</p>
         </div>
       </div>
@@ -448,8 +459,8 @@ function GuestRow({ r, last, pve }: { r: TreeRow; last: boolean; pve?: string })
       <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: r.depth * 64 }}>
         <Avatar type={g.kind === "lxc" ? "ct" : "vm"} level={g.status === "running" ? "info" : "off"} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-fg2">{g.name}</p>
-          <p className="truncate text-xs text-fg3">{dots([t(g.kind === "lxc" ? "LXC container" : "VM"), distroName(g.os) && <OsText os={g.os} name={distroName(g.os)} />, g.vmid, t("no agent"), g.status !== "running" && t("Stopped")])}</p>
+          <p className="flex min-w-0 items-center gap-1.5 text-fg2"><span className="truncate">{g.name}</span><PveId ct={g.kind === "lxc"} id={g.vmid} /></p>
+          <p className="truncate text-xs text-fg3">{dots([t(g.kind === "lxc" ? "LXC container" : "VM"), distroName(g.os) && <OsText os={g.os} name={distroName(g.os)} />, t("no agent"), g.status !== "running" && t("Stopped")])}</p>
         </div>
       </div>
       <span className="flex justify-end @2xl:justify-start">{pve && <a className="text-xs font-medium text-accent hover:text-accent-hover" target="_blank" rel="noreferrer" href={consoleUrl(pve, r.parent, g)}>{t("Console")}</a>}</span>
@@ -714,12 +725,12 @@ function BulkDns({ hosts, onClose }: { hosts: any[]; onClose: () => void }) {
 /** State badge; when not green, a click lists what made it so. */
 function IssuesBadge({ level, issues }: { level: Level; issues?: { level: Level; message: string }[] }) {
   const [open, setOpen] = useState(false)
-  if ((level !== "warn" && level !== "crit") || !issues?.length) return <Status level={level} />
+  if ((level !== "warn" && level !== "crit") || !issues?.length) return <Status large level={level} />
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false) }}>
-      <button type="button" aria-expanded={open} aria-haspopup="true" className="rounded-md hover:brightness-125" onClick={() => setOpen(!open)}><Status level={level} label={`${t(level === "crit" ? "Critical" : "Warning")} · ${issues.length}`} /></button>
+      <button type="button" aria-expanded={open} aria-haspopup="true" className="flex rounded-control hover:brightness-125" onClick={() => setOpen(!open)}><Status large level={level} label={`${t(level === "crit" ? "Critical" : "Warning")} · ${issues.length}`} /></button>
       {open && (
-        <ul className="absolute right-0 top-10 z-20 flex w-72 flex-col gap-1 rounded-panel border border-line2 bg-surface p-2">
+        <ul className="absolute right-0 top-full mt-1 z-20 flex w-72 flex-col gap-1 rounded-panel border border-line2 bg-surface p-2">
           {issues.map((i) => <li key={i.message} className={`flex items-start gap-2 rounded-control px-2 py-1.5 text-[13px] ${levelSoft[i.level]}`}><Status cell level={i.level} label="" /><span className="text-fg">{tn(i.message)}</span></li>)}
         </ul>
       )}
@@ -754,7 +765,17 @@ function HostFacts({ h }: { h: any }) {
   )
 }
 
+/** The host page's tabs with their panels in default columns. A tab with none of its panels on a host is left out. */
+const HOST_TABS = [
+  { id: "overview", label: "Overview", cols: [["details", "usage", "history"], ["disks", "smart"]] },
+  { id: "services", label: "Services", cols: [["services", "containers"]] },
+  { id: "logs", label: "Logs", cols: [["logs"]] },
+  { id: "network", label: "Network", cols: [["vpn", "firewall"]] },
+  { id: "maintenance", label: "Maintenance", cols: [["updates", "repos"], ["agent"]] },
+]
+
 export function HostDetail({ id }: { id: string }) {
+  const [tab, setTab] = useState(() => location.hash.slice(1))
   const [range, setRange] = useState("1h")
   const { data: h, reload, error } = useApi(`/api/hosts/${id}`)
   const series = useApi<any[]>(`/api/series?range=${range}&host=${id}`)
@@ -910,10 +931,13 @@ export function HostDetail({ id }: { id: string }) {
       </Panel>
     ) },
   ]
+  const tabs = HOST_TABS.filter((x) => panels.some((p) => !p.absent && x.cols.flat().includes(p.id)))
+  const shown = tabs.find((x) => x.id === tab) ?? tabs[0]
+  const pick = (next: string) => { setTab(next); window.history.replaceState(window.history.state, "", `#${next}`) }
   return (
     <>
       <PageHeader
-        title={<HostName h={h} onSaved={reload} link={false} />}
+        title={<HostName h={h} onSaved={reload} link={false} badge={<PveId ct={hostType(h, all) !== "vm"} id={pveIdOf(h, parent)} />} />}
         crumbs={[{ label: "Hosts", to: "/hosts" }, { label: <>{h.name}</> }]}
         subtitle={<HostFacts h={h} />}
         onRefresh={reload}
@@ -931,9 +955,10 @@ export function HostDetail({ id }: { id: string }) {
       {alerting && <AlertSettings h={h} th={thresholds} onClose={() => setAlerting(false)} onSaved={reload} />}
       {watched && <p role="note" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{t("Measured by its Proxmox host, with no agent inside. Logs, updates and Docker state need an agent.")}</p>}
       {h.oci && !watched && <p role="note" className="mb-4 rounded-panel bg-warn-soft px-4 py-2.5 text-warn">{t("This container runs an OCI image: logs, updates and Docker state stay empty when the image lacks journald, a package manager or Docker.")}</p>}
-      <Board id="host" panels={panels}
-        desktop={{ cols: [["details", "usage", "history", "services", "logs"], ["disks", "smart", "containers", "vpn", "firewall", "node", "updates", "agent"]], hidden: [] }}
-        phone={{ cols: [["details", "usage", "services", "disks", "smart", "containers", "vpn", "firewall", "logs", "history", "node", "updates", "agent"]], hidden: [] }} />
+      {tabs.length > 1 && <div className="mb-4"><Tabs tabs={tabs} value={shown.id} onChange={pick} /></div>}
+      {/* Overview keeps the "host" layout key so that boards arranged before the tabs stay as they were. */}
+      <Board key={shown.id} id={shown.id === "overview" ? "host" : `host.${shown.id}`} panels={panels.filter((p) => shown.cols.flat().includes(p.id))}
+        desktop={{ cols: shown.cols, hidden: [] }} phone={{ cols: [shown.cols.flat()], hidden: [] }} />
       {removing && (
         <Modal title={t("Delete {name}", { name: h.name })} onClose={() => setRemoving(false)}>
           <div className="flex flex-col gap-4">

@@ -17,11 +17,13 @@ const stateMeta: Record<Level, { icon: Icon; label: string }> = {
 }
 
 /** One state, three signals: colour, icon shape and a word. */
-export function Status({ level, label, cell }: { level: Level; label?: string; cell?: boolean }) {
+/** `large` gives the badge a button's height, for a row of buttons. */
+export function Status({ level, label, cell, large }: { level: Level; label?: string; cell?: boolean; large?: boolean }) {
   const { icon: I, label: word } = stateMeta[level]
+  const box = large ? "h-9 max-sm:h-11 rounded-control px-3" : "rounded-md px-2 py-0.5 text-xs"
   return (
-    <span className={`inline-flex items-center gap-2 font-medium whitespace-nowrap ${levelText[level]} ${cell ? "" : `rounded-md px-2 py-0.5 text-xs ${levelSoft[level]}`}`}>
-      <I className="size-4" aria-hidden />
+    <span className={`inline-flex items-center gap-2 font-medium whitespace-nowrap ${levelText[level]} ${cell ? "" : `${box} ${levelSoft[level]}`}`}>
+      <I className={large ? "size-5" : "size-4"} aria-hidden />
       {tx(label ?? word)}
     </span>
   )

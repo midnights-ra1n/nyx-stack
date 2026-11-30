@@ -2295,6 +2295,7 @@ export const fr: Record<string, string> = {
   "Problem": "Problème",
   "Type of host": "Type d'hôte",
   "VMID": "VMID",
+  "CTID": "CTID",
   "Proxmox host": "Hôte Proxmox",
   "Disk used": "Disque utilisé",
   "Disk size": "Taille du disque",
