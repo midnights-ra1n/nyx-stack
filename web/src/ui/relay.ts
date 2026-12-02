@@ -108,7 +108,7 @@ async function send(sealed: Bytes): Promise<Bytes | Response> {
  * `fetch`, through the relay. The session cookie travels inside the envelope, so this
  * page keeps it itself: the Worker's domain never gets one.
  */
-export async function relayFetch(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Response> {
+export async function relayFetch(path: string, init: { method?: string; headers?: Record<string, string>; body?: string | Bytes } = {}): Promise<Response> {
   key ??= importKey(relayKey() ?? "")
   const k = await key
   const cookies: Record<string, string> = JSON.parse(store.get(COOKIES) ?? "{}")
@@ -116,7 +116,7 @@ export async function relayFetch(path: string, init: { method?: string; headers?
   const cookie = Object.entries(cookies).map(([n, v]) => `${n}=${v}`).join("; ")
   if (cookie) headers.push(["cookie", cookie])
   const head = { m: init.method ?? "GET", p: path, h: headers, t: Math.floor(Date.now() / 1000) }
-  const sealed = await seal(k, new Uint8Array(), pack(head, new TextEncoder().encode(init.body ?? "")))
+  const sealed = await seal(k, new Uint8Array(), pack(head, typeof init.body === "string" || !init.body ? new TextEncoder().encode(init.body ?? "") : init.body))
   const answer = await send(sealed)
   if (answer instanceof Response) return answer
   let plain

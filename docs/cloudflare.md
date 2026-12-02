@@ -78,6 +78,8 @@ their host key, and browsers still need a session.
 - **Wall display links carry the relay key** next to the wall's own key, so a screen
   that has one can reach the sign-in page. Replace the wall's link if it leaks, and the
   relay key if that matters to you.
+- **Files** added through the relay (the manager's attachments) are 20 MB at most: each
+  travels sealed in one WebSocket message. Larger ones need the server's own address.
 - **Passkeys** are bound to one domain. Give the Worker a domain of your own, set
   `NYX_PUBLIC_URL` to it, and point the same name at the server on your LAN (split DNS):
   one passkey then works both ways.

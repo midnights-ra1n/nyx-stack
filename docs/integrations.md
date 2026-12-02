@@ -154,7 +154,7 @@ internet and may insist on OAuth, which Nyx does not implement.
 | Server | Tools |
 | --- | --- |
 | Monitor | `infrastructure_status`, `list_hosts`, `get_host`, `list_alerts`, `list_probes`, `list_pipelines` |
-| Manager | `list_hardware`, `list_virtual`, `ipam_report`, `list_deployments`, `list_tasks`, `list_vpn_links`, `trace_route` |
+| Manager | `list_hardware`, `list_virtual`, `ipam_report`, `list_deployments`, `list_tasks`, `list_interventions`, `list_vpn_links`, `list_decisions`, `list_subscriptions` (without licence keys), `list_backups`, `list_relations`, `list_runbooks`, `list_dns_records`, `trace_route` |
 
 Example prompt: *"Give me the overall state of my infrastructure."*
 

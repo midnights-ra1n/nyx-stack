@@ -1,12 +1,14 @@
-import { ArrowsRightLeftIcon, Bars4Icon, BoltIcon, CircleStackIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, PencilSquareIcon, PlusIcon, PowerIcon, PrinterIcon, RectangleStackIcon, ServerIcon, ShieldCheckIcon, SignalIcon, TrashIcon, ViewColumnsIcon, WifiIcon } from "@heroicons/react/24/outline"
-import { useState } from "react"
+import { QrCodeIcon, ArrowsRightLeftIcon, Bars4Icon, BoltIcon, CircleStackIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, PencilSquareIcon, PlusIcon, PowerIcon, PrinterIcon, RectangleStackIcon, ServerIcon, ShieldCheckIcon, SignalIcon, TrashIcon, ViewColumnsIcon, WifiIcon } from "@heroicons/react/24/outline"
+import { useEffect, useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, IconButton, Input, Mono, Panel, SearchInput, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
 import { t } from "../ui/i18n"
-import { type Col, CrudPage, RecordForm, RecordPage } from "../ui/crud"
+import { type Col, CrudPage, nextNames, RecordForm, RecordPage } from "../ui/crud"
 import { api, fmt, type Level, levelText, sortRows, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader, Section } from "../ui/shell"
 import { spot } from "./racks"
 import { DeviceInterventions } from "./work"
+import { DeviceBackups } from "./assets"
+import { Attachments, DeviceRunbooks, pbq, Relations, ShareButton } from "./records"
 
 export const STATUS_LEVEL: Record<string, Level> = { "In service": "ok", Spare: "info", Broken: "crit", Retired: "off" }
 export const CATEGORIES: Record<string, Icon> = { Server: ServerIcon, Switch: ArrowsRightLeftIcon, Router: SignalIcon, Firewall: ShieldCheckIcon, NAS: CircleStackIcon, UPS: BoltIcon, "Access point": WifiIcon, "Patch panel": Bars4Icon, PDU: PowerIcon, Printer: PrinterIcon, Other: CubeIcon }
@@ -15,6 +17,14 @@ const categoryCell = (h: any) => {
   return h.category ? <span className="flex items-center gap-2">{I && <I className="size-4" aria-hidden />}{t(h.category)}</span> : "—"
 }
 
+// Common values offered while typing, beside those already in the inventory: a homelab's usual makers and places.
+const MAKERS = ["Dell", "HPE", "Lenovo", "Supermicro", "Fujitsu", "ASRock Rack", "Intel", "Minisforum", "Beelink", "Raspberry Pi", "Synology", "QNAP", "TrueNAS", "Ubiquiti", "MikroTik", "TP-Link", "Netgear", "Cisco", "Juniper", "Netgate", "Protectli", "APC", "Eaton", "CyberPower", "Apple"]
+const PART_MAKERS = ["Seagate", "Western Digital", "Toshiba", "Samsung", "Crucial", "Kingston", "Corsair", "Intel", "AMD", "NVIDIA", "Mellanox", "Broadcom", "Seasonic", "Supermicro"]
+const PLACES = ["Rack", "Server room", "Garage", "Office", "Living room", "Basement", "Attic", "Closet"].map((p) => t(p))
+const SUPPLIERS = ["Amazon", "eBay", "LDLC", "Materiel.net", "Rue du Commerce", "Back Market", "AliExpress", "Leboncoin"]
+// Picking a model already in the inventory fills its maker, category and specifications.
+const SAME_MODEL = ["manufacturer", "category", "cpu", "ram", "storage", "ports", "wifi", "power", "firmware", "rack_units"]
+
 // Which details each category has. Plain text, so that "32 GB DDR4 ECC" fits as typed.
 const COMPUTE = ["Server", "NAS", "Router", "Firewall"]
 const NETWORK = ["Server", "NAS", "Switch", "Router", "Firewall", "Access point"]
@@ -22,37 +32,39 @@ const MANAGED = ["Server", "NAS", "Switch", "Router", "Firewall", "Access point"
 const spec = (key: string, label: string, only: string[], extra: Partial<Col> = {}): Col =>
   ({ key, label, section: "Specifications", formOnly: true, suggest: true, when: { key: "category", in: only }, ...extra })
 const SPECS: Col[] = [
-  spec("cpu", "CPU", COMPUTE, { hint: "Model, cores and threads." }),
-  spec("ram", "RAM", ["Server", "NAS", "Firewall"], { hint: "Such as 64 GB DDR4 ECC." }),
+  spec("cpu", "CPU", COMPUTE, { hint: "Model, cores and threads.", suggest: ["Intel N100", "Intel Core i5-12500T", "Intel Xeon E-2236", "AMD Ryzen 7 5700U", "AMD EPYC 7302P", "ARM Cortex-A76"] }),
+  spec("ram", "RAM", ["Server", "NAS", "Firewall"], { hint: "Such as 64 GB DDR4 ECC.", suggest: ["8 GB DDR4", "16 GB DDR4", "32 GB DDR4", "64 GB DDR4 ECC", "128 GB DDR4 ECC", "32 GB DDR5", "64 GB DDR5"] }),
   spec("storage", "Storage", ["Server", "NAS", "Printer"], { hint: "Disks and bays, such as 4 × 8 TB HDD, 2 free bays." }),
-  spec("ports", "Network ports", NETWORK, { hint: "Such as 24 × 1 GbE, 4 × SFP+, PoE 370 W." }),
-  spec("wifi", "Wi-Fi", ["Access point", "Router"], { hint: "Standard and bands, such as Wi-Fi 6E, 2.4/5/6 GHz." }),
+  spec("ports", "Network ports", NETWORK, { hint: "Such as 24 × 1 GbE, 4 × SFP+, PoE 370 W.", suggest: ["2 × 1 GbE", "4 × 1 GbE", "2 × 2.5 GbE", "2 × 10 GbE SFP+", "8 × 1 GbE PoE", "24 × 1 GbE, 4 × SFP+", "48 × 1 GbE, 4 × SFP+"] }),
+  spec("wifi", "Wi-Fi", ["Access point", "Router"], { hint: "Standard and bands, such as Wi-Fi 6E, 2.4/5/6 GHz.", suggest: ["Wi-Fi 5, 2.4/5 GHz", "Wi-Fi 6, 2.4/5 GHz", "Wi-Fi 6E, 2.4/5/6 GHz", "Wi-Fi 7, 2.4/5/6 GHz"] }),
   spec("power", "Power", ["Server", "NAS", "Switch", "UPS"], { hint: "Power supplies, or the UPS rating such as 1500 VA / 900 W." }),
   spec("battery_at", "Battery replaced", ["UPS"], { type: "date", suggest: false }),
-  spec("firmware", "OS or firmware", MANAGED),
+  spec("firmware", "OS or firmware", MANAGED, { suggest: ["Proxmox VE 9", "Proxmox Backup Server 4", "TrueNAS SCALE", "Unraid", "Debian 13", "Ubuntu 24.04 LTS", "OPNsense", "pfSense", "OpenWrt", "RouterOS 7", "UniFi OS", "DSM 7"] }),
   spec("mgmt_ip", "Management address", MANAGED, { mono: true, suggest: false, hint: "Web interface, IPMI or iDRAC." }),
 ]
 
 export const HARDWARE: Col[] = [
   { key: "category", label: "Category", type: "select", options: Object.keys(CATEGORIES), icons: CATEGORIES, formOnly: true },
-  { key: "name", label: "Name", required: true, section: "Identity" },
+  { key: "name", label: "Name", required: true, section: "Identity", suggest: nextNames, hint: "The next name of a numbered series is offered, such as pve-03." },
   { key: "category", label: "Category", type: "select", options: Object.keys(CATEGORIES), render: categoryCell, listOnly: true },
-  { key: "manufacturer", label: "Manufacturer", suggest: true },
-  { key: "model", label: "Model", suggest: true },
+  { key: "manufacturer", label: "Manufacturer", suggest: MAKERS },
+  { key: "model", label: "Model", suggest: true, fills: SAME_MODEL, hint: "A model already in the inventory fills its maker and specifications." },
   { key: "serial", label: "Serial number", mono: true },
   ...SPECS,
-  { key: "location", label: "Location", suggest: true, section: "Where it is" },
+  { key: "location", label: "Location", suggest: PLACES, section: "Where it is" },
   { key: "status", label: "Status", type: "select", options: Object.keys(STATUS_LEVEL), render: (h) => h.status ? <Status cell level={STATUS_LEVEL[h.status] ?? "off"} label={h.status} /> : "—" },
   { key: "tags", label: "Tags", type: "tags", hint: "Free labels such as lab, prod or rack-A, to group and filter." },
   { key: "notes", label: "Notes", type: "area", formOnly: true, section: "Notes" },
   // GLPI's financial information.
-  { key: "supplier", label: "Supplier", suggest: true, formOnly: true, tab: "Management", section: "Purchase" },
+  { key: "supplier", label: "Supplier", suggest: SUPPLIERS, formOnly: true, tab: "Management", section: "Purchase" },
   { key: "order_number", label: "Order number", mono: true, formOnly: true },
   { key: "invoice_number", label: "Invoice number", mono: true, formOnly: true },
   { key: "price", label: "Price", type: "number", formOnly: true, hint: "Taxes included, in your currency." },
   { key: "purchased_at", label: "Purchased", type: "date", formOnly: true },
   { key: "in_service_at", label: "In service since", type: "date", formOnly: true, section: "Warranty and life" },
   { key: "warranty_until", label: "Warranty until", type: "date", render: (h) => { const w = warranty(h.warranty_until); return w ? <span className={levelText[w.level]}>{w.label}</span> : "—" } },
+  { key: "power_w", label: "Average draw (W)", type: "number", formOnly: true, section: "Power", hint: "Counted on the Costs page when no plug measures it." },
+  { key: "plug", label: "Meross plug", formOnly: true, suggest: true, hint: "The plug's name in the monitor: its measured draw then replaces the estimate." },
 ]
 export const HW_DEFAULTS = { category: "Server", status: "In service" }
 
@@ -153,7 +165,7 @@ export function Hardware() {
   const [mode, setMode] = useStored("nyx.inventory.mode", "table")
   const toggle = <Tabs tabs={[{ id: "table", label: "Table" }, { id: "tree", label: "Tree" }]} value={mode === "table" ? "table" : "tree"} onChange={setMode} />
   if (mode !== "table") return <InventoryTree toggle={toggle} />
-  return <CrudPage title={t("Hardware")} heading={t("Inventory")} variables={toggle} singular="hardware" collection="hardware" cols={cols} defaults={HW_DEFAULTS} path="/hardware" facet="category" />
+  return <CrudPage title={t("Hardware")} heading={t("Inventory")} variables={toggle} singular="hardware" collection="hardware" cols={cols} defaults={HW_DEFAULTS} path="/hardware" facet="category" importable />
 }
 
 // The parts inside the hardware, after GLPI's components: what they are, where they are
@@ -167,15 +179,15 @@ function partCols(devices: any[]): Col[] {
   const name = (id: string) => devices.find((h) => h.id === id)?.name
   return [
     { key: "type", label: "Type", type: "select", options: Object.keys(PART_TYPES), icons: PART_TYPES, formOnly: true },
-    { key: "name", label: "Name", required: true, section: "Identity", hint: "Such as Disk 2 of nas-01." },
+    { key: "name", label: "Name", required: true, section: "Identity", hint: "Such as Disk 2 of nas-01.", suggest: nextNames },
     { key: "type", label: "Type", type: "select", options: Object.keys(PART_TYPES), render: partType, listOnly: true },
-    { key: "manufacturer", label: "Manufacturer", suggest: true },
-    { key: "model", label: "Model", suggest: true },
-    { key: "capacity", label: "Capacity", suggest: true, hint: "Size, speed or cores, such as 8 TB, 32 GB DDR4-3200 or 8 cores." },
+    { key: "manufacturer", label: "Manufacturer", suggest: PART_MAKERS },
+    { key: "model", label: "Model", suggest: true, fills: ["manufacturer", "type", "capacity"], hint: "A model already listed fills its maker, type and capacity." },
+    { key: "capacity", label: "Capacity", suggest: ["1 TB", "2 TB", "4 TB", "8 TB", "12 TB", "16 TB", "20 TB", "8 GB DDR4", "16 GB DDR4", "32 GB DDR4 ECC", "32 GB DDR5", "500 W", "750 W"], hint: "Size, speed or cores, such as 8 TB, 32 GB DDR4-3200 or 8 cores." },
     { key: "serial", label: "Serial number", mono: true, formOnly: true },
     { key: "device", label: "Fitted in", type: "select", section: "Where it is", choices: sortRows(devices.map((h) => ({ value: h.id, label: h.name })), (o) => o.label),
       render: (c) => name(c.device) ? <Link to={`/hardware/${c.device}`} className="hover:text-accent">{name(c.device)}</Link> : <span className="text-fg3">{t("On a shelf")}</span>, hint: "Leave it empty for a part waiting on a shelf." },
-    { key: "slot", label: "Slot", hint: "Bay, memory slot or PCIe slot." },
+    { key: "slot", label: "Slot", suggest: ["Bay 1", "Bay 2", "Bay 3", "Bay 4", "DIMM A1", "DIMM B1", "M.2 1", "PCIe 1"], hint: "Bay, memory slot or PCIe slot." },
     { key: "status", label: "Status", type: "select", options: Object.keys(PART_STATUS), render: partStatus },
     { key: "decommissioned_at", label: "Decommissioned on", type: "date", formOnly: true, when: { key: "status", in: ["Decommissioned"] } },
     { key: "purchased_at", label: "Purchased", type: "date", formOnly: true, section: "Purchase and warranty" },
@@ -188,7 +200,7 @@ export const PART_DEFAULTS = { type: "Hard disk", status: "In service" }
 
 export function Components() {
   const hw = useApi("/api/c/hardware?sort=name&perPage=500", { poll: false })
-  return <CrudPage title={t("Components")} singular="component" collection="components" cols={partCols(hw.data?.items ?? [])} defaults={PART_DEFAULTS} facet="type" />
+  return <CrudPage title={t("Components")} singular="component" collection="components" cols={partCols(hw.data?.items ?? [])} defaults={PART_DEFAULTS} facet="type" importable />
 }
 
 /** The parts fitted in one device, on its page. */
@@ -257,13 +269,13 @@ function HardwareAside(form: any, rack: string) {
       <div className="flex items-center gap-4">
         <span className="flex size-14 shrink-0 items-center justify-center rounded-panel bg-raised text-fg2"><I className="size-8" aria-hidden /></span>
         <div className="min-w-0">
-          <div className="truncate text-[17px] font-medium">{form.name || "Unnamed"}</div>
+          <div className="truncate text-[17px] font-medium">{form.name || t("Unnamed")}</div>
           <div className="truncate text-fg2">{[form.manufacturer, form.model].filter(Boolean).join(" ") || form.category}</div>
         </div>
       </div>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px]">
         <dt className="text-fg2">{t("Status")}</dt><dd>{form.status ? <Status cell level={STATUS_LEVEL[form.status] ?? "off"} label={form.status} /> : "—"}</dd>
-        <dt className="text-fg2">{t("Warranty")}</dt><dd className={w ? levelText[w.level] : "text-fg3"}>{w?.label ?? "Not set"}</dd>
+        <dt className="text-fg2">{t("Warranty")}</dt><dd className={w ? levelText[w.level] : "text-fg3"}>{w?.label ?? t("Not set")}</dd>
         <dt className="text-fg2">{t("Age")}</dt><dd>{age == null || Number.isNaN(age) ? "—" : age < 1 ? t("Under a year") : t(age > 1 ? "{n} years" : "{n} year", { n: age })}</dd>
         <dt className="text-fg2">{t("Location")}</dt><dd className="truncate">{form.location || "—"}</dd>
         <dt className="text-fg2">{t("Place")}</dt><dd className="truncate">{rack ? <Link to="/racks" className="text-accent">{rack}</Link> : "—"}</dd>
@@ -285,6 +297,53 @@ function RunsHere({ host }: { host: string }) {
   )
 }
 
+const CONTAINER_LEVEL: Record<string, Level> = { running: "ok", restarting: "warn", paused: "warn", exited: "off", created: "off", dead: "crit" }
+
+/**
+ * The Docker containers of a machine: those of the virtual inventory that run on it, and
+ * those its agent sees, through the linked monitor, with a button to record them.
+ */
+function Containers({ host }: { host: any }) {
+  const assets = useApi("/api/c/virtual_assets?perPage=500", { poll: false })
+  const monitor = useApi<any[] | null>("/api/monitor/hosts", { poll: false })
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState("")
+  const mine = (assets.data?.items ?? []).filter((a: any) => a.type === "docker" && same(a.parent, host.name))
+  const agent = (monitor.data ?? []).find((h) => same(h.name, host.name) || same(h.hostname, host.name) || same(h.name, host.hostname) || same(h.hostname, host.hostname))
+  const seen: any[] = agent?.containers ?? []
+  const record = (c: any) => mine.find((a: any) => same(a.name, c.name))
+  const missing = seen.filter((c) => !record(c))
+  const add = async (list: any[]) => {
+    setError("")
+    try {
+      for (const c of list) await api("/api/c/virtual_assets", { method: "POST", body: { name: c.name, type: "docker", parent: host.name, image: c.image, status: c.state } })
+    } catch (err) { setError((err as Error).message) }
+    assets.reload()
+  }
+  const rows = [...mine.map((a: any) => ({ a, c: seen.find((c) => same(c.name, a.name)) })), ...missing.map((c) => ({ a: null, c }))]
+  return <>
+    {adding && <RecordForm cols={VIRTUAL} row={null} collection="virtual_assets" rows={assets.data?.items ?? []} defaults={{ type: "docker", parent: host.name }} title="Add container" onDone={() => { setAdding(false); assets.reload() }} />}
+    <Panel title={t("Docker containers ({n})", { n: rows.length })} actions={[
+      ...(missing.length ? [{ label: t("Record {n} seen by the agent", { n: missing.length }), onClick: () => add(missing) }] : []),
+      { label: "Add container", onClick: () => setAdding(true) },
+    ]}>
+      <ErrorNote>{error}</ErrorNote>
+      {rows.length ? (
+        <Table head={["Name", "Image", "State", "Inventory"]}>
+          {rows.map(({ a, c }) => (
+            <tr key={a?.id ?? c.name}>
+              <Td>{a ? <Link to={`/virtual/${a.id}`} className="hover:text-accent">{a.name}</Link> : c.name}</Td>
+              <Td mono className="text-fg2">{c?.image || a?.image || "—"}</Td>
+              <Td>{c ? <Status cell level={CONTAINER_LEVEL[c.state] ?? "info"} label={c.status || c.state} /> : <span className="text-fg3">{a.status || t("Not seen by an agent")}</span>}</Td>
+              <Td>{a ? <span className="text-fg2">{t("Recorded")}</span> : <Button onClick={() => add([c])}><PlusIcon className="size-4" aria-hidden />{t("Record")}</Button>}</Td>
+            </tr>
+          ))}
+        </Table>
+      ) : <Empty>{agent ? "Its agent sees no container. Add one by hand, or set its Runs on field to this machine." : "No container recorded. Add those it runs, or link the monitor: the agent's containers are then listed here to record."}</Empty>}
+    </Panel>
+  </>
+}
+
 /** The port at the other end of the cable. The link is kept on one of the two ports, either one. */
 export const peerOf = (p: any, ports: any[]) => ports.find((q) => p.peer && q.id === p.peer) ?? ports.find((q) => q.peer === p.id)
 
@@ -303,11 +362,14 @@ function Ports({ device, onChange }: { device: any; onChange: () => void }) {
   const free = all.filter((q) => q.device !== device.id && (!peerOf(q, all) || peerOf(q, all)?.id === edit?.id))
   const cols: Col[] = [
     { key: "name", label: "Name", required: true, hint: "As the device labels it, such as eno1 or port 12." },
-    { key: "speed", label: "Speed", suggest: true, hint: "Such as 1 GbE, 10 GbE SFP+." },
+    { key: "speed", label: "Speed", suggest: ["100 Mb", "1 GbE", "2.5 GbE", "10 GbE", "10 GbE SFP+", "25 GbE SFP28", "40 GbE QSFP+"], hint: "Such as 1 GbE, 10 GbE SFP+." },
     { key: "mac", label: "MAC address", mono: true },
     { key: "vlan", label: "VLAN", hint: "Such as 10, or 10,20 tagged." },
     { key: "peer", label: "Cabled to", type: "select", choices: sortRows(free.map((q) => ({ value: q.id, label: `${deviceName(q.device)} · ${q.name}` })), (o) => o.label) },
     { key: "note", label: "Note" },
+    { key: "cable_label", label: "Cable label", section: "Cable", hint: "What is written on the cable. Also on the Cabling page." },
+    { key: "cable_color", label: "Cable colour", type: "select", options: ["Blue", "Yellow", "Green", "Red", "Orange", "Purple", "Grey", "White", "Black", "Pink"] },
+    { key: "cable_length", label: "Cable length", suggest: ["0.25 m", "0.5 m", "1 m", "2 m", "3 m", "5 m", "10 m"] },
   ]
   // A port holds one cable: unlink whatever pointed here and is no longer the far end.
   const tidy = async (saved: any) => {
@@ -353,10 +415,25 @@ export function HardwareRecord({ id }: { id: string }) {
     { id: PORT_TAB, label: PORT_TAB, count: ports.data?.totalItems, render: (_: any, row: any) => <Ports device={row} onChange={ports.reload} /> },
     { id: "Interventions", label: "Interventions", render: (_: any, row: any) => <DeviceInterventions name={row.name} /> },
     { id: "Links", label: "Links", render: (form: any) => <><LinkedAddresses device={form.name} /><RunsHere host={form.name} /></> },
+    { id: "Containers", label: "Containers", render: (_: any, row: any) => <Containers host={row} /> },
+    ...recordTabs("hardware"),
   ]
   const { cols, where } = useHardwareCols()
-  return <RecordPage title={t("Hardware")} singular="hardware" collection="hardware" cols={cols} path="/hardware" id={id} defaults={HW_DEFAULTS} aside={(form) => HardwareAside(form, where(form))} tabs={tabs} history />
+  return <RecordPage title={t("Hardware")} singular="hardware" collection="hardware" cols={cols} path="/hardware" id={id} defaults={HW_DEFAULTS} aside={(form) => HardwareAside(form, where(form))} tabs={tabs} history actions={(row) => recordActions("hardware", row)} />
 }
+
+/** Tabs every device and guest has: what it depends on, its backups, runbooks and files. */
+const recordTabs = (coll: string) => [
+  { id: "Relations", label: "Relations", render: (_: any, row: any) => <Relations name={row.name} /> },
+  { id: "Backups", label: "Backups", render: (_: any, row: any) => <DeviceBackups name={row.name} /> },
+  { id: "Runbooks", label: "Runbooks", render: (_: any, row: any) => <DeviceRunbooks name={row.name} /> },
+  { id: "Files", label: "Files", render: (_: any, row: any) => <Attachments coll={coll} id={row.id} /> },
+]
+
+const recordActions = (coll: string, row: any) => <>
+  <Button onClick={() => navigate(`/labels?id=${row.id}`)}><QrCodeIcon className="size-5" aria-hidden />{t("Label")}</Button>
+  <ShareButton coll={coll} record={row.id} label={row.name} />
+</>
 
 function consoleUrl(pve: string, a: any) {
   if (!pve || !a.vmid || !a.pve_node) return ""
@@ -366,12 +443,13 @@ function consoleUrl(pve: string, a: any) {
 const VIRTUAL_TYPES: Record<string, Icon> = { vm: ComputerDesktopIcon, container: CubeIcon, docker: CubeTransparentIcon }
 const VIRTUAL: Col[] = [
   { key: "type", label: "Type", type: "select", options: Object.keys(VIRTUAL_TYPES), icons: VIRTUAL_TYPES, formOnly: true },
-  { key: "name", label: "Name", required: true, section: "Identity" },
+  { key: "name", label: "Name", required: true, section: "Identity", suggest: nextNames },
   { key: "type", label: "Type", type: "select", options: Object.keys(VIRTUAL_TYPES), listOnly: true },
   { key: "parent", label: "Runs on", suggest: true, hint: "The name of a device of the hardware inventory." },
+  { key: "image", label: "Image", formOnly: true, suggest: true, when: { key: "type", in: ["docker"] }, hint: "Such as nginx:1.27 or ghcr.io/owner/app:latest." },
   { key: "hostname", label: "Hostname", formOnly: true },
   { key: "ip", label: "Address", mono: true },
-  { key: "status", label: "Status", suggest: true },
+  { key: "status", label: "Status", suggest: ["running", "stopped", "paused", "template"] },
   { key: "vcpu", label: "vCPU", type: "number", formOnly: true, section: "Resources" },
   { key: "ram_mb", label: "RAM (MB)", type: "number", formOnly: true },
   { key: "disk_gb", label: "Disk (GB)", type: "number", formOnly: true },
@@ -384,7 +462,7 @@ const VIRTUAL: Col[] = [
 export function Virtual() {
   const proxmox = useApi("/api/settings/proxmox", { poll: false })
   const cols: Col[] = [...VIRTUAL, { key: "console", label: "Console", listOnly: true, render: (a) => { const url = consoleUrl(proxmox.data?.url ?? "", a); return url ? <a className="text-accent" target="_blank" rel="noreferrer" href={url}>{t("Console")}</a> : "—" } }]
-  return <CrudPage title={t("Virtual")} singular="asset" collection="virtual_assets" cols={cols} path="/virtual" facet="type" defaults={{ type: "vm" }} />
+  return <CrudPage title={t("Virtual")} singular="asset" collection="virtual_assets" cols={cols} path="/virtual" facet="type" defaults={{ type: "vm" }} importable />
 }
 
 export function VirtualRecord({ id }: { id: string }) {
@@ -408,8 +486,10 @@ export function VirtualRecord({ id }: { id: string }) {
   const tabs = [
     { id: "Interventions", label: "Interventions", render: (_: any, row: any) => <DeviceInterventions name={row.name} /> },
     { id: "Links", label: "Links", render: (form: any) => <LinkedAddresses device={form.name} /> },
+    { id: "Containers", label: "Containers", render: (_: any, row: any) => row.type === "docker" ? <Empty>{t("A Docker container runs no other container.")}</Empty> : <Containers host={row} /> },
+    ...recordTabs("virtual_assets"),
   ]
-  return <RecordPage title={t("Virtual")} singular="asset" collection="virtual_assets" cols={VIRTUAL} path="/virtual" id={id} defaults={{ type: "vm" }} aside={aside} tabs={tabs} history />
+  return <RecordPage title={t("Virtual")} singular="asset" collection="virtual_assets" cols={VIRTUAL} path="/virtual" id={id} defaults={{ type: "vm" }} aside={aside} tabs={tabs} history actions={(row) => recordActions("virtual_assets", row)} />
 }
 
 const VPN: Col[] = [
@@ -426,22 +506,47 @@ const VPN: Col[] = [
 export const Vpn = () => <CrudPage title={t("VPN links")} singular="VPN link" collection="vpn_links" cols={VPN} defaults={{ status: "Active" }} />
 
 
-const SEARCHED = [
-  { coll: "hardware", to: "/hardware", fields: ["name", "serial", "model", "location"], record: true },
-  { coll: "components", to: "/components", fields: ["name", "serial", "model", "capacity"] },
-  { coll: "virtual_assets", to: "/virtual", fields: ["name", "hostname", "ip"], record: true },
-  { coll: "ip_addresses", to: "/ipam", fields: ["address", "device", "hostname", "mac"] },
-  { coll: "subnets", to: "/ipam", fields: ["name", "cidr", "description", "section"] },
-  { coll: "vlans", to: "/ipam", fields: ["name", "domain", "description"] },
-  { coll: "interventions", to: "/work", fields: ["title", "asset", "type"] },
-  { coll: "deployments", to: "/work", fields: ["name", "target", "version"] },
-  { coll: "vpn_links", to: "/vpn", fields: ["name", "side_a", "side_b", "subnet"] },
+/** What the search looks in: each collection, the fields searched (the first names the hit) and where a hit leads. */
+export const SEARCHED: { coll: string; kind: string; to: string; fields: string[]; record?: boolean }[] = [
+  { coll: "hardware", kind: "Hardware", to: "/hardware", fields: ["name", "serial", "model", "location", "mgmt_ip"], record: true },
+  { coll: "components", kind: "Components", to: "/components", fields: ["name", "serial", "model", "capacity"] },
+  { coll: "virtual_assets", kind: "Virtual", to: "/virtual", fields: ["name", "hostname", "ip"], record: true },
+  { coll: "ip_addresses", kind: "IPAM", to: "/ipam", fields: ["address", "device", "hostname", "mac"] },
+  { coll: "subnets", kind: "Subnets", to: "/ipam/subnet", fields: ["name", "cidr", "description", "section"], record: true },
+  { coll: "vlans", kind: "VLANs", to: "/ipam", fields: ["name", "domain", "description"] },
+  { coll: "ports", kind: "Network ports", to: "/cabling", fields: ["name", "mac", "cable_label", "vlan"] },
+  { coll: "dns_records", kind: "DNS", to: "/dns", fields: ["name", "value", "zone"] },
+  { coll: "tasks", kind: "Tasks", to: "/tasks", fields: ["title", "tags"] },
+  { coll: "interventions", kind: "Interventions", to: "/interventions", fields: ["title", "asset", "type"] },
+  { coll: "deployments", kind: "Deployments", to: "/deployments", fields: ["name", "target", "version"] },
+  { coll: "decisions", kind: "Decisions", to: "/decisions", fields: ["title", "scope", "tags"] },
+  { coll: "runbooks", kind: "Runbooks", to: "/runbooks", fields: ["title", "assets", "tags"], record: true },
+  { coll: "subscriptions", kind: "Licences", to: "/subscriptions", fields: ["name", "vendor", "asset"] },
+  { coll: "backups", kind: "Backups", to: "/backups", fields: ["asset", "target", "tool"] },
+  { coll: "vpn_links", kind: "VPN links", to: "/vpn", fields: ["name", "side_a", "side_b", "subnet"] },
 ]
 
-function Hits({ q, coll, to, fields, record }: { q: string; coll: string; to: string; fields: string[]; record?: boolean }) {
-  const { data } = useApi(`/api/c/${coll}?perPage=500`, { poll: false })
-  const hits = data?.items.filter((r: any) => fields.some((f) => r[f]?.toLowerCase().includes(q))) ?? []
-  return hits.map((r: any) => <li key={r.id}><Link className="text-accent" to={record ? `${to}/${r.id}` : to}>{r[fields[0]]}</Link> <span className="text-fg3">{fields.slice(1).map((f) => r[f]).filter(Boolean).join(" · ")}</span></li>)
+/** Records whose fields hold `q`, a few per collection, found by the server. */
+export async function searchRecords(q: string, per = 5): Promise<{ label: string; sub: string; to: string; kind: string }[]> {
+  const found = await Promise.all(SEARCHED.map(async (s) => {
+    // Tasks have their own endpoint, kept in step with Nextcloud.
+    const rows: any[] = s.coll === "tasks" ? (await api<any[]>("/api/tasks")).filter((r) => s.fields.some((f) => String(r[f] ?? "").toLowerCase().includes(q.toLowerCase()))).slice(0, per)
+      : (await api(`/api/c/${s.coll}?perPage=${per}&filter=${encodeURIComponent(s.fields.map((f) => `${f} ~ ${pbq(q)}`).join(" || "))}`).catch(() => ({ items: [] }))).items
+    return rows.map((r) => ({ label: String(r[s.fields[0]] ?? ""), sub: [t(s.kind), ...s.fields.slice(1).map((f) => r[f]).filter(Boolean)].join(" · "), to: s.record ? `${s.to}/${r.id}` : s.to, kind: s.kind }))
+  }))
+  return found.flat()
+}
+
+function Hits({ q }: { q: string }) {
+  const [hits, setHits] = useState<Awaited<ReturnType<typeof searchRecords>>>()
+  useEffect(() => {
+    let live = true
+    const timer = setTimeout(() => searchRecords(q, 50).then((h) => live && setHits(h)).catch(() => live && setHits([])), 200)
+    return () => { live = false; clearTimeout(timer) }
+  }, [q])
+  if (!hits) return <Empty>{t("Searching…")}</Empty>
+  if (!hits.length) return <Empty>{t("Nothing matches.")}</Empty>
+  return <ul className="flex flex-col gap-2">{hits.map((h, i) => <li key={i}><Link className="text-accent" to={h.to}>{h.label}</Link> <span className="text-fg3">{h.sub}</span></li>)}</ul>
 }
 
 export function SearchPage() {
@@ -453,7 +558,7 @@ export function SearchPage() {
       <Section>
         <Input label="Search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} />
         <Panel title={t("Results")}>
-          {n ? <ul className="flex flex-col gap-2">{SEARCHED.map((s) => <Hits key={s.coll} q={n} {...s} />)}</ul> : <Empty>{t("Type a name, address, serial number or repository.")}</Empty>}
+          {n ? <Hits q={n} /> : <Empty>{t("Type a name, address, serial number or repository.")}</Empty>}
         </Panel>
       </Section>
     </>

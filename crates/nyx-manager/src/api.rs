@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 7] = ["link", "nextcloud", "proxmox", "nextdns", "updates", "reminders", "dashboard"];
+const SETTINGS: [&str; 8] = ["link", "nextcloud", "proxmox", "nextdns", "updates", "reminders", "dashboard", "costs"];
 
 /// Days from the `reminders` setting, kept above zero so a blank field keeps the default.
 async fn lead_days(app: &App, key: &str, default: i64) -> anyhow::Result<i64> {
@@ -28,7 +28,10 @@ async fn ipam_data(app: &App) -> anyhow::Result<(Vec<Value>, Vec<Value>, Vec<Val
 
 async fn ipam_report(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let (subnets, addresses, _) = ipam_data(&app).await?;
-    Ok(Json(ipam::report(&subnets, &addresses)))
+    let mut v = ipam::report(&subnets, &addresses);
+    let pb = &app.core.pb;
+    v["checks"] = json!(ipam::inventory_checks(&addresses, &pb.list("hardware", "", "name").await?, &pb.list("virtual_assets", "", "name").await?));
+    Ok(Json(v))
 }
 
 async fn next_free(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -99,9 +102,10 @@ async fn scan(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -
     Ok(Json(json!({"alive": alive, "at": now})))
 }
 
-/// Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, `null` without a link.
+/// Fleet health, EDF Tempo, CI/CD pipelines, the agents' facts or the plugs' draw from the
+/// linked monitor, `null` without a link.
 async fn from_monitor(_: Session, State(app): State<Arc<App>>, Path(what): Path<String>) -> ApiResult<Json<Value>> {
-    if !["overview", "tempo", "pipelines"].contains(&what.as_str()) {
+    if !["overview", "tempo", "pipelines", "hosts", "power"].contains(&what.as_str()) {
         return Err(ApiError::not_found());
     }
     Ok(Json(link::get(&app, &what).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?.unwrap_or(Value::Null)))
@@ -327,6 +331,12 @@ pub fn mcp_tools(app: Arc<App>) -> mcp::Tools {
             ("list_tasks", "Open tasks and upcoming events.", empty.clone()),
             ("list_interventions", "Open interventions on inventory devices: repairs, upgrades, checks.", empty.clone()),
             ("list_vpn_links", "VPN links between sites and devices.", empty.clone()),
+            ("list_decisions", "Decision records: what was chosen for the homelab and why, and the decisions still to take.", empty.clone()),
+            ("list_subscriptions", "Licences, subscriptions, domains and VPS, with their cost and end date.", empty.clone()),
+            ("list_backups", "Where each device or guest is backed up, how often, and when a restore was last tested.", empty.clone()),
+            ("list_relations", "Dependencies between inventory records: what depends on, runs on, backs up or powers what.", empty.clone()),
+            ("list_runbooks", "Runbooks: step-by-step procedures, with the devices they apply to.", empty.clone()),
+            ("list_dns_records", "DNS records kept in the manager.", empty.clone()),
             ("trace_route", "Simulate a ping between two devices or IP addresses: the path there and back, hop by hop, and what stops it.", json!({"type": "object", "properties": {"from": {"type": "string"}, "destination": {"type": "string"}}, "required": ["from", "destination"]})),
         ],
         call: Box::new(move |name, args| {
@@ -341,6 +351,12 @@ pub fn mcp_tools(app: Arc<App>) -> mcp::Tools {
                     "list_tasks" => Ok(json!(pb.list("tasks", "done = false", "due").await?)),
                     "list_interventions" => Ok(json!(pb.list("interventions", OPEN_INTERVENTION, "scheduled_at").await?)),
                     "list_vpn_links" => Ok(json!(pb.list("vpn_links", "", "name").await?)),
+                    "list_decisions" => Ok(json!(pb.list("decisions", "", "-created").await?)),
+                    "list_subscriptions" => Ok(json!(pb.list("subscriptions", "", "expires_at").await?.into_iter().map(|mut s| { s.as_object_mut().map(|o| o.remove("license_key")); s }).collect::<Vec<_>>())),
+                    "list_backups" => Ok(json!(pb.list("backups", "", "asset").await?)),
+                    "list_relations" => Ok(json!(pb.list("relations", "", "source").await?)),
+                    "list_runbooks" => Ok(json!(pb.list("runbooks", "", "title").await?)),
+                    "list_dns_records" => Ok(json!(pb.list("dns_records", "", "name").await?)),
                     "trace_route" => {
                         let (s, a, r) = ipam_data(&app).await?;
                         Ok(sim::Net::new(&s, &a, &r).ping(args["from"].as_str().unwrap_or_default(), args["destination"].as_str().unwrap_or_default()))

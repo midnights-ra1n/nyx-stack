@@ -4,9 +4,11 @@ import { Button, Mono, Panel } from "../ui/components"
 import { api } from "../ui/lib"
 import { AboutPanel, AccountSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { NextDnsSettings } from "../ui/nextdns"
+import { SharesSettings } from "./records"
 import { t } from "../ui/i18n"
 
-const INVENTORY = ["hardware", "virtual_assets", "subnets", "ip_addresses", "vlans", "vrfs", "routes", "deployments", "interventions", "map_nodes", "map_links"]
+// Licences are left out: their keys are secrets.
+const INVENTORY = ["hardware", "components", "virtual_assets", "subnets", "ip_addresses", "vlans", "vrfs", "routes", "ports", "dns_records", "relations", "backups", "runbooks", "deployments", "interventions", "decisions", "map_nodes", "map_links"]
 
 /** These collections hold no secrets, so the file is safe to pass around. */
 async function exportInventory() {
@@ -72,7 +74,9 @@ export function Settings() {
         <AppearanceSettings />
         <SettingForm title={t("Reminders")} setting="reminders" fields={[
           { key: "task_days", label: "Remind tasks and planned deployments, days before", type: "number", hint: "1 by default. The reminder is one notification of type task." },
-          { key: "warranty_days", label: "Show ending warranties, days before", type: "number", hint: "60 by default. They appear on the overview." }]} />
+          { key: "warranty_days", label: "Show ending warranties, days before", type: "number", hint: "60 by default. They appear on the overview." },
+          { key: "license_days", label: "Remind licences and subscriptions, days before they end", type: "number", hint: "30 by default." },
+          { key: "restore_months", label: "Remind a restore test once the last one is older than, in months", type: "number", hint: "6 by default. At most one reminder a month per backup." }]} />
       </> },
       { id: "integrations", label: "Integrations", icon: PuzzlePieceIcon, description: "Optional links to the services around the manager.", body: <>
         <SettingForm title={t("Nyx Monitor")} setting="link" needs={["url", "token"]} fields={[
@@ -90,7 +94,7 @@ export function Settings() {
         <Sync />
       </> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <NotificationSettings /> },
-      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><McpSettings /></> },
+      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><McpSettings /><SharesSettings /></> },
       { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <BackupSettings /> },
       { id: "data", label: "Data", icon: CircleStackIcon, description: "Get your data out, and keep it safe.", body: <Data /> },
       { id: "updates", label: "Updates", icon: ArrowPathIcon, description: "The version of this server.", body: <SystemUpdates /> },

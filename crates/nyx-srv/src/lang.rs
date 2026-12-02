@@ -35,6 +35,12 @@ const FR: &[(&str, &str)] = &[
     ("Task due: {title}", "Tâche à faire : {title}"),
     ("Deployment planned: {name}", "Déploiement prévu : {name}"),
     ("Intervention planned: {name}", "Intervention prévue : {name}"),
+    ("Decision to take: {title}", "Décision à prendre : {title}"),
+    ("Expires soon: {name}", "Expire bientôt : {name}"),
+    ("Expired: {name}", "Expiré : {name}"),
+    ("Restore test due: {name}", "Test de restauration à faire : {name}"),
+    ("Last tested on {date}", "Dernier test le {date}"),
+    ("Never tested", "Jamais testée"),
     ("no answer from the agent", "pas de réponse de l'agent"),
     // Loose shapes last: they would take the ones above.
     ("{name}: {label} is {value}", "{name} : {label} = {value}"),

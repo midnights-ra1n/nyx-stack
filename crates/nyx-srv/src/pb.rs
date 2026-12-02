@@ -139,6 +139,32 @@ impl Pb {
         self.req(Method::DELETE, &format!("/api/collections/{coll}/records/{id}"), &[], None).await.map(drop)
     }
 
+    /// A record with one file, sent as PocketBase wants files: a multipart form.
+    pub async fn upload(&self, coll: &str, fields: &[(&str, String)], field: &str, name: &str, mime: &str, bytes: Vec<u8>) -> anyhow::Result<Value> {
+        let form = || -> anyhow::Result<reqwest::multipart::Form> {
+            let part = reqwest::multipart::Part::bytes(bytes.clone()).file_name(name.to_string()).mime_str(mime)?;
+            Ok(fields.iter().fold(reqwest::multipart::Form::new(), |f, (k, v)| f.text(k.to_string(), v.clone())).part(field.to_string(), part))
+        };
+        let url = format!("{}/api/collections/{coll}/records", self.url);
+        let mut res = self.http.post(&url).header("authorization", self.token.read().await.clone()).multipart(form()?).send().await?;
+        if matches!(res.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+            self.login().await?;
+            res = self.http.post(&url).header("authorization", self.token.read().await.clone()).multipart(form()?).send().await?;
+        }
+        let status = res.status();
+        let text = res.text().await?;
+        if !status.is_success() {
+            bail!("PocketBase {status} on upload to {coll}: {text}");
+        }
+        Ok(serde_json::from_str(&text)?)
+    }
+
+    /// The bytes of a file stored on a record.
+    pub async fn file(&self, coll: &str, id: &str, name: &str) -> anyhow::Result<Vec<u8>> {
+        let res = self.http.get(format!("{}/api/files/{coll}/{id}/{name}", self.url)).header("authorization", self.token.read().await.clone()).send().await?;
+        Ok(res.error_for_status()?.bytes().await?.to_vec())
+    }
+
     /// One transaction, one fsync: the reason rollups stay cheap on disk.
     pub async fn batch(&self, requests: Vec<Value>) -> anyhow::Result<()> {
         for chunk in requests.chunks(500) {

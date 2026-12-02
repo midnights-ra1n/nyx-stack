@@ -1,8 +1,8 @@
-import { ArrowPathIcon, Cog6ToothIcon, EllipsisHorizontalIcon, LanguageIcon, MagnifyingGlassIcon, PencilSquareIcon, ChevronRightIcon, ChevronUpDownIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, Cog6ToothIcon, EllipsisHorizontalIcon, LanguageIcon, MagnifyingGlassIcon, PencilSquareIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpDownIcon } from "@heroicons/react/24/outline"
 import { createRoot } from "react-dom/client"
-import { type ReactNode, createContext, useContext, useEffect, useState, useSyncExternalStore } from "react"
-import { Button, Dialogs, ErrorNote, type Icon, Input, Tabs } from "./components"
-import { api, AUTH_LOST, markUrl, REFRESH, setRefresh, useApi, useOnline, useRefresh } from "./lib"
+import { type ReactNode, createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { Button, Dialogs, Dropdown, ErrorNote, type Icon, Input, Tabs } from "./components"
+import { api, AUTH_LOST, markUrl, REFRESH, setRefresh, useApi, useOnline, useRefresh, useStored } from "./lib"
 import { isKey } from "./envelope"
 import { lang, LANGS, setLang, t } from "./i18n"
 import { setRelayKey } from "./relay"
@@ -16,7 +16,8 @@ export function Link({ to, className, children, ...p }: { to: string; className?
   return <a href={to} {...p} className={className} onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(to) } }}>{children}</a>
 }
 
-export interface NavItem { to: string; label: string; icon: Icon; badge?: number }
+/** `quiet`: the badge is a plain count, not a problem to look at. */
+export interface NavItem { to: string; label: string; icon: Icon; badge?: number; quiet?: boolean }
 export interface NavConfig {
   name: string
   /** Which of the two servers this is, under the logo. */
@@ -25,23 +26,24 @@ export interface NavConfig {
   /** Four bottom-bar tabs on phones; the rest goes to the "More" sheet. */
   tabs: string[]
   footer?: ReactNode
+  /** Records matching a search, for the command palette. */
+  search?: (q: string) => Promise<Hit[]>
 }
 
-const Logo = ({ className = "size-8" }: { className?: string }) => <img src={markUrl()} alt="" className={className} />
+/** One result of the command palette: a page or a record. */
+export interface Hit { label: string; sub?: string; to: string; icon?: Icon }
+
+export const Logo = ({ className = "size-8" }: { className?: string }) => <img src={markUrl()} alt="" className={className} />
 
 const isActive = (path: string, to: string) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`))
 
 /** The interface language, kept on this device. */
 export function LangSelect({ className = "" }: { className?: string }) {
   return (
-    <label className={`relative flex h-9 max-sm:h-11 items-center gap-2 rounded-control px-3 text-fg2 hover:bg-raised hover:text-fg ${className}`}>
-      <LanguageIcon className="size-5 shrink-0" aria-hidden />
-      <span className="sr-only">{t("Language")}</span>
-      <select value={lang} onChange={(e) => setLang(e.target.value)} className="min-w-0 flex-1 appearance-none bg-transparent pr-5 max-lg:sr-only max-sm:not-sr-only">
-        {LANGS.map((l) => <option key={l.value} value={l.value} className="bg-surface">{l.label}</option>)}
-      </select>
-      <ChevronUpDownIcon className="pointer-events-none absolute right-2 size-4 text-fg3 max-lg:hidden max-sm:block" aria-hidden />
-    </label>
+    <div className={className}>
+      <Dropdown label="Language" value={lang} onChange={setLang} options={LANGS.map((l) => ({ ...l, raw: true }))} lead={<LanguageIcon className="size-5 shrink-0" aria-hidden />} textClass="max-lg:sr-only max-sm:not-sr-only"
+        className="flex h-9 w-full items-center gap-2 rounded-control px-3 text-left text-fg2 hover:bg-raised hover:text-fg max-sm:h-11 [&>svg:last-child]:max-lg:hidden [&>svg:last-child]:max-sm:block" />
+    </div>
   )
 }
 
@@ -63,7 +65,7 @@ function SideEntry({ item, path }: { item: NavItem; path: string }) {
     <Link to={item.to} title={t(item.label)} aria-current={active ? "page" : undefined} className={`relative flex h-9 max-sm:h-11 items-center gap-3 rounded-control px-3 max-lg:justify-center ${active ? "bg-raised text-fg before:absolute before:-left-4 before:h-5 before:w-[3px] before:rounded-r-full before:bg-accent max-lg:before:-left-3" : "text-fg2 hover:bg-raised/60 hover:text-fg"}`}>
       <I className={`size-5 shrink-0 ${active ? "text-accent" : ""}`} aria-hidden />
       <span className="flex-1 max-lg:sr-only">{t(item.label)}</span>
-      {!!item.badge && <span className="rounded-full bg-crit-soft px-2 text-xs leading-5 text-crit max-lg:hidden">{item.badge}</span>}
+      {!!item.badge && <span className={`rounded-full px-2 text-xs leading-5 tabular-nums max-lg:hidden ${item.quiet ? "bg-raised text-fg2" : "bg-crit-soft text-crit"}`}>{item.badge}</span>}
     </Link>
   )
 }
@@ -71,27 +73,93 @@ function SideEntry({ item, path }: { item: NavItem; path: string }) {
 /** 240 px sidebar, 72 px icon rail from 640 to 1023 px. */
 function Sidebar({ nav, path }: { nav: NavConfig; path: string }) {
   const version = useApi<{ version: string }>("/api/system/version", { poll: false }).data?.version
+  const [folded, setFolded] = useStored<string[]>("nyx.nav.folded", [])
   return (
     <aside className="fixed inset-y-0 left-0 z-10 flex w-[240px] flex-col gap-6 border-r border-line bg-sidebar px-4 py-4 max-lg:w-[72px] max-lg:px-3 max-sm:hidden">
       <Link to="/" className="flex h-10 items-center gap-3 px-1 max-lg:justify-center"><Logo className="size-7" /><span className="flex flex-col max-lg:sr-only"><span className="text-base leading-5 font-medium">{nav.name}</span><span className="text-xs text-fg3">{t(nav.role)}{version && <> · <span className="font-mono text-[11px]">v{version}</span></>}</span></span></Link>
       <nav className="flex flex-1 flex-col gap-6 overflow-y-auto" aria-label={t("Main")}>
-        {nav.groups.map((g) => (
-          <div key={g.label} className="flex flex-col gap-0.5">
-            <div className="px-3 pb-1.5 text-xs font-medium text-fg3 max-lg:sr-only">{t(g.label)}</div>
-            {g.items.map((i) => <SideEntry key={i.to} item={i} path={path} />)}
-          </div>
-        ))}
+        {nav.groups.map((g) => {
+          // The group of the open page always shows; the rail always shows every entry.
+          const open = !folded.includes(g.label) || g.items.some((i) => isActive(path, i.to))
+          return (
+            <div key={g.label} className="flex flex-col gap-0.5">
+              <button type="button" aria-expanded={open} onClick={() => setFolded(open ? [...folded, g.label] : folded.filter((x) => x !== g.label))}
+                className="group flex items-center justify-between rounded-control px-3 pb-1.5 text-left text-xs font-medium text-fg3 hover:text-fg2 max-lg:sr-only">
+                {t(g.label)}<ChevronDownIcon className={`size-3.5 transition ${open ? "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : "-rotate-90"}`} aria-hidden />
+              </button>
+              <div className={`flex flex-col gap-0.5 ${open ? "" : "lg:hidden"}`}>{g.items.map((i) => <SideEntry key={i.to} item={i} path={path} />)}</div>
+            </div>
+          )
+        })}
       </nav>
       <SideEntry item={{ to: "/settings", label: "Settings", icon: Cog6ToothIcon }} path={path} />
     </aside>
   )
 }
 
+const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform)
+
+/**
+ * Ctrl+K (⌘K on a Mac) from anywhere: type to jump to a page or a record, arrows to move,
+ * Enter to open. Pages first, then the records the server's `search` finds.
+ */
+function Palette({ nav, onClose }: { nav: NavConfig; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [q, setQ] = useState("")
+  const [records, setRecords] = useState<Hit[]>([])
+  const [at, setAt] = useState(0)
+  useEffect(() => { ref.current?.showModal() }, [])
+  useEffect(() => {
+    const needle = q.trim()
+    if (!nav.search || needle.length < 2) { setRecords([]); return }
+    let live = true
+    const timer = setTimeout(() => nav.search!(needle).then((r) => live && setRecords(r)).catch(() => live && setRecords([])), 150)
+    return () => { live = false; clearTimeout(timer) }
+  }, [q, nav])
+  const needle = q.trim().toLowerCase()
+  const pages: Hit[] = [...nav.groups.flatMap((g) => g.items.map((i): Hit => ({ label: t(i.label), sub: t(g.label), to: i.to, icon: i.icon }))), { label: t("Settings"), to: "/settings", icon: Cog6ToothIcon } as Hit]
+    .filter((p) => !needle || p.label.toLowerCase().includes(needle) || p.sub?.toLowerCase().includes(needle))
+  const hits = [...pages, ...records].slice(0, 40)
+  const go = (h?: Hit) => { if (h) { ref.current?.close(); navigate(h.to) } }
+  const key = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setAt((at + 1) % Math.max(hits.length, 1)) }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setAt((at - 1 + hits.length) % Math.max(hits.length, 1)) }
+    else if (e.key === "Enter") { e.preventDefault(); go(hits[at]) }
+  }
+  return (
+    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current?.close()} aria-label={t("Go to")} className="mx-auto mt-[12vh] w-[calc(100vw-40px)] max-w-xl overflow-hidden rounded-panel border border-line2 bg-surface p-0 text-fg backdrop:bg-black/60">
+      <div className="flex items-center gap-3 border-b border-line px-4">
+        <MagnifyingGlassIcon className="size-5 shrink-0 text-fg3" aria-hidden />
+        <input autoFocus role="combobox" aria-expanded aria-controls="palette-list" aria-activedescendant={hits[at] ? `palette-${at}` : undefined} aria-label={t("Page or record")} placeholder={t("Go to a page, a device, an address…")}
+          value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} onKeyDown={key} className="h-12 flex-1 bg-transparent placeholder:text-fg3 focus:outline-none" />
+        <kbd className="rounded border border-line2 px-1.5 text-xs text-fg3">Esc</kbd>
+      </div>
+      <ul id="palette-list" role="listbox" className="max-h-[50vh] overflow-y-auto p-1">
+        {hits.length === 0 && <li className="px-3 py-6 text-center text-fg3">{t("Nothing matches.")}</li>}
+        {hits.map((h, i) => {
+          const I = h.icon
+          return (
+            <li key={`${h.to}${i}`} id={`palette-${i}`} role="option" aria-selected={i === at} onMouseMove={() => setAt(i)} onClick={() => go(h)}
+              className={`flex h-10 cursor-pointer items-center gap-3 rounded-control px-3 ${i === at ? "bg-accent-soft text-accent" : "text-fg"}`}>
+              {I ? <I className="size-4 shrink-0" aria-hidden /> : <span className="size-4 shrink-0" />}
+              <span className="truncate">{h.label}</span>
+              {h.sub && <span className="ml-auto truncate pl-3 text-xs text-fg3">{h.sub}</span>}
+            </li>
+          )
+        })}
+      </ul>
+    </dialog>
+  )
+}
+
 /** Search on the left; how the fleet is doing and the language on the right. */
-function TopBar({ nav }: { nav: NavConfig }) {
+function TopBar({ nav, onPalette }: { nav: NavConfig; onPalette: () => void }) {
   return (
     <div className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b border-line bg-bg/85 px-6 backdrop-blur max-sm:hidden">
       <Search />
+      <button type="button" onClick={onPalette} className="hidden h-9 items-center gap-2 rounded-control border border-line px-3 text-[13px] text-fg3 hover:border-line2 hover:text-fg2 lg:flex">
+        {t("Go to")}<kbd className="rounded border border-line2 px-1.5 text-xs">{mac ? "⌘K" : "Ctrl K"}</kbd>
+      </button>
       <div className="ml-auto flex items-center gap-2">
         {nav.footer && <div className="whitespace-nowrap max-lg:hidden">{nav.footer}</div>}
         <LangSelect />
@@ -119,7 +187,7 @@ function BottomBar({ nav, path, onCustomize }: { nav: NavConfig; path: string; o
           <div className="fixed inset-0 z-20 bg-black/60 sm:hidden" onClick={() => setMore(false)} />
           <div className="fixed inset-x-2 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 rounded-panel border border-line2 bg-surface p-2 sm:hidden">
             {rest.map((i) => { const I = i.icon; return <Link key={i.to} to={i.to} onClick={() => setMore(false)} className="flex h-11 items-center gap-4 rounded-control px-4 text-base text-fg"><I className="size-5 text-fg2" aria-hidden />{t(i.label)}</Link> })}
-            <LangSelect className="h-11 px-4 text-base" />
+            <LangSelect className="text-base" />
             {onCustomize && <button className="flex h-[52px] w-full items-center gap-4 border-t border-line px-3 text-base text-accent" onClick={() => { setMore(false); onCustomize() }}><PencilSquareIcon className="size-5" aria-hidden />{t("Customize screen")}</button>}
           </div>
         </>
@@ -140,12 +208,8 @@ function RefreshControl({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <div className="flex h-9 max-sm:h-11 items-stretch overflow-hidden rounded-control border border-line2 bg-surface">
       <button aria-label={t("Refresh now")} className="flex w-11 items-center justify-center border-r border-line2 text-fg2 hover:text-fg" onClick={onRefresh}><ArrowPathIcon className="size-5" aria-hidden /></button>
-      <div className="relative flex items-center">
-        <select aria-label={t("Auto-refresh interval")} value={ms} onChange={(e) => setRefresh(Number(e.target.value))} className="h-full appearance-none bg-transparent pl-3 pr-7 text-[13px] text-fg2">
-          {REFRESH.map(([v, l]) => <option key={v} value={v} className="bg-surface">{l}</option>)}
-        </select>
-        <ChevronUpDownIcon className="pointer-events-none absolute right-1.5 size-4 text-fg3" aria-hidden />
-      </div>
+      <Dropdown label="Auto-refresh interval" value={String(ms)} onChange={(v) => setRefresh(Number(v))} options={REFRESH.map(([v, l]) => ({ value: String(v), label: String(l), raw: true }))}
+        className="flex h-full items-center gap-1.5 pl-3 pr-1.5 text-left text-[13px] text-fg2 hover:bg-raised hover:text-fg" />
     </div>
   )
 }
@@ -312,6 +376,12 @@ function Authed({ useNav, route, customizable }: { useNav: () => NavConfig; rout
   const path = usePath()
   const [editing, setEditing] = useState(false)
   const [canCustomize, register] = useState(false)
+  const [palette, setPalette] = useState(false)
+  useEffect(() => {
+    const open = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette(true) } }
+    addEventListener("keydown", open)
+    return () => removeEventListener("keydown", open)
+  }, [])
   return (
     <NavContext.Provider value={nav}>
     <Customize.Provider value={{ editing, setEditing, register }}>
@@ -321,17 +391,26 @@ function Authed({ useNav, route, customizable }: { useNav: () => NavConfig; rout
         <Link to="/search" aria-label={t("Search")} className="flex size-14 items-center justify-center text-fg2"><MagnifyingGlassIcon className="size-5" aria-hidden /></Link>
       </header>
       <main className="pb-16 pl-[240px] max-lg:pl-[72px] max-sm:pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:pl-0">
-        <TopBar nav={nav} />
+        <TopBar nav={nav} onPalette={() => setPalette(true)} />
         <div className="px-6 pt-5 max-sm:px-4 max-sm:pt-4"><OfflineNote />{route(path)}</div>
       </main>
       <BottomBar nav={nav} path={path} onCustomize={customizable && canCustomize ? () => setEditing(true) : undefined} />
+      {palette && <Palette nav={nav} onClose={() => setPalette(false)} />}
     </Customize.Provider>
     </NavContext.Provider>
   )
 }
 
 /** Authentication gate, then navigation and the page for the current path. */
-export function App({ name, useNav, route, customizable }: { name: string; useNav: () => NavConfig; route: (path: string) => ReactNode; customizable?: boolean }) {
+export function App({ name, useNav, route, customizable, open }: { name: string; useNav: () => NavConfig; route: (path: string) => ReactNode; customizable?: boolean; open?: (path: string) => ReactNode }) {
+  const path = usePath()
+  // Pages anyone with the link may see, such as a shared record: no sign-in.
+  const page = open?.(path)
+  if (page) return <main className="mx-auto max-w-4xl p-6 max-sm:p-4">{page}</main>
+  return <Gated name={name} useNav={useNav} route={route} customizable={customizable} />
+}
+
+function Gated({ name, useNav, route, customizable }: { name: string; useNav: () => NavConfig; route: (path: string) => ReactNode; customizable?: boolean }) {
   const { data: status, reload, error } = useApi("/api/auth/status", { poll: false })
   useEffect(() => {
     document.title = name

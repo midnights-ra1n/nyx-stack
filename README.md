@@ -12,7 +12,7 @@ Nyx has three parts. Each one works without the others.
 | Part | What it does | Port |
 | --- | --- | --- |
 | **Monitor** | Dashboards, hosts, containers, SMART, alerts, logs, status pages, wall displays, and ICMP, HTTP, DNS, certificate and SNMP probes | 8081 |
-| **Manager** | Hardware and virtual inventory, IPAM (nested subnets, VLANs, VRFs, address map, ping scan, conflict detection), routing simulation, dashboard widgets, network map, and the work to do: tasks, interventions, deployments | 8082 |
+| **Manager** | Hardware and virtual inventory, IPAM (nested subnets, VLANs, VRFs, address map, ping scan, conflict detection), routing simulation, dashboard widgets, network map, cabling, local DNS, licences, backups, costs, QR labels, CSV import, discovery from the agents and Proxmox, relations and impact, files, read-only share links, and the work to do: tasks, repeating interventions, deployments, decisions, runbooks, planning and journal | 8082 |
 | **Agent** | One small Rust binary on each host. It opens no port and only calls the monitor | none |
 
 Run the manager alone, the monitor with its agents alone, or link them. The manager keeps
@@ -82,8 +82,8 @@ RHEL, HTTPS, backups and updates are in the [deployment guide](docs/deployment.m
   the app receiving them, and grouping into daily, weekly or monthly digests.
 - **VPN links:** agents report Tailscale, NetBird, WireGuard and other tunnels and alert
   when one drops. The manager keeps them on their page and on the network map.
-- **Work:** tasks, interventions on devices and deployments in one table, or as a
-  board, with states, tags, due dates, checklists synced with Nextcloud, and progress
+- **Work:** tasks, interventions on devices, deployments and decision records, each with
+  its page, in one table or as a board, a planning of what is due and a journal of what was done, with states, tags, due dates, checklists synced with Nextcloud, and progress
   overall and per tag.
 - **Places and network map:** drag devices into racks, onto shelving units or desks,
   side by side, plug cables between ports, and draw your infrastructure (Internet,

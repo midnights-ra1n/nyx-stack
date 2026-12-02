@@ -18,7 +18,7 @@ links. The full dependency lists are in `Cargo.lock`, `web/pnpm-lock.yaml` and
 
 ## Every licence in the tree
 
-Checked against all 379 Rust crates in the build, the 15 Go modules of `nyx-notify`
+Checked against all 380 Rust crates in the build, the 15 Go modules of `nyx-notify`
 and the web dependencies.
 
 | Licence | Components | With GPL 3 |

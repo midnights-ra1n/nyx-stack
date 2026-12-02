@@ -47,18 +47,26 @@ contains the texts, theme, panels and the `embed` option. Each item a panel list
 
 | Collection | Purpose |
 | --- | --- |
-| `hardware` | Physical inventory, warranty dates, and specifications by category (`cpu`, `ram`, `storage`, `ports`, `wifi`, `power`, `battery_at`, `firmware`, `mgmt_ip`). Purchase details: `supplier`, `order_number`, `invoice_number`, `price`, `purchased_at`, `in_service_at`. Place: `rack` (the id of a rack, shelving unit or desk), `rack_u` (lowest unit or level, 1 at the bottom), `rack_units` (height in a rack), `rack_x` and `rack_w` (first column and width out of 12; 0 is the whole width). `tags`, comma-separated |
+| `hardware` | Physical inventory, warranty dates, and specifications by category (`cpu`, `ram`, `storage`, `ports`, `wifi`, `power`, `battery_at`, `firmware`, `mgmt_ip`). Purchase details: `supplier`, `order_number`, `invoice_number`, `price`, `purchased_at`, `in_service_at`. Place: `rack` (the id of a rack, shelving unit or desk), `rack_u` (lowest unit or level, 1 at the bottom), `rack_units` (height in a rack), `rack_x` and `rack_w` (first column and width out of 12; 0 is the whole width). Power: `power_w` (average draw in watts) and `plug` (the name of a Meross plug in the monitor). `tags`, comma-separated |
 | `racks` | Places: name, location, `kind` (`rack`, `shelf` or `desk`; empty reads as a rack), `units` (height in U, or levels of a shelf), `width_cm` and `color` (`wood`, `white`, `black`, `grey`) of furniture, notes |
-| `ports` | Network ports of a hardware record (`device` holds its id): name, speed, MAC, VLAN, note. `peer` holds the id of the port at the other end of the cable, on one of the two ports only |
-| `virtual_assets` | VMs, containers and Docker services, typed by hand. `parent` holds the name of what it runs on. `tags`, comma-separated. `source` and `external_id` are left from the monitor sync of 1.0 |
-| `subnets` | CIDR, gateway, VLAN number, section, VRF name, location, usage threshold |
+| `ports` | Network ports of a hardware record (`device` holds its id): name, speed, MAC, VLAN, note. `peer` holds the id of the port at the other end of the cable, on one of the two ports only. The cable: `cable_label`, `cable_color`, `cable_length` |
+| `virtual_assets` | VMs, containers and Docker services, typed by hand. `parent` holds the name of what it runs on, `image` the image of a Docker container. `tags`, comma-separated. `source` and `external_id` are left from the monitor sync of 1.0 |
+| `subnets` | CIDR, gateway, VLAN number, section, VRF name, location, usage threshold, DHCP pool (`dhcp_start`, `dhcp_end`) |
 | `ip_addresses` | Address, state, device, hostname, MAC, owner, last time a scan saw it, and `shared` for an address held by several machines on purpose (VRRP, CARP, anycast) |
 | `components` | Parts inside the hardware: `name`, `type`, `manufacturer`, `model`, `serial`, `capacity`, `device` (the id of the hardware it is fitted in, empty on a shelf), `slot`, `status` (`In service`, `Spare` or `Decommissioned`), `decommissioned_at`, `purchased_at`, `warranty_until`, `tags`, `notes` |
 | `vlans` | Number, name, domain |
 | `vrfs` | Name, route distinguisher |
 | `routes` | Device, destination, next hop, metric, for the simulation |
 | `deployments` | Deployment log, due dates and tags. The Node.js sites of 1.0 became deployments tagged `nodejs` |
-| `interventions` | Work on a device: `title`, `type` (`Maintenance`, `Repair`, `Upgrade`, `Installation` or `Check`), `asset` (the name of a hardware or virtual record), `status` (`todo`, `doing`, `done` or `cancelled`), `scheduled_at`, `done_at`, `owner`, `tags`, `notes` (the report), `reminded_at` |
+| `interventions` | Work on a device: `title`, `type` (`Maintenance`, `Repair`, `Upgrade`, `Installation` or `Check`), `asset` (the name of a hardware or virtual record), `status` (`todo`, `doing`, `done` or `cancelled`), `scheduled_at`, `done_at`, `owner`, `tags`, `notes` (the report), `reminded_at`. Repeating: `every` and `every_unit` (`days`, `weeks`, `months` or `years`), `checklist` (Markdown `- [ ]` lines), `next_made` once the next one is planned |
+| `decisions` | Decision records: `title`, `status` (`proposed`, `accepted`, `rejected` or `superseded`), `scope` (what it is about), `scheduled_at` (decide by), `done_at`, `owner`, `tags`, `context`, `options`, `notes` (the decision and its consequences), `reminded_at`. Changes are kept in `history` |
+| `attachments` | A file kept with a record: `coll` and `record` say which, `name`, `file` (a PocketBase file field, 50 MB at most), `size`, `mime`. Removed an hour after its record |
+| `subscriptions` | Licences, subscriptions, domains, VPS, certificates: `name`, `kind`, `vendor`, `asset`, `license_key` (never sent through MCP, shares or the JSON export), `seats`, `cost`, `period` (`monthly`, `yearly` or `once`), `starts_at`, `expires_at`, `auto_renew`, `tags`, `notes`, `reminded_at` |
+| `relations` | A link between two records, by name: `source`, `kind` (`depends_on`, `runs_on`, `powered_by`, `uses`, `backs_up` or `connected_to`), `target`, `note` |
+| `backups` | `asset`, `target`, `tool`, `schedule`, `retention`, `last_backup_at`, `last_test_at` (last restore test), `reminded_at`, `notes` |
+| `dns_records` | `name`, `type`, `value`, `zone`, `ttl`, `source` (the server that holds it), `note` |
+| `runbooks` | `title`, `assets` (the record names it applies to, comma separated), `tags`, `body` (Markdown) |
+| `shares` | Read-only links: `token_hash` (SHA-256 of the token, never returned), `coll` (`hardware`, `virtual_assets` or `map`), `record`, `label`, `expires_at` |
 | `map_nodes`, `map_links` | Network map. A link's `kind` is `ethernet`, `fiber`, `wifi`, `vlan`, `vpn` or `virtual`; empty reads as Ethernet |
 | `map_zones` | Zones of the network map: name, `color` (`blue`, `green`, `yellow`, `red`, `orange`, `grey`), `x`, `y`, `w`, `h` |
 | `vpn_links` | VPN links kept by hand |

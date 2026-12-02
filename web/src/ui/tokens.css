@@ -62,6 +62,8 @@ html { -webkit-text-size-adjust: 100%; touch-action: manipulation; overscroll-be
 * { transition-duration: 150ms; transition-timing-function: ease-out; }
 
 :focus-visible { outline: 2px solid var(--color-accent-hover); outline-offset: 1px; }
+/* An open list takes the focus to move through it: its options show where it is. */
+[role="listbox"]:focus-visible { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -137,3 +139,11 @@ select.field {
 .map-flow { animation: nyx-flow var(--flow, 1.8s) linear infinite, nyx-fade 0.4s ease-out var(--delay, 0ms) both; }
 .map-ping { transform-box: fill-box; transform-origin: center; animation: nyx-ping 1.6s ease-out infinite; }
 .map-breathe { transform-box: fill-box; transform-origin: center; animation: nyx-breathe 3.2s ease-in-out infinite; }
+
+/* Printing a sheet of labels prints the sheet alone, at the top of the page. */
+@media print {
+  body:has(.print-sheet) * { visibility: hidden; }
+  .print-sheet, .print-sheet * { visibility: visible; }
+  .print-sheet { position: absolute; inset: 0 auto auto 0; width: 100%; }
+  @page { margin: 8mm; }
+}

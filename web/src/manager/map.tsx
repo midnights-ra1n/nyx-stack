@@ -7,6 +7,7 @@ import { GroupedView, MAP_VIEWS, TreeView, type ViewNode } from "../ui/mapviews"
 import { api, download, useApi, useStored } from "../ui/lib"
 import { ProxmoxIcon } from "../ui/brand-icons"
 import { Link, PageHeader } from "../ui/shell"
+import { ShareButton } from "./records"
 import { arrange, curve, frame, H, parents, treePath, W } from "./map-layout"
 
 const TYPE_ICONS: Record<string, any> = { internet: GlobeAltIcon, router: SignalIcon, firewall: ShieldCheckIcon, switch: ArrowsRightLeftIcon, ap: WifiIcon, server: ServerIcon, proxmox: ProxmoxIcon, physical: ServerIcon, nas: CircleStackIcon, vm: ComputerDesktopIcon, lxc: CubeIcon, docker: CubeTransparentIcon, vps: CloudArrowUpIcon, cloud: CloudIcon, iot: CpuChipIcon }
@@ -367,6 +368,7 @@ export function NetworkMap() {
             {FORMATS.map(([f, label]) => <button key={f} type="button" className="h-9 rounded-control px-3 text-left hover:bg-raised" onClick={() => download(`/api/map/export/${f}`)}>{label}</button>)}
           </div>
         </details>
+        <ShareButton coll="map" label={t("Network map")} />
       </>} />
       <div ref={box} className="flex h-[calc(100dvh-11rem)] min-h-[30rem] flex-col overflow-hidden rounded-panel border border-line bg-surface [&:fullscreen]:h-dvh">
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">

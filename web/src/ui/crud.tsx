@@ -1,9 +1,10 @@
-import { PencilSquareIcon, PlusIcon, TrashIcon, ViewColumnsIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowUpTrayIcon, CheckIcon, PencilSquareIcon, PlusIcon, TrashIcon, ViewColumnsIcon, XMarkIcon } from "@heroicons/react/24/outline"
 import { type ReactNode, useEffect, useId, useRef, useState } from "react"
-import { Button, Check, Empty, ErrorNote, type Icon, IconButton, Input, Panel, Select, Table, Td, TextArea, Variable, ask, SearchInput } from "./components"
+import { Button, Check, Dropdown, Empty, ErrorNote, type Icon, IconButton, Input, Panel, Select, Table, Td, TextArea, Variable, ask, SearchInput } from "./components"
 import { t, lang } from "./i18n"
 import { api, fmt, sortRows, useApi, useStored } from "./lib"
 import { Link, navigate, PageHeader, Section } from "./shell"
+import { norm, parseCsv } from "./csv"
 import { allTags, hasTag, splitTags, TagInput, TagList, tagOptions } from "./tags"
 
 export interface Col {
@@ -24,14 +25,20 @@ export interface Col {
   section?: string
   /** A select shown as a row of tiles, one icon per option. */
   icons?: Record<string, Icon>
-  /** Offers the values already in use while typing. */
-  suggest?: boolean
+  /** Offers the values already in use while typing, plus these common ones, or ones made from the other records. */
+  suggest?: boolean | string[] | ((rows: any[]) => string[])
+  /** Picking a value another record has copies these fields of that record into the empty ones, such as a model's maker. */
+  fills?: string[]
   /** In the form only while another field holds one of these values. */
   when?: { key: string; in: string[] }
   /** Tab of the record page, for this field and the next ones. */
   tab?: string
   /** Options of a select whose value differs from what it shows, such as a record id. */
   choices?: { value: string; label: string }[]
+  /** An editor of its own in the form, across the whole width, for a value kept as text. */
+  input?: (value: string, set: (v: string) => void) => ReactNode
+  /** Shown under the field, from the values being typed: a consequence of the choice. */
+  after?: (form: any) => ReactNode
 }
 
 const toInput = (c: Col, v: any) => (c.type === "date" ? (v ? String(v).slice(0, 10) : "") : v ?? "")
@@ -71,7 +78,8 @@ export function groups(cols: Col[]) {
 }
 
 /** A flat editor in the page, above what it edits: headings on the left, fields on the right. */
-export function Editor({ title, onCancel, onSubmit, error, children, footer }: { title: string; onCancel: () => void; onSubmit: (e: React.FormEvent) => void; error?: string; children: ReactNode; footer?: ReactNode }) {
+export function Editor({ title, onCancel, onSubmit, error, children, footer, steps, at = 0, onStep }: { title: string; onCancel: () => void; onSubmit: (e: React.FormEvent) => void; error?: string; children: ReactNode; footer?: ReactNode
+  /** Adding in steps: one group at a time, with Next until the last, which finishes. */ steps?: string[]; at?: number; onStep?: (i: number) => void }) {
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
     ref.current?.scrollIntoView({ block: "start", behavior: "smooth" })
@@ -83,17 +91,79 @@ export function Editor({ title, onCancel, onSubmit, error, children, footer }: {
         <h2 className="text-[15px] font-medium">{t(title)}</h2>
         <IconButton label="Close" icon={XMarkIcon} onClick={onCancel} />
       </header>
-      <form onSubmit={onSubmit}>
-        <div className="divide-y divide-line">{children}</div>
+      {steps && <div className="border-b border-line px-5 py-3"><Stepper steps={steps} at={at} onPick={(i) => onStep?.(i)} /></div>}
+      <form onSubmit={onSubmit} noValidate={!!steps}>
+        <div className={steps ? "" : "divide-y divide-line"}>{children}</div>
         <footer className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
-          <Button variant="primary" type="submit">{t("Save")}</Button>
+          {steps && at > 0 && <Button type="button" onClick={() => onStep?.(at - 1)}>{t("Previous")}</Button>}
+          <Button variant="primary" type="submit">{steps ? t(at < steps.length - 1 ? "Next" : "Finish adding") : t("Save")}</Button>
           <Button type="button" onClick={onCancel}>{t("Cancel")}</Button>
+          {steps && <span className="text-xs text-fg3">{t("Step {n} of {total}", { n: at + 1, total: steps.length })}</span>}
           {footer}
           <div className="ml-auto"><ErrorNote>{error}</ErrorNote></div>
         </footer>
       </form>
     </section>
   )
+}
+
+/** Where an add form stands: steps done carry a tick; any step can be picked. */
+export function Stepper({ steps, at, onPick, vertical }: { steps: string[]; at: number; onPick: (i: number) => void; vertical?: boolean }) {
+  return (
+    <ol aria-label={t("Form steps")} className={vertical ? "flex gap-1 overflow-x-auto max-lg:pb-1 lg:flex-col" : "flex items-center gap-2 overflow-x-auto"}>
+      {steps.map((s, i) => (
+        <li key={i} className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={() => onPick(i)} aria-current={i === at ? "step" : undefined}
+            className={`flex items-center gap-2.5 rounded-control pl-1.5 pr-3 text-left max-sm:min-h-11 ${vertical ? "min-h-9 w-full py-1.5 lg:whitespace-normal whitespace-nowrap" : "h-9 whitespace-nowrap"} ${i === at ? "bg-accent-soft text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+            <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${i < at ? "bg-accent text-accent-ink" : i === at ? "border-2 border-accent text-accent" : "border border-line2 text-fg3"}`}>
+              {i < at ? <CheckIcon className="size-3.5" strokeWidth={3} aria-hidden /> : i + 1}
+            </span>
+            {t(s)}
+          </button>
+          {!vertical && i < steps.length - 1 && <span className={`h-px w-6 ${i < at ? "bg-accent" : "bg-line2"}`} aria-hidden />}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** The first wrong field in `box`, shown to the user: true when there is one. */
+function reportInvalid(box: Element | null | undefined) {
+  const bad = box?.querySelector<HTMLInputElement>("input:invalid, select:invalid, textarea:invalid")
+  if (bad) setTimeout(() => bad.reportValidity())
+  return !!bad
+}
+
+/** Puts the cursor in the first field of a step that just opened. */
+const focusFirst = (box: Element | null | undefined) => setTimeout(() => box?.querySelector<HTMLElement>("input:not([type=radio]):not([type=hidden]), button[aria-haspopup=listbox], textarea")?.focus({ preventScroll: true }))
+
+/**
+ * An `Editor` filled in steps: wrap each step in `data-step={i}` inside `box`, hide it with
+ * `hidden(i)`, spread `editor(titles)` on the Editor and call `held()` first on submit.
+ */
+export function useSteps(count: number, wanted: boolean) {
+  const on = wanted && count > 1
+  const [at, setAt] = useState(0)
+  const step = Math.min(at, count - 1)
+  const box = useRef<HTMLDivElement>(null)
+  const part = (i: number) => box.current?.querySelector(`[data-step="${i}"]`)
+  const go = (i: number) => {
+    if (i > step && reportInvalid(part(step))) return
+    setAt(i)
+    focusFirst(part(i))
+  }
+  /** True when the submit only moved to the next step, or stopped at a wrong field. */
+  const held = () => {
+    if (!on) return false
+    if (step < count - 1) { go(step + 1); return true }
+    const bad = box.current?.querySelector("input:invalid, select:invalid, textarea:invalid")
+    if (!bad) return false
+    const i = Number(bad.closest<HTMLElement>("[data-step]")?.dataset.step ?? step)
+    setAt(i)
+    reportInvalid(part(i))
+    return true
+  }
+  return { on, step, box, go, held, hidden: (i: number) => on && i !== step, editor: (titles: string[]) => (on ? { steps: titles, at: step, onStep: go } : {}) }
 }
 
 /** One group of an `Editor`. */
@@ -123,9 +193,16 @@ function useRecord(all: Col[], row: any | null, collection: string, defaults?: a
 
 function Field({ c, form, set, rows }: { c: Col; form: any; set: (k: string, v: any) => void; rows: any[] }) {
   const common = { label: c.label, hint: c.hint, required: c.required }
-  const onChange = (e: any) => set(c.key, e.target.value)
-  const known = c.suggest ? [...new Set(rows.map((r) => r[c.key]).filter(Boolean))] as string[] : []
+  const onChange = (e: any) => {
+    const v = e.target.value
+    set(c.key, v)
+    const from = c.fills && v && rows.find((r) => r[c.key] === v)
+    if (from) for (const k of c.fills!) if (!form[k] && from[k]) set(k, from[k])
+  }
+  const extra = typeof c.suggest === "function" ? c.suggest(rows) : Array.isArray(c.suggest) ? c.suggest : []
+  const known = c.suggest ? [...new Set([...rows.map((r) => r[c.key]).filter(Boolean), ...extra])] as string[] : []
   const input = () => {
+    if (c.input) return <div className="col-span-full"><span className="mb-1 block text-[13px] text-fg2">{t(c.label)}</span>{c.input(form[c.key] ?? "", (v) => set(c.key, v))}{c.hint && <span className="mt-1 block text-xs text-fg3">{t(c.hint)}</span>}</div>
     if (c.icons) return <Tiles col={c} value={form[c.key]} onChange={(v) => set(c.key, v)} />
     if (c.type === "bool") return <Check label={c.label} hint={c.hint} checked={!!form[c.key]} onChange={(e) => set(c.key, e.target.checked)} />
     if (c.type === "tags") return <div className="col-span-full"><TagInput label={c.label} hint={c.hint} value={splitTags(form[c.key])} onChange={(v) => set(c.key, v.join(", "))} known={allTags(rows, c.key)} /></div>
@@ -136,21 +213,40 @@ function Field({ c, form, set, rows }: { c: Col; form: any; set: (k: string, v: 
   return (
     <>
       {input()}
+      {c.after && <div className="col-span-full -mt-2">{c.after(form)}</div>}
       {known.length > 0 && <datalist id={`suggest-${c.key}`}>{known.map((v) => <option key={v} value={v} />)}</datalist>}
     </>
   )
 }
 
+/** The next free name of each numbered series, such as pve-03 after pve-01 and pve-02. */
+export function nextNames(rows: any[], key = "name") {
+  const top = new Map<string, { n: number; width: number }>()
+  for (const r of rows) {
+    const m = /^(.*?)(\d+)$/.exec(String(r[key] ?? ""))
+    if (!m) continue
+    const was = top.get(m[1]), n = Number(m[2])
+    if (!was || n > was.n) top.set(m[1], { n, width: m[2].length })
+  }
+  return [...top].map(([prefix, { n, width }]) => prefix + String(n + 1).padStart(width, "0"))
+}
+
 export function RecordForm({ cols, row, collection, onDone, title, defaults, rows = [], onSaved }: { cols: Col[]; row: any | null; collection: string; onDone: () => void; title: string; defaults?: any; rows?: any[]; onSaved?: (rec: any) => void }) {
   const { form, set, visible, save } = useRecord(cols, row, collection, defaults)
   const [error, setError] = useState("")
+  const parts = groups(visible)
+  // Adding goes one section at a time; editing shows them all, to change one field fast.
+  const steps = useSteps(parts.length, !row)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (steps.held()) return
     try { onSaved?.(await save()); onDone() } catch (err) { setError((err as Error).message) }
   }
   return (
-    <Editor title={title} onCancel={onDone} onSubmit={submit} error={error}>
-      {groups(visible).map((g, i) => <EditorGroup key={i} title={g.title}>{g.cols.map((c) => <Field key={c.key} c={c} form={form} set={set} rows={rows} />)}</EditorGroup>)}
+    <Editor title={title} onCancel={onDone} onSubmit={submit} error={error} {...steps.editor(parts.map((g, i) => g.title ?? (i ? "More" : "General")))}>
+      <div ref={steps.box} className={steps.on ? "" : "divide-y divide-line"}>
+        {parts.map((g, i) => <div key={i} data-step={i} hidden={steps.hidden(i)}><EditorGroup title={g.title}>{g.cols.map((c) => <Field key={c.key} c={c} form={form} set={set} rows={rows} />)}</EditorGroup></div>)}
+      </div>
     </Editor>
   )
 }
@@ -181,6 +277,8 @@ export interface RecordPageProps {
   tabs?: RecordTab[]
   /** The collection keeps a history of changes: adds a History tab. */
   history?: boolean
+  /** Buttons beside Delete, once the record exists. */
+  actions?: (row: any) => ReactNode
 }
 
 /** Form fields per tab: a field with `tab` opens a tab, the next ones follow it. */
@@ -204,7 +302,7 @@ export function RecordPage(p: RecordPageProps) {
   return <RecordBody key={p.id} {...p} row={isNew ? null : rec.data} rows={list.data?.items ?? []} reload={rec.reload} />
 }
 
-function RecordBody({ title, singular, collection, cols, path, defaults, aside, tabs = [], history, row, rows, reload }: RecordPageProps & { row: any | null; rows: any[]; reload: () => void }) {
+function RecordBody({ title, singular, collection, cols, path, defaults, aside, tabs = [], history, actions, row, rows, reload }: RecordPageProps & { row: any | null; rows: any[]; reload: () => void }) {
   const { form, set, visible, save } = useRecord(cols, row, collection, defaults)
   const [error, setError] = useState("")
   const [note, setNote] = useState("")
@@ -219,13 +317,28 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
   const [tab, setTab] = useState(() => all.find((x) => x.id === decodeURIComponent(location.hash.slice(1)))?.id ?? all[0].id)
   const pick = (id: string) => { setTab(id); window.history.replaceState(window.history.state, "", `#${encodeURIComponent(id)}`) }
   const open = extra.find((x) => x.id === tab)
+  // A new record is filled in steps, one section of the form after the other.
+  const parts = formTabs.flatMap((x) => groups(visible.filter((c) => x.cols.includes(c))).map((g) => ({ title: g.title ?? x.id, cols: g.cols })))
+  const wizard = !row && parts.length > 1
+  const [at, setAt] = useState(0)
+  const stepAt = Math.min(at, parts.length - 1)
+  const formEl = useRef<HTMLFormElement>(null)
+  const stepBox = (i: number) => formEl.current?.querySelector(`[data-step="${i}"]`)
+  const go = (i: number) => {
+    if (i > stepAt && reportInvalid(stepBox(stepAt))) return
+    setAt(i)
+    focusFirst(stepBox(i))
+  }
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (wizard && stepAt < parts.length - 1) return go(stepAt + 1)
     // The form has no browser validation: a required field may sit on a tab that is not shown, so open it first.
     const bad = e.currentTarget.querySelector<HTMLInputElement>("input:invalid, select:invalid, textarea:invalid")
     if (bad) {
       const id = bad.closest<HTMLElement>("[data-tab]")?.dataset.tab
-      if (id) pick(id)
+      const step = bad.closest<HTMLElement>("[data-step]")?.dataset.step
+      if (step) setAt(Number(step))
+      else if (id) pick(id)
       setTimeout(() => bad.reportValidity())
       return
     }
@@ -246,8 +359,9 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
     <div>
       <PageHeader title={name} crumbs={[{ label: title, to: path }, { label: name }]}
         subtitle={row ? t("Updated {ago}", { ago: fmt.ago(row.updated) }) : undefined}
-        actions={row && <Button variant="danger" onClick={remove}><TrashIcon className="size-5" aria-hidden />{t("Delete")}</Button>} />
+        actions={row && <>{actions?.(row)}<Button variant="danger" onClick={remove}><TrashIcon className="size-5" aria-hidden />{t("Delete")}</Button></>} />
       <div className="grid items-start gap-4 lg:grid-cols-[180px_minmax(0,1fr)]">
+        {wizard ? <nav aria-label={t("{name} tabs", { name })} className="lg:sticky lg:top-4"><Stepper vertical steps={parts.map((g) => g.title)} at={stepAt} onPick={go} /></nav> :
         <nav role="tablist" aria-label={t("{name} tabs", { name })} aria-orientation="vertical" className="flex gap-1 overflow-x-auto max-lg:pb-1 lg:sticky lg:top-4 lg:flex-col">
           {all.map((x) => (
             <button key={x.id} type="button" role="tab" aria-selected={x.id === tab} onClick={() => pick(x.id)}
@@ -255,12 +369,16 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
               {t(x.label)}{x.count ? <span className="text-xs text-fg3">{x.count}</span> : null}
             </button>
           ))}
-        </nav>
+        </nav>}
         <div role="tabpanel" aria-label={t(tab)} className="min-w-0">
-          <form id={formId} noValidate onSubmit={submit} hidden={!!open} onKeyDown={(e) => e.key === "Escape" && navigate(path)}>
+          <form ref={formEl} id={formId} noValidate onSubmit={submit} hidden={!!open} onKeyDown={(e) => e.key === "Escape" && navigate(path)}>
             <div className={`grid items-start gap-4 ${side ? "xl:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
               <div className="flex flex-col gap-4">
-                {formTabs.map((x) => (
+                {wizard ? parts.map((g, i) => (
+                  <div key={i} data-step={i} hidden={i !== stepAt}>
+                    <Panel title={g.title}><div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">{g.cols.map((c) => <Field key={c.key} c={c} form={form} set={set} rows={rows} />)}</div></Panel>
+                  </div>
+                )) : formTabs.map((x) => (
                   <div key={x.id} data-tab={x.id} hidden={x.id !== tab} className="flex flex-col gap-4">
                     {groups(visible.filter((c) => x.cols.includes(c))).map((g, i) => (
                       <Panel key={i} title={g.title ?? x.id}>
@@ -278,8 +396,10 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
       </div>
       {/* Stays in reach on a long form, without covering it. The form keeps its values while another tab is open. */}
       <footer className="sticky bottom-0 z-10 -mx-1 mt-4 flex flex-wrap items-center gap-3 border-t border-line bg-bg/95 px-1 py-3 backdrop-blur">
-        <Button variant="primary" type="submit" form={formId} disabled={busy}>{row ? t("Save") : t(`Add ${singular}`)}</Button>
+        {wizard && stepAt > 0 && <Button onClick={() => go(stepAt - 1)}>{t("Previous")}</Button>}
+        <Button variant="primary" type="submit" form={formId} disabled={busy}>{row ? t("Save") : wizard ? t(stepAt < parts.length - 1 ? "Next" : "Finish adding") : t(`Add ${singular}`)}</Button>
         <Button onClick={() => navigate(path)}>{t(row ? "Back" : "Cancel")}</Button>
+        {wizard && <span className="text-xs text-fg3">{t("Step {n} of {total}", { n: stepAt + 1, total: parts.length })}</span>}
         <span role="status" className="text-fg2">{note}</span>
         <div className="ml-auto"><ErrorNote>{error}</ErrorNote></div>
       </footer>
@@ -330,7 +450,7 @@ export function columnChoices(cols: Col[]) {
 const cell = (c: Col, row: any) => c.render ? c.render(row) : c.type === "tags" ? <TagList tags={row[c.key]} /> : c.type === "date" ? fmt.date(row[c.key]) : c.type === "bool" ? t(row[c.key] ? "Yes" : "No") : row[c.key] || row[c.key] === 0 ? row[c.key] : "—"
 
 /** List, add, edit and delete records of one collection. With `path`, a record opens on a page of its own rather than in the list. */
-export function CrudPage({ title, heading = title, variables, singular, collection, cols, sort = "name", crumbs, extra, onChanged, defaults, path, facet }: { title: string; heading?: string; variables?: ReactNode; singular: string; collection: string; cols: Col[]; sort?: string; crumbs?: { label: string; to?: string }[]; extra?: ReactNode; onChanged?: () => void; defaults?: any; path?: string; facet?: string }) {
+export function CrudPage({ title, heading = title, variables, singular, collection, cols, sort = "name", crumbs, extra, onChanged, defaults, path, facet, importable, actions }: { title: string; heading?: string; variables?: ReactNode; singular: string; collection: string; cols: Col[]; sort?: string; crumbs?: { label: string; to?: string }[]; extra?: ReactNode; onChanged?: () => void; defaults?: any; path?: string; facet?: string; importable?: boolean; actions?: ReactNode }) {
   const { data, reload, error } = useApi(`/api/c/${collection}?sort=${sort}&perPage=500`, { poll: false })
   const [edit, setEdit] = useState<any | null | undefined>()
   const [order, setOrder] = useStored(`nyx.sort.${collection}`, { key: "", desc: false })
@@ -338,6 +458,7 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
   const [query, setQuery] = useState("")
   const [picked, setPicked] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [importing, setImporting] = useState(false)
   const choices = columnChoices(cols)
   // The first column names the record and always stays.
   const lead = choices.find((c) => !c.formOnly) ?? choices[0]
@@ -361,7 +482,12 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
   const sortCol = shown.findIndex((c) => c.key === order.key)
   return (
     <>
-      <PageHeader title={heading} variables={variables} crumbs={crumbs} actions={<Button variant="primary" disabled={edit === null} onClick={() => open(null)}><PlusIcon className="size-5" aria-hidden />{t(`Add ${singular}`)}</Button>} />
+      <PageHeader title={heading} variables={variables} crumbs={crumbs} actions={<>
+        {actions}
+        {importable && <Button onClick={() => setImporting(!importing)} aria-expanded={importing}><ArrowUpTrayIcon className="size-5" aria-hidden />{t("Import CSV")}</Button>}
+        <Button variant="primary" disabled={edit === null} onClick={() => open(null)}><PlusIcon className="size-5" aria-hidden />{t(`Add ${singular}`)}</Button>
+      </>} />
+      {importing && <CsvImport cols={cols} collection={collection} defaults={defaults} existing={all} onClose={() => setImporting(false)} onDone={done} />}
       {edit !== undefined && <RecordForm key={edit?.id ?? "new"} cols={cols} row={edit} collection={collection} onDone={done} title={edit ? t("Edit {name}", { name: recordName(edit, singular) }) : t(`Add ${singular}`)} defaults={defaults} rows={all} />}
       <Section>
         {facet && all.length > 0 && <Facets col={cols.find((c) => c.key === facet && c.icons) ?? cols.find((c) => c.key === facet)!} rows={all} value={picked[facet] ?? ""} onChange={(v) => setPicked({ ...picked, [facet]: v })} />}
@@ -407,6 +533,105 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
         </Panel>
       </Section>
     </>
+  )
+}
+
+/** Fields a CSV column can fill: everything typed in the form, once each. */
+export const importFields = (cols: Col[]) => columnChoices(cols.filter((c) => !c.listOnly && !c.input))
+
+/** The field each CSV heading fills, by key or label in English or translated; "" leaves the column out. */
+export function guessMapping(head: string[], cols: Col[]) {
+  const fields = importFields(cols)
+  return head.map((h) => fields.find((c) => [c.key, c.label, t(c.label)].some((n) => norm(n) === norm(h)))?.key ?? "")
+}
+
+/** A CSV cell as the field keeps it: dates as PocketBase writes them, numbers with a dot, choices by value. */
+export function cellValue(c: Col, raw: string): unknown {
+  const v = raw.trim()
+  if (c.type === "number") return v === "" ? 0 : Number(v.replace(/\s/g, "").replace(",", ".")) || 0
+  if (c.type === "bool") return /^(1|y|yes|o|oui|true|vrai|x)$/i.test(v)
+  if (c.type === "date") {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(v), fr = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})/.exec(v)
+    const d = iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : fr ? `${fr[3]}-${fr[2].padStart(2, "0")}-${fr[1].padStart(2, "0")}` : ""
+    return d ? `${d} 00:00:00.000Z` : ""
+  }
+  if (c.type === "select") {
+    const opts = c.choices ?? (c.options ?? []).map((o) => ({ value: o, label: o }))
+    return opts.find((o) => [o.value, o.label, t(o.label)].some((n) => norm(n) === norm(v)))?.value ?? (c.choices ? "" : v)
+  }
+  if (c.type === "tags") return v.split(/[,;|]/).map((x) => x.trim()).filter(Boolean).join(",")
+  return v
+}
+
+/** Rows of a CSV, as record bodies: one per line after the headings, without empty cells. */
+export function csvRecords(rows: string[][], mapping: string[], cols: Col[]) {
+  const fields = importFields(cols)
+  return rows.map((r) => Object.fromEntries(mapping.flatMap((key, i) => {
+    const c = fields.find((f) => f.key === key)
+    return c && r[i]?.trim() ? [[key, cellValue(c, r[i])]] : []
+  })))
+}
+
+/** A spreadsheet into the collection: pick a file, check which column fills which field, import. */
+function CsvImport({ cols, collection, defaults, existing, onClose, onDone }: { cols: Col[]; collection: string; defaults?: any; existing: any[]; onClose: () => void; onDone: () => void }) {
+  const [rows, setRows] = useState<string[][]>([])
+  const [mapping, setMapping] = useState<string[]>([])
+  const [update, setUpdate] = useState(true)
+  const [note, setNote] = useState("")
+  const [busy, setBusy] = useState(false)
+  const fields = importFields(cols)
+  const key = fields.find((c) => c.required)?.key ?? fields[0]?.key
+  const load = async (file?: File) => {
+    if (!file) return
+    const parsed = parseCsv(await file.text())
+    setRows(parsed)
+    setMapping(guessMapping(parsed[0] ?? [], cols))
+    setNote(parsed.length > 1 ? "" : t("This file holds no rows under its headings."))
+  }
+  const records = csvRecords(rows.slice(1), mapping, cols)
+  const missing = fields.filter((c) => c.required && !mapping.includes(c.key))
+  const run = async () => {
+    setBusy(true)
+    let added = 0, changed = 0
+    const failed: string[] = []
+    for (const [i, body] of records.entries()) {
+      const same = update && key && existing.find((r) => body[key] && norm(String(r[key] ?? "")) === norm(String(body[key])))
+      try {
+        if (same) { await api(`/api/c/${collection}/${same.id}`, { method: "PATCH", body }); changed++ }
+        else { await api(`/api/c/${collection}`, { body: { ...defaults, ...body } }); added++ }
+      } catch (e) { failed.push(t("Line {n}: {error}", { n: i + 2, error: (e as Error).message })) }
+    }
+    setBusy(false)
+    setNote([t("{n} added, {m} updated.", { n: added, m: changed }), ...failed.slice(0, 5)].join(" "))
+    if (!failed.length) onDone()
+  }
+  return (
+    <Panel title={t("Import CSV")} actions={[{ label: "Close", onClick: onClose }]}>
+      <div className="flex flex-col gap-4">
+        <p className="text-fg2">{t("A CSV from a spreadsheet, NetBox, phpIPAM or GLPI: the first line names the columns. Columns are matched to fields by name; change any match below before importing.")}</p>
+        <input type="file" accept=".csv,text/csv,text/plain" aria-label={t("CSV file")} onChange={(e) => load(e.target.files?.[0])} className="text-fg2 file:mr-3 file:h-9 file:rounded-control file:border file:border-line2 file:bg-raised file:px-4 file:text-fg" />
+        {rows.length > 1 && <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[13px]">
+              <thead><tr>{rows[0].map((h, i) => (
+                <th key={i} className="min-w-40 p-1 text-left align-bottom font-normal">
+                  <span className="block truncate text-fg3">{h}</span>
+                  <div className="mt-1"><Dropdown label={t("Field for {column}", { column: h })} value={mapping[i]} onChange={(v) => setMapping(mapping.map((m, j) => (j === i ? v : m)))}
+                    options={[{ value: "", label: "Leave out" }, ...fields.map((c) => ({ value: c.key, label: c.label }))]}
+                    className="flex h-8 w-full items-center gap-2 rounded-control border border-line2 bg-raised pl-2 pr-1 text-left text-fg hover:border-fg3" /></div>
+                </th>
+              ))}</tr></thead>
+              <tbody>{rows.slice(1, 6).map((r, i) => <tr key={i} className="border-t border-line">{rows[0].map((_, j) => <td key={j} className={`max-w-48 truncate p-1 ${mapping[j] ? "" : "text-fg3"}`}>{r[j]}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
+          <p className="text-[13px] text-fg3">{t("{n} rows, the first 5 shown.", { n: rows.length - 1 })}</p>
+          {key && <Check label={t("Update the records whose {field} is already there, rather than adding them twice", { field: t(fields.find((c) => c.key === key)!.label) })} checked={update} onChange={(e) => setUpdate(e.target.checked)} />}
+          {missing.length > 0 && <ErrorNote>{t("Pick a column for {fields}: it is required.", { fields: missing.map((c) => t(c.label)).join(", ") })}</ErrorNote>}
+          <div><Button variant="primary" disabled={busy || missing.length > 0} onClick={run}>{t(busy ? "Importing…" : "Import {n} rows", { n: records.length })}</Button></div>
+        </>}
+        <p role="status" className="text-fg2">{note}</p>
+      </div>
+    </Panel>
   )
 }
 

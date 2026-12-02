@@ -1,7 +1,7 @@
 // The settings of a chart card: its type, the rows it reads and how it looks.
 import { PlusIcon, TrashIcon } from "@heroicons/react/24/outline"
 import { useId, type ReactNode } from "react"
-import { Button, Check, fieldClass, IconButton, Input, Select } from "../components"
+import { Button, Check, Dropdown, fieldClass, IconButton, Input, Select } from "../components"
 import { t } from "../i18n"
 import { useLoad } from "../lib"
 import { BUCKETS, evaluate, FNS, OPS, tagsOf, type Cond, type Dataset, type Field, type Measure, type Query, type Row } from "./data"
@@ -112,16 +112,11 @@ function Conditions({ value, onChange, fields, rows, add = "Add a filter" }: { v
         const seen = valuesSeen(rows, f)
         return (
           <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
-            <select aria-label={t("Field")} className={fieldClass} value={c.field} onChange={(e) => { const nf = fields.find((x) => x.key === e.target.value); set(i, { field: e.target.value, op: OPS.find((o) => o.value === c.op)?.kinds.includes(nf?.kind ?? "text") ? c.op : "is", value: "" }) }}>
-              {fields.map((x) => <option key={x.key} value={x.key}>{t(x.label)}</option>)}
-            </select>
-            <select aria-label={t("Condition")} className={fieldClass} value={c.op} onChange={(e) => set(i, { op: e.target.value as Cond["op"] })}>
-              {ops.map((o) => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
-            </select>
+            <Dropdown label="Field" value={c.field} onChange={(v) => { const nf = fields.find((x) => x.key === v); set(i, { field: v, op: OPS.find((o) => o.value === c.op)?.kinds.includes(nf?.kind ?? "text") ? c.op : "is", value: "" }) }}
+              options={fields.map((x) => ({ value: x.key, label: x.label }))} />
+            <Dropdown label="Condition" value={c.op} onChange={(v) => set(i, { op: v as Cond["op"] })} options={ops.map((o) => ({ value: o.value, label: o.label }))} />
             {op?.noValue ? <span /> : f?.kind === "bool" ? (
-              <select aria-label={t("Value")} className={fieldClass} value={c.value ?? ""} onChange={(e) => set(i, { value: e.target.value })}>
-                <option value="">—</option><option value="true">{t("Yes")}</option><option value="false">{t("No")}</option>
-              </select>
+              <Dropdown label="Value" value={c.value ?? ""} onChange={(v) => set(i, { value: v })} options={[{ value: "", label: "" }, { value: "true", label: "Yes" }, { value: "false", label: "No" }]} />
             ) : (
               <>
                 <input aria-label={t("Value")} className={fieldClass} list={`${id}-${i}`} value={c.value ?? ""} placeholder={c.op === "last" || c.op === "next" ? t("Days") : f?.kind === "date" ? t("2026-01-31 or today") : ""} inputMode={c.op === "last" || c.op === "next" || f?.kind === "number" ? "decimal" : undefined} onChange={(e) => set(i, { value: e.target.value })} />

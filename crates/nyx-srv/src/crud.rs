@@ -101,6 +101,16 @@ async fn update(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Pat
 async fn remove(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     let s = spec(&core, &coll)?;
     core.pb.delete(s.name, &id).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    // The record's files go with it. The manager's hourly sweep catches any left behind.
+    if s.name != "attachments" && core.crud.iter().any(|c| c.name == "attachments") {
+        let filter = format!("coll = {} && record = {}", crate::pb_quote(s.name), crate::pb_quote(&id));
+        if let Ok(files) = core.pb.list("attachments", &filter, "").await {
+            let reqs: Vec<Value> = files.iter().map(|f| serde_json::json!({"method": "DELETE", "url": format!("/api/collections/attachments/records/{}", f["id"].as_str().unwrap_or_default())})).collect();
+            if !reqs.is_empty() {
+                let _ = core.pb.batch(reqs).await;
+            }
+        }
+    }
     Ok(Json(Value::Null))
 }
 

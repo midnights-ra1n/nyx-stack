@@ -64,20 +64,54 @@ async fn ticket(s: &Server) -> Result<String, String> {
     body["data"]["ticket"].as_str().map(String::from).ok_or_else(|| "Proxmox sent no ticket.".into())
 }
 
-/// Version of the server, proving the credentials work.
-async fn version(s: &Server) -> Result<String, String> {
+/// `data` of one read of the Proxmox API, signed in with the token, else the password.
+async fn read(s: &Server, path: &str) -> Result<Value, String> {
     let client = s.client().map_err(|e| e.to_string())?;
     let req = if !s.token.is_empty() {
-        client.get(s.api("version")).header("authorization", format!("PVEAPIToken={}", s.token))
+        client.get(s.api(path)).header("authorization", format!("PVEAPIToken={}", s.token))
     } else {
-        client.get(s.api("version")).header("cookie", format!("PVEAuthCookie={}", encode(&ticket(s).await?)))
+        client.get(s.api(path)).header("cookie", format!("PVEAuthCookie={}", encode(&ticket(s).await?)))
     };
     let res = req.send().await.map_err(|e| format!("Cannot reach Proxmox: {}", e.without_url()))?;
     if !res.status().is_success() {
         return Err(explain(res.status().as_u16()));
     }
     let body: Value = res.json().await.map_err(|_| "Unexpected answer from Proxmox.")?;
-    Ok(body["data"]["version"].as_str().unwrap_or("unknown").into())
+    Ok(body["data"].clone())
+}
+
+/// Version of the server, proving the credentials work.
+async fn version(s: &Server) -> Result<String, String> {
+    Ok(read(s, "version").await?["version"].as_str().unwrap_or("unknown").into())
+}
+
+/// Nodes and guests of the cluster, in the inventory's terms: what discovery offers to add.
+fn inventory_of(resources: &Value) -> Value {
+    let mb = |v: &Value| v.as_f64().map_or(0, |b| (b / 1048576.0).round() as u64);
+    let gb = |v: &Value| v.as_f64().map_or(0, |b| (b / 1073741824.0).round() as u64);
+    let rows: Vec<Value> = resources
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let kind = match r["type"].as_str()? {
+                "node" => "node",
+                "qemu" => "vm",
+                "lxc" => "container",
+                _ => return None,
+            };
+            let name = r["name"].as_str().or(r["node"].as_str())?;
+            Some(json!({"kind": kind, "name": name, "node": r["node"], "vmid": r["vmid"], "status": r["status"], "template": r["template"] == 1,
+                "vcpu": r["maxcpu"], "ram_mb": mb(&r["maxmem"]), "disk_gb": gb(&r["maxdisk"]), "tags": r["tags"]}))
+        })
+        .collect();
+    json!(rows)
+}
+
+async fn resources(_: Session, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
+    let cfg = core.pb.setting("proxmox").await?.unwrap_or_default();
+    let s = server(&cfg).map_err(ApiError::bad_request)?;
+    Ok(Json(inventory_of(&read(&s, "cluster/resources").await.map_err(ApiError::bad_request)?)))
 }
 
 /// Tickets hold `:`, `=`, `+` and `/`, which a cookie value must carry escaped.
@@ -150,7 +184,7 @@ async fn test(_: Session, State(core): State<Arc<Core>>) -> ApiResult<Json<Value
 }
 
 pub fn router() -> Router<Arc<Core>> {
-    Router::new().route("/api/proxmox/test", post(test)).route("/api/proxmox/console", get(open_console))
+    Router::new().route("/api/proxmox/test", post(test)).route("/api/proxmox/console", get(open_console)).route("/api/proxmox/resources", get(resources))
 }
 
 #[cfg(test)]
@@ -180,6 +214,21 @@ mod tests {
         assert_eq!(shared_domain("nyx.lan", "pve.lan"), None, "`lan` is a suffix");
         assert_eq!(shared_domain("192.168.1.2", "192.168.1.3"), None);
         assert_eq!(shared_domain("nyx.example.org", "pve.home.lan"), None);
+    }
+
+    #[test]
+    fn cluster_resources_become_inventory_rows() {
+        let r = json!([
+            {"type": "node", "node": "pve", "maxcpu": 8, "maxmem": 34359738368u64, "status": "online"},
+            {"type": "qemu", "name": "web", "node": "pve", "vmid": 101, "maxcpu": 2, "maxmem": 2147483648u64, "maxdisk": 34359738368u64, "status": "running"},
+            {"type": "lxc", "name": "dns", "node": "pve", "vmid": 102, "template": 1},
+            {"type": "storage", "storage": "local"},
+        ]);
+        let rows = inventory_of(&r);
+        assert_eq!(rows.as_array().unwrap().len(), 3);
+        assert_eq!((rows[0]["kind"].as_str(), rows[0]["name"].as_str(), rows[0]["ram_mb"].as_u64()), (Some("node"), Some("pve"), Some(32768)));
+        assert_eq!((rows[1]["kind"].as_str(), rows[1]["disk_gb"].as_u64(), rows[1]["vmid"].as_u64()), (Some("vm"), Some(32), Some(101)));
+        assert_eq!((rows[2]["kind"].as_str(), rows[2]["template"].as_bool()), (Some("container"), Some(true)));
     }
 
     #[test]

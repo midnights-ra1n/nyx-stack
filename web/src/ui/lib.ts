@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { lang, t } from "./i18n"
 import { relayFetch, relayKey } from "./relay"
+import type { Bytes } from "./envelope"
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
 /** `fetch`, or the sealed one when this page came through the Cloudflare relay. */
-const send = (path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => (relayKey() ? relayFetch : fetch)(path, init)
+const send = (path: string, init: { method?: string; headers?: Record<string, string>; body?: string | Bytes } = {}) => (relayKey() ? relayFetch(path, init) : fetch(path, init as RequestInit))
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   const res = await send(path, {
@@ -31,6 +32,49 @@ export async function download(path: string) {
   a.download = name
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+/**
+ * Through the relay, a file travels in one sealed WebSocket message, held whole in memory
+ * by the browser, the Worker and the server: kept well under the 32 MiB a Cloudflare
+ * WebSocket message may hold.
+ */
+export const RELAY_FILE_MAX = 20 << 20
+
+/** Sends one file as the request body, its name in a header. */
+export async function upload<T = any>(path: string, file: File): Promise<T> {
+  if (relayKey() && file.size > RELAY_FILE_MAX) throw new ApiError(413, t("Through the relay, files up to {n} MB: open the server's own address for {name}.", { n: RELAY_FILE_MAX >> 20, name: file.name }))
+  const headers = { "content-type": file.type || "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }
+  const res = relayKey() ? await relayFetch(path, { method: "POST", headers, body: new Uint8Array(await file.arrayBuffer()) }) : await fetch(path, { method: "POST", headers, body: file })
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? res.statusText)
+  return data
+}
+
+/** An address an <img> can load: the path itself, or through the relay, a copy fetched sealed. */
+export function useFileUrl(path: string | null): string | undefined {
+  const relayed = !!path && !!relayKey()
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    if (!relayed) return
+    let made = "", live = true
+    send(path).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b && live) setUrl(made = URL.createObjectURL(b)) }).catch(() => {})
+    return () => { live = false; if (made) URL.revokeObjectURL(made) }
+  }, [path, relayed])
+  return relayed ? url : path ?? undefined
+}
+
+/** Opens a file in a new tab; through the relay, a copy fetched sealed. */
+export async function openFile(path: string) {
+  if (!relayKey()) { window.open(path, "_blank", "noreferrer"); return }
+  // Opened before the wait, or the browser takes it for a pop-up.
+  const tab = window.open("", "_blank")
+  const res = await send(path)
+  if (!res.ok) { tab?.close(); throw new ApiError(res.status, res.statusText) }
+  const url = URL.createObjectURL(await res.blob())
+  if (tab) tab.location.href = url
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 /** The logo of this app: each page names its own in index.html. */

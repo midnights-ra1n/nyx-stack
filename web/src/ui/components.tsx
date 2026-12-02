@@ -1,8 +1,8 @@
 import {
-  ArrowDownIcon, ArrowUpIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpDownIcon, ClockIcon, EllipsisVerticalIcon, ExclamationTriangleIcon,
+  ArrowDownIcon, ArrowUpIcon, CheckCircleIcon, CheckIcon, ChevronUpDownIcon, ClockIcon, EllipsisVerticalIcon, ExclamationTriangleIcon,
   InformationCircleIcon, MagnifyingGlassIcon, MinusCircleIcon, XCircleIcon, XMarkIcon,
 } from "@heroicons/react/24/outline"
-import { Children, cloneElement, type ComponentType, isValidElement, type ReactElement, type ReactNode, type SVGProps, useEffect, useId, useRef, useState } from "react"
+import { Children, cloneElement, type ComponentType, type CSSProperties, isValidElement, type ReactElement, type ReactNode, type SVGProps, useEffect, useId, useRef, useState } from "react"
 import { t, t as tr, tx, lang } from "./i18n"
 import { fmt, type Level, levelBg, levelOf, levelSoft, levelText, samplesAt } from "./lib"
 
@@ -348,15 +348,118 @@ export function TextArea({ label, hint, ...p }: { label: string; hint?: ReactNod
   return <Field label={label} hint={hint}>{(id) => <textarea id={id} rows={6} {...p} className={`${fieldBase} rounded-box py-2 font-mono text-[13px]`} />}</Field>
 }
 
-export function Select({ label, options, hint, ...p }: { label: string; hint?: ReactNode; options: (string | { value: string; label: string })[] } & React.SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ label, options, hint, value, onChange, required, disabled, name }: { label: string; hint?: ReactNode; options: (string | { value: string; label: string })[] } & React.SelectHTMLAttributes<HTMLSelectElement>) {
+  const choices = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o))
+  // Callers read `e.target.value`, as from a native select.
+  const pick = (v: string) => onChange?.({ target: { value: v }, currentTarget: { value: v } } as React.ChangeEvent<HTMLSelectElement>)
+  return <Field label={label} hint={hint}>{(id) => <Dropdown id={id} value={String(value ?? "")} onChange={pick} options={choices} required={required} disabled={disabled} name={name} />}</Field>
+}
+
+/** One entry of a `Dropdown`. A `raw` label, such as a host name, shows as typed. */
+export interface Choice { value: string; label: string; raw?: boolean; group?: string; disabled?: boolean }
+
+/**
+ * A select drawn by Nyx rather than the system: a button and a list in the top layer, so no
+ * panel or dialog clips it. A hidden native select keeps form validation (`select:invalid`)
+ * and `name`. Keys: arrows, Home, End, Enter, Space, Escape, Tab and typing a label's start.
+ */
+export function Dropdown({ id, value, onChange, options, label, required, disabled, name, lead, className, textClass = "" }: {
+  id?: string; value: string; onChange: (v: string) => void; options: Choice[]; /** Accessible name when no <label> points at `id`. */ label?: string
+  required?: boolean; disabled?: boolean; name?: string; /** Shown before the value, such as an icon. */ lead?: ReactNode
+  /** Replaces the field look, for a select inside a toolbar control. */ className?: string; textClass?: string
+}) {
+  const auto = useId()
+  const listId = `${auto}-list`
+  const btn = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const typed = useRef({ text: "", at: 0 })
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const [place, setPlace] = useState<CSSProperties>({})
+  const text = (o: Choice) => (o.raw ? o.label : t(o.label))
+  const selected = options.findIndex((o) => o.value === value)
+  const usable = options.flatMap((o, i) => (o.disabled ? [] : [i]))
+  const current = options[selected]
+  const placeAt = () => {
+    const r = btn.current!.getBoundingClientRect()
+    const want = Math.min(320, options.length * 36 + 8 + new Set(options.map((o) => o.group).filter(Boolean)).size * 28)
+    const below = innerHeight - r.bottom - 8
+    const up = below < want && r.top > below
+    setPlace({ position: "fixed", inset: "auto", margin: 0, left: Math.max(8, Math.min(r.left, innerWidth - Math.max(r.width, 176) - 8)), minWidth: r.width, maxHeight: Math.max(120, Math.min(320, up ? r.top - 12 : below - 4)), ...(up ? { bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
+    setActive(selected >= 0 && !options[selected].disabled ? selected : (usable[0] ?? -1))
+  }
+  useEffect(() => {
+    if (!open) return
+    list.current?.focus({ preventScroll: true })
+    // A list left behind by a scrolling page would float over the wrong field.
+    const close = (e: Event) => { if (!(e.target instanceof Node && pop.current?.contains(e.target))) pop.current?.hidePopover() }
+    addEventListener("scroll", close, true)
+    addEventListener("resize", close)
+    return () => { removeEventListener("scroll", close, true); removeEventListener("resize", close) }
+  }, [open])
+  useEffect(() => { if (open) list.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" }) }, [open, active])
+  const choose = (i: number) => {
+    if (options[i] && !options[i].disabled && options[i].value !== value) onChange(options[i].value)
+    pop.current?.hidePopover()
+    btn.current?.focus()
+  }
+  const step = (by: number) => { const at = usable.indexOf(active); setActive(usable[Math.min(usable.length - 1, Math.max(0, at < 0 ? 0 : at + by))] ?? -1) }
+  const key = (e: React.KeyboardEvent) => {
+    const moves: Record<string, () => void> = {
+      ArrowDown: () => step(1), ArrowUp: () => step(-1), PageDown: () => step(8), PageUp: () => step(-8),
+      Home: () => setActive(usable[0] ?? -1), End: () => setActive(usable[usable.length - 1] ?? -1),
+      Enter: () => choose(active), " ": () => choose(active),
+      // Stops here so a form around it is not cancelled; the browser still closes the list.
+      Escape: () => { pop.current?.hidePopover(); btn.current?.focus() },
+    }
+    if (moves[e.key]) { e.preventDefault(); e.stopPropagation(); moves[e.key](); return }
+    if (e.key === "Tab") { pop.current?.hidePopover(); btn.current?.focus(); return }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+      const now = Date.now()
+      typed.current = { text: (now - typed.current.at > 600 ? "" : typed.current.text) + e.key.toLowerCase(), at: now }
+      const from = usable.indexOf(active)
+      const order = [...usable.slice(from + (typed.current.text.length === 1 ? 1 : 0)), ...usable.slice(0, from + 1)]
+      const hit = order.find((i) => text(options[i]).toLowerCase().startsWith(typed.current.text))
+      if (hit !== undefined) setActive(hit)
+    }
+  }
+  let group: string | undefined
   return (
-    <Field label={label} hint={hint}>
-      {(id) => (
-        <select id={id} {...p} className={fieldClass}>
-          {options.map((o) => { const { value, label } = typeof o === "string" ? { value: o, label: o } : o; return <option key={value} value={value}>{t(label)}</option> })}
-        </select>
-      )}
-    </Field>
+    <div className="relative min-w-0">
+      <button ref={btn} id={id} type="button" disabled={disabled} popoverTarget={listId} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} aria-label={label && t(label)}
+        onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pop.current?.showPopover() } }}
+        className={className ?? `${fieldClass} flex items-center gap-2 pl-4 pr-3 text-left disabled:opacity-50 ${open ? "border-accent" : ""}`}>
+        {lead}
+        <span className={`min-w-0 flex-1 truncate ${current?.label ? "" : "text-fg3"} ${textClass}`}>{current ? text(current) || "—" : value || "—"}</span>
+        <ChevronUpDownIcon className={`size-4 shrink-0 ${open ? "text-accent" : "text-fg3"}`} aria-hidden />
+      </button>
+      <select tabIndex={-1} aria-hidden name={name} required={required} disabled={disabled} value={value} onChange={() => {}} onFocus={() => btn.current?.focus()}
+        className="pointer-events-none absolute bottom-0 left-4 h-px w-px opacity-0">
+        {!options.some((o) => o.value === value) && <option value={value} />}
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <div ref={pop} id={listId} popover="auto" style={place}
+        onBeforeToggle={(e) => { if (e.newState === "open") placeAt() }} onToggle={(e) => setOpen(e.newState === "open")}
+        className="max-w-[calc(100vw-16px)] overflow-y-auto rounded-panel border border-line2 bg-surface p-1 text-fg shadow-[0_16px_40px_#0e1319cc] transition-[opacity,translate] starting:-translate-y-1 starting:opacity-0">
+        <ul ref={list} role="listbox" tabIndex={-1} aria-labelledby={id} aria-label={label && t(label)} aria-activedescendant={active >= 0 ? `${auto}-${active}` : undefined} onKeyDown={key} className="outline-none">
+          {options.map((o, i) => {
+            const head = o.group && o.group !== group ? o.group : undefined
+            group = o.group
+            const on = i === selected
+            return [
+              head && <li key={`g-${head}`} role="presentation" className="px-3 pb-1 pt-2 text-xs font-medium text-fg3">{t(head)}</li>,
+              <li key={o.value} id={`${auto}-${i}`} data-i={i} role="option" aria-selected={on} aria-disabled={o.disabled || undefined}
+                onPointerMove={() => !o.disabled && setActive(i)} onClick={() => choose(i)}
+                className={`flex h-9 items-center gap-3 whitespace-nowrap rounded-control pl-3 pr-2 max-sm:h-11 ${o.disabled ? "cursor-not-allowed text-fg3" : "cursor-pointer"} ${i === active ? (on ? "bg-accent/25" : "bg-raised") : on ? "bg-accent-soft" : ""} ${on ? "text-accent" : ""}`}>
+                <span className={`min-w-0 flex-1 truncate ${text(o) ? "" : "text-fg3"}`}>{text(o) || "—"}</span>
+                <CheckIcon className={`size-4 shrink-0 ${on ? "" : "invisible"}`} aria-hidden />
+              </li>,
+            ]
+          })}
+        </ul>
+      </div>
+    </div>
   )
 }
 
@@ -370,32 +473,21 @@ export interface VarOption { value: string; label: string; raw?: boolean; /** He
 
 export function Variable({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: VarOption[] }) {
   const id = useId()
-  const opt = (o: VarOption) => <option key={o.value} value={o.value} className="bg-surface">{o.raw ? o.label : t(o.label)}</option>
+  // Grouped options follow their heading; ungrouped ones come first, as with <optgroup>.
+  const sorted = [...options.filter((o) => !o.group), ...[...new Set(options.map((o) => o.group).filter(Boolean))].flatMap((g) => options.filter((o) => o.group === g))]
   return (
-    <div className="flex h-9 max-sm:h-11 items-stretch overflow-hidden rounded-control border border-line2">
-      <label htmlFor={id} className="flex items-center bg-raised pl-4 pr-3 text-fg2">{t(label)}</label>
-      <div className="relative flex items-center bg-surface">
-        <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className="h-full appearance-none bg-transparent pl-3 pr-8 text-fg">
-          {[...new Set(options.map((o) => o.group))].map((g) => (g ? <optgroup key={g} label={t(g)}>{options.filter((o) => o.group === g).map(opt)}</optgroup> : options.filter((o) => !o.group).map(opt)))}
-        </select>
-        <ChevronUpDownIcon className="pointer-events-none absolute right-2 size-4 text-fg2" aria-hidden />
-      </div>
+    <div className="flex h-9 max-sm:h-11 items-stretch rounded-control border border-line2">
+      <label htmlFor={id} className="flex items-center rounded-l-control bg-raised pl-4 pr-3 text-fg2">{t(label)}</label>
+      <Dropdown id={id} value={value} onChange={onChange} options={sorted} className="flex h-full items-center gap-2 rounded-r-control bg-surface pl-3 pr-2 text-left text-fg hover:bg-raised" />
     </div>
   )
 }
 
+const RANGES: Choice[] = [["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["180d", "Last 180 days"], ["365d", "Last year"]].map(([value, label]) => ({ value, label }))
+
 export function RangeSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const id = useId()
-  return (
-    <div className="relative flex h-9 max-sm:h-11 items-center rounded-control border border-line2 bg-surface">
-      <ClockIcon className="pointer-events-none absolute left-3 size-5 text-fg2" aria-hidden />
-      <label htmlFor={id} className="sr-only">{t("Period")}</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className="h-full appearance-none bg-transparent pl-10 pr-9 text-fg">
-        {[["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["180d", "Last 180 days"], ["365d", "Last year"]].map(([v, l]) => <option key={v} value={v} className="bg-surface">{t(l)}</option>)}
-      </select>
-      <ChevronDownIcon className="pointer-events-none absolute right-3 size-4 text-fg2" aria-hidden />
-    </div>
-  )
+  return <Dropdown label="Period" value={value} onChange={onChange} options={RANGES} lead={<ClockIcon className="size-5 shrink-0 text-fg2" aria-hidden />}
+    className="flex h-9 max-sm:h-11 items-center gap-2 rounded-control border border-line2 bg-surface pl-3 pr-2.5 text-left text-fg hover:border-fg3" />
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {

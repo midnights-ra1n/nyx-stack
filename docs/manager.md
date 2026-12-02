@@ -2,10 +2,22 @@
 
 ## Navigation and language
 
-The menu follows GLPI's: **Assets** (overview, hardware, racks, virtual), **Network**
-(IPAM, network map, VPN links) and **Management** ([work](#work): tasks, interventions and
-deployments).
-Every page starts with its path, such as *Home › Assets › Hardware*.
+The menu follows GLPI's: **Assets** (overview, hardware, components, places, virtual,
+[discovery](#discovery), [licences and subscriptions](#licences-and-subscriptions),
+[backups](#backups), [costs](#costs), [labels](#labels)), **Network** (IPAM, [DNS](#dns),
+network map, [cabling](#cabling), VPN links) and **Work** ([all work](#work), tasks,
+interventions, deployments, decisions, planning, [runbooks](#runbooks) and journal). Click
+a group's heading to fold it; the group of the open page always stays open, and the
+choice is kept on this device. Every page starts with its path, such as *Home › Assets ›
+Hardware*.
+
+### Go to
+
+**Ctrl K** (**⌘K** on a Mac), or **Go to** in the top bar, opens a box to jump anywhere:
+type part of a page's name, or of a record's (a device, a serial number, an address, a
+MAC, a DNS name, a task, a decision, a runbook, a licence…). Arrows move, Enter opens,
+Esc closes. Records are searched on the server, five per kind; the **Search** page lists
+up to fifty per kind.
 
 The interface is in English and French. It follows the browser's language at first;
 the language menu at the bottom of the sidebar, under **More** on a phone, or on the
@@ -47,7 +59,17 @@ The tiles on top count each type; filter by device or status, or select several 
 change them at once, for example to decommission them. A device's page lists its parts
 under **Components**, where you add one already fitted in it.
 
-Hardware, virtual assets, tasks, interventions and deployments take **tags**: type one and press Enter,
+### Filling in faster
+
+Fields such as the manufacturer, the model, the place, the supplier, the specifications,
+a part's capacity and slot or a port's speed offer, while typing, the values already in
+the inventory and a list of common ones (usual homelab makers, CPUs, RAM sizes, operating
+systems and so on). The **Name** field offers the next name of each numbered series, such
+as `pve-03` after `pve-01` and `pve-02`. Picking a **Model** that another device already
+has fills its manufacturer, category and specifications, and a component's model fills
+its maker, type and capacity; only empty fields are filled, so nothing typed is lost.
+
+Hardware, virtual assets, tasks, interventions, deployments and decisions take **tags**: type one and press Enter,
 or a comma, and the tags already in use are offered. Lists show them as coloured chips,
 the same colour for the same tag everywhere, and a **Tag** filter appears once one is in
 use. The monitor has its own tags on hosts, see [tags](monitoring.md#tags).
@@ -91,16 +113,69 @@ tabs on the left as in GLPI:
 | Links | The **Network addresses** of the IPAM whose device or hostname matches the name, and the virtual assets that **run here** (their **Runs on** field holds the device's name) |
 | History | Every change saved from this interface: when, which field, before and after |
 
+| Relations | What it depends on, runs on, backs up, uses or is powered by, both ways, and what would stop with it. See [relations](#relations) |
+| Backups | Where it is backed up and when a restore was last tested. See [backups](#backups) |
+| Runbooks | The [runbooks](#runbooks) that name it, to read in place |
+| Files | Invoices, photos, manuals and exported configurations. See [files](#files) |
+
 The address keeps the tab, such as `/hardware/<id>#Management`, to share or bookmark it.
-Global search leads straight to these pages.
+Global search leads straight to these pages. **Label** prints its [QR label](#labels) and
+**Share** makes a [read-only link](#shared-links).
+
+The **Management** tab also holds **Power**: the device's **average draw** in watts, or the
+name of the **Meross plug** that measures it in the monitor, for the [costs](#costs).
 
 ### Network ports
 
-**Add port** on the **Network ports** tab records a port. **Cabled to** lists the ports
+**Add port** on the **Network ports** tab records a port, and under **Cable** the label,
+colour and length of its cable, also shown on the [Cabling](#cabling) page. **Cabled to** lists the ports
 of other devices that are free, as `device · port`; pick one to record the cable. A port
 holds one cable: cabling it elsewhere frees the former far end. Both devices show the
 cable, and the far end links to the other device's page. Cables between two devices of
 the [network map](#network-map) are drawn there.
+
+### Importing a CSV
+
+**Import CSV** on the hardware table, components, virtual assets, IPAM addresses, VLANs,
+licences, backups and DNS records reads a CSV from a spreadsheet, NetBox, phpIPAM or GLPI.
+The first line names the columns; the separator (comma, semicolon or tab) is guessed.
+Each column is matched to a field by its name, in English or French, ignoring case and
+accents; change a match, or leave a column out, in the menu above it. A preview shows the
+first five rows.
+
+- Dates may be written `2025-04-03` or `03/04/2025`, numbers with a comma or a dot.
+- Choices such as a category match by value or label, in either language.
+- Yes/No fields take `yes`, `oui`, `true`, `1` or `x`.
+- Tags may be separated by commas, semicolons or `|`.
+
+With **Update the records … already there** ticked (the default), a row whose name (or
+first required field) matches a record updates it instead of adding a second one, so the
+same file can be imported again after changes. Rows that fail are listed with their line.
+
+### Files
+
+The **Files** tab of a device, guest or runbook keeps any file: drop it there or click to
+pick it, up to 50 MB each. Images and PDFs open in a new tab; other files download. Files
+stay in the manager's database directory, never leave the server, and are deleted with
+the record they belong to (an hourly sweep catches any left behind). Through the
+Cloudflare relay, files up to 20 MB can be added, and images, PDFs and QR codes show as
+on the LAN: each travels sealed in one WebSocket message, held whole in memory on the way.
+Larger files need the server's own address.
+
+A file is never shown as a page of the manager: anything other than an image or a PDF is
+sent as a download, so an uploaded HTML or SVG file cannot run there.
+
+### Relations
+
+The **Relations** tab says how a record leans on others, read from it: **depends on**,
+**runs on**, **is powered by**, **uses**, **backs up** or **is connected to** another
+device or guest, by name. The other record shows the same link reversed (needed by,
+hosts, powers…). **Impact if it stops** follows every chain of depends on, runs on,
+powered by and uses, and the guests whose **Runs on** names it, and lists everything that
+would stop with it, with the path that leads there.
+
+Planning an [intervention](#interventions) shows the same list under the device picked:
+what will be down while it is worked on.
 
 ### History
 
@@ -120,6 +195,96 @@ Virtual assets have the same tiles, per type, and pages of their own at
 
 With a Proxmox URL in the settings, assets with a VMID and node get a noVNC **Console**
 button. You sign in to Proxmox itself.
+
+Virtual assets have the same **Relations**, **Backups**, **Runbooks** and **Files** tabs
+as hardware, and the same **Label** and **Share** buttons.
+
+### Docker containers
+
+A VM, an LXC container or a server that runs Docker has a **Containers** tab: the virtual
+assets of type Docker whose **Runs on** names it, with their image. With a
+[linked monitor](deployment.md#linking-manager-and-monitor), the containers its agent sees
+are listed too, with their live state; **Record** adds one to the inventory (name, image,
+state, runs on this machine), and **Record N seen by the agent** adds them all. **Add
+container** types one in by hand. In the inventory's tree, containers sit under their
+machine.
+
+## Discovery
+
+**Discovery** lists the machines that two sources know, to add them to the inventory or
+complete their records:
+
+- the agents of the [linked monitor](#overview): bare metal and Proxmox hosts become
+  hardware (OS, memory, disks summed up from SMART, management address); VMs, VPS and
+  containers become virtual assets (hostname, address, memory, disk, what they run on,
+  VMID and node).
+- the Proxmox cluster set in **Settings, Integrations**: nodes become hardware, VMs and
+  containers virtual assets with their vCPU, memory, disk, node, state and tags.
+
+A machine is matched to a record by its name or hostname. **Add** creates the record;
+**Complete** fills only the fields still empty, so nothing typed by hand is overwritten.
+**Add N disks** records the disks SMART reports on a device as components, once each (by
+serial number). **Add and complete all** does it for every row. Nothing is copied unless
+you press a button: the monitor's hosts never enter the inventory by themselves.
+
+## Licences and subscriptions
+
+What the homelab pays for: licences, subscriptions, domains, VPS, certificates and
+support contracts, with the vendor, the device it covers, the licence key, the seats, the
+cost and how often it is paid (monthly, yearly or once), and the dates it started and
+ends. The tiles on top give the cost per month and per year (yearly costs spread over
+twelve months, one-off purchases left out), how many end within 30 days and how many have
+ended.
+
+A reminder (a notification of type `task`) goes out ahead of the end date, 30 days by
+default (**Settings, General, Reminders**), and again for the new end date once it is
+renewed. Licence keys stay on the server: the MCP tool and shared links leave them out,
+and so does the JSON export of **Settings, Data**.
+
+## Backups
+
+Where each device or guest is backed up: the target, the tool (Proxmox Backup Server,
+Borg, restic, Kopia…), how often, what is kept, the last backup and the **last restore
+test**. Each backup shows **Never tested**, **Test due** (the last test is older than 6
+months by default) or **Tested**, and the tiles count them, along with the records that
+have no backup at all.
+
+A backup never tested, or tested too long ago, sends a reminder at most once a month
+until a newer test date is entered. Set the delay under **Settings, General, Reminders**.
+Each device and guest has a **Backups** tab with its own.
+
+## Costs
+
+What the homelab costs each month and each year:
+
+- **Electricity**, per device in service: its draw measured by the Meross plug named on
+  its page (through the linked monitor), else the **average draw** typed there, times the
+  hours of a month and the price of a kWh. Plugs that no device names are counted too.
+- **Subscriptions**: the monthly share of each [licence or subscription](#licences-and-subscriptions).
+
+Enter the price of a kWh under **Prices** on the same page, and the currency. With **EDF
+Tempo** ticked, the price is the average of the blue, white and red prices over a year of
+300 blue, 43 white and 22 red days; use the average of peak and off-peak hours of each
+colour. That average is right for a year, not for a given month: winter holds every red
+day. So, with a [linked monitor](deployment.md#linking-manager-and-monitor), the page
+also tells today's colour and price, and what the day costs at the current draw, and the
+same for tomorrow once RTE has published it.
+
+## Labels
+
+**Labels** prints labels to stick on devices: each holds a QR code that opens the record's
+page in Nyx, and its name, model, serial number and address. Pick the records, choose
+small or large labels, then **Print**: only the sheet prints. **Label** on a record's page
+opens this page with that record picked. QR codes are made by the manager itself.
+
+## Shared links
+
+**Share** on a hardware or virtual page, and on the network map, makes a
+read-only link for someone without an account, valid for 7 days, 30 days, a year or with
+no end. The link opens a page with the record's details, components, ports and what runs
+on it, or the network map as an image. Prices, supplier, order and invoice numbers, notes,
+management address and plug are always left out. The link is shown once; only a hash of
+it is kept. **Settings, Security, Shared links** lists them and revokes them at once.
 
 ## Overview
 
@@ -208,7 +373,18 @@ Widgets made before tabs existed stay on the first tab.
 
 Hardware and virtual assets are added and edited on a page of their own (**Add hardware**
 leads to `/hardware/new`), never in a window. Each heading of the form is a panel, and
-**Save** stays at the bottom of the screen on long forms. The form keeps what you typed
+**Save** stays at the bottom of the screen on long forms.
+
+Adding goes **one section at a time**: the steps are listed on the left, **Next** checks
+the fields of the step before moving on, **Previous** goes back, and the last step has
+**Finish**. Enter moves to the next step too. Any step can be picked in the list; a
+required field left empty brings back its step when finishing. Every form opened above a
+list (components, IPAM, work, tasks…) does the same when it has more than one section.
+Editing a record shows every section at once, to change one field fast.
+
+Choice fields open a list drawn by Nyx rather than the system's: it shows the choice made
+with a tick, groups options under headings, and works by keyboard (arrows, Home, End,
+Enter, Escape, and typing the start of an option). The form keeps what you typed
 when you switch tabs, and **Save** saves every tab at once; a required field left empty
 on another tab opens that tab. Saving stays on the page; adding a record opens its new
 page, where the other tabs appear. **Escape** or **Back** goes back to the list.
@@ -267,6 +443,9 @@ service sets `net.ipv4.ping_group_range`, as the monitor does. See
 - A gateway outside its subnet
 - A MAC address on several IP addresses
 - A subnet past its threshold
+- A fixed address inside the subnet's **DHCP pool** (set its first and last address in the
+  subnet's form). Addresses in state DHCP or Offline, and those the monitor found, are
+  leases, not conflicts. A pool outside its subnet is listed too.
 - Invalid CIDRs and addresses
 
 One machine recorded twice is not a conflict. Records are the same machine when they
@@ -283,6 +462,13 @@ For an address held by several machines, **Resolve** offers the ways out:
 - **Shared on purpose** marks every record of the address as shared, for VRRP, CARP or
   anycast. Shared records are no conflict between themselves, only with another machine.
   The same box is in each address's form.
+
+### Inventory checks
+
+Beside the conflicts, **Inventory checks** compares the IPAM with the inventory: the
+management address of a device or the address of a guest that the IPAM does not list
+(**Add to the IPAM** records it), and IPAM addresses whose device names nothing in the
+inventory. They are hints, not conflicts, and the IPAM badge does not count them.
 
 ### IP calculator
 
@@ -448,6 +634,26 @@ wins over the cable.
 **Export** gives SVG, draw.io, Mermaid, Graphviz DOT and JSON. SVG and draw.io draw the
 zones behind the devices, and JSON lists them; Mermaid and Graphviz leave them out.
 
+## DNS
+
+**DNS** keeps the local DNS records: name, type (A, AAAA, CNAME, PTR, TXT, MX, SRV, NS),
+value, zone and the server that holds them (Pi-hole, AdGuard Home, Unbound, the router…).
+
+- **Paste local DNS entries** reads a hosts file or Pi-hole's `custom.list`
+  (`10.0.0.5 nas.lan`), dnsmasq or AdGuard Home lines (`address=/nas.lan/10.0.0.5`) and
+  AdGuard rewrites written `nas.lan 10.0.0.5`, and adds one record per name.
+- **Check the records** resolves every A, AAAA and CNAME record with the manager's own
+  resolver and lists those that do not resolve, resolve to another address, point to an
+  address the IPAM lacks, or to one the IPAM gives to another machine.
+
+## Cabling
+
+**Cabling** lists every cable once, from the ports of the devices: both ends, its label,
+colour, length and speed. Click a cable to set its label, colour and length. Each device
+of category **Patch panel** gets a view of its ports, each with the device and port at
+the other end of its cable, edged in the cable's colour. **CSV** downloads the list;
+**Cable labels** prints one label per cable with both ends.
+
 ## VPN links
 
 **VPN links** records tunnels by hand: type, both ends, tunnel subnet and public
@@ -458,10 +664,11 @@ The tunnels agents report, and their state, are on the monitor: see
 
 ## Work
 
-**Work** holds everything to do on the homelab in one table: **tasks**, **interventions**
-on the devices of the inventory, and **deployments**. The tabs on top narrow it to one
-kind and count what is still to do in each; the subtitle says how much is left and how
-much is late.
+**All work** holds everything to do on the homelab in one table: **tasks**, **interventions**
+on the devices of the inventory, **deployments** and **decisions**. Each kind also has its
+own entry in the sidebar; the tabs on top switch between them and count what is still to
+do in each. Above the table, four figures sum up the page: what is to do, what is late,
+what is due within 7 days and what was finished in the last 30 days.
 
 - The table lists the title, its target (the device of an intervention, where a
   deployment goes), the state, the due date and the tags. Click a header to sort on it.
@@ -499,7 +706,14 @@ An intervention is work on a device, after GLPI's: a **repair**, a part replaced
 **upgrade**, a **maintenance** such as a UPS battery, an **installation** or a **check**.
 It names a device or virtual asset of the inventory, is planned for a day, then moves to
 in progress and done, with who did it and a **report**: what was found and done, the parts
-used, the time spent. A reminder goes out ahead of the planned day, as for tasks.
+used, the time spent. A reminder goes out ahead of the planned day, as for tasks. Under
+the device, the form lists what its [relations](#relations) say will be down meanwhile.
+
+An intervention can **repeat**: every so many days, weeks, months or years, such as a UPS
+battery every 3 years or the dust filters every 6 months. Once it is done, the next one
+is planned that long after its done date, with the same title, type, device, owner, tags
+and checklist. Its **checklist** holds the steps to tick, as for tasks; the next one gets
+them unticked, so the checklist serves as a template.
 
 Each hardware and virtual page has an **Interventions** tab: the history of that device,
 newest first, where **Add intervention** plans one already aimed at it.
@@ -510,6 +724,34 @@ A log of what was deployed where, with its version and due date. Planned deploym
 trigger a reminder ahead of time, a day by default. Node.js sites deployed by Nyx 1.0
 appear here tagged `nodejs`, with how each one runs: see
 [sites deployed by Nyx 1.0](agent.md#sites-deployed-by-nyx-10).
+
+### Decisions
+
+A record of why the homelab is the way it is, as an architecture decision record: the
+choice of a file system, a VLAN plan, a hypervisor. A decision is **proposed**, then
+**accepted** or **rejected**, and later **superseded** when another one replaces it. It
+says what it is about, by when to decide, the **context**, the **options considered** and
+the **decision and its consequences**. A proposed decision with a date to decide by gets a
+reminder ahead of it, as tasks do.
+
+### Planning
+
+Every open item that has a date, of every kind, grouped by **Late**, **Today**, **Next 7
+days**, **Next 30 days** and **Later**. Change the state from each row or click the title
+to edit it. The subtitle counts the open items with no date, which do not show here.
+
+### Journal
+
+The logbook: what was finished, newest first, grouped by month, with the day each item
+was closed (its done date, else its last change).
+
+### Runbooks
+
+Step-by-step procedures, written in Markdown: `#` headings, `- [ ]` checklists, `1.`
+numbered steps, `` `commands` `` and ``` blocks of code, quotes and links. The editor
+shows the result beside it as you type. **Applies to** names the devices and guests a
+runbook is about: it then shows on their **Runbooks** tab, ready to read where you need
+it. A runbook keeps the history of its changes and can hold files.
 
 ### Progress
 

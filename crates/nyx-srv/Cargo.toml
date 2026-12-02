@@ -14,7 +14,7 @@ anyhow.workspace = true
 axum = "0.8"
 axum-server = { version = "0.8", features = ["tls-rustls"] }
 tokio = { version = "1", features = ["macros", "rt", "time", "net", "process", "io-util", "sync"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "multipart"] }
 rust-embed = "8"
 minijinja = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }

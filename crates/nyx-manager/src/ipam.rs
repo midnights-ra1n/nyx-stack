@@ -24,10 +24,13 @@ pub struct Conflict {
     /// The address rows involved.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ids: Vec<String>,
+    /// `missing`: the inventory record that gives `address`, for the interface to add it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub device: String,
 }
 
 fn crit(message: String) -> Conflict {
-    Conflict { severity: "crit", message, kind: String::new(), address: String::new(), ids: vec![] }
+    Conflict { severity: "crit", message, kind: String::new(), address: String::new(), ids: vec![], device: String::new() }
 }
 fn warn(message: String) -> Conflict {
     Conflict { severity: "warn", ..crit(message) }
@@ -186,6 +189,29 @@ pub fn report(subnets: &[Value], addresses: &[Value]) -> Value {
             _ => {}
         }
     }
+    for (sub, n) in &nets {
+        let (start, end) = (s(sub, "dhcp_start"), s(sub, "dhcp_end"));
+        if start.is_empty() && end.is_empty() {
+            continue;
+        }
+        let (Ok(a), Ok(b)) = (start.parse::<IpAddr>(), end.parse::<IpAddr>()) else {
+            conflicts.push(warn(format!("{}: the DHCP pool {start} – {end} is not a range of addresses", s(sub, "name"))));
+            continue;
+        };
+        if !n.contains(&a) || !n.contains(&b) || to_u128(a) > to_u128(b) {
+            conflicts.push(warn(format!("{}: the DHCP pool {a} – {b} does not fit in {n}", s(sub, "name"))));
+            continue;
+        }
+        let mut inside: Vec<(&IpAddr, &Vec<&Value>)> = by_ip.iter().filter(|(ip, _)| (to_u128(a)..=to_u128(b)).contains(&to_u128(**ip))).collect();
+        inside.sort_by_key(|(ip, _)| **ip);
+        for (ip, rows) in inside {
+            // Leases seen by a scan or the monitor are the pool at work, not a fixed address.
+            for r in rows.iter().filter(|r| !matches!(s(r, "state"), "DHCP" | "Offline") && s(r, "note") != "From monitoring") {
+                conflicts.push(warn(format!("{ip} of {} is a fixed address inside the DHCP pool of {}", if s(r, "device").is_empty() { "?" } else { s(r, "device") }, s(sub, "name"))));
+            }
+        }
+    }
+
     let mut macs: Vec<_> = by_mac.iter().filter(|(_, v)| v.len() > 1).collect();
     macs.sort_by_key(|(m, _)| m.as_str());
     for (mac, ips) in macs {
@@ -216,6 +242,32 @@ pub fn report(subnets: &[Value], addresses: &[Value]) -> Value {
         })
         .collect();
     json!({"subnets": subnets_out, "conflicts": conflicts})
+}
+
+/// The inventory against the IPAM: addresses devices and guests give that the IPAM lacks, and
+/// IPAM addresses naming a machine the inventory does not know. Hints, not conflicts.
+pub fn inventory_checks(addresses: &[Value], hardware: &[Value], virtual_assets: &[Value]) -> Vec<Conflict> {
+    let info = |message: String| Conflict { severity: "info", ..crit(message) };
+    let known: HashSet<IpAddr> = addresses.iter().filter_map(|a| s(a, "address").parse().ok()).collect();
+    let mut out = vec![];
+    for (rows, field) in [(hardware, "mgmt_ip"), (virtual_assets, "ip")] {
+        for r in rows {
+            if let Ok(ip) = s(r, field).trim().parse::<IpAddr>() {
+                if !known.contains(&ip) {
+                    out.push(Conflict { kind: "missing".into(), address: ip.to_string(), device: s(r, "name").to_string(), ..info(format!("{ip} of {} is not in the IPAM", s(r, "name"))) });
+                }
+            }
+        }
+    }
+    let names: HashSet<String> = hardware.iter().chain(virtual_assets).flat_map(|r| [s(r, "name"), s(r, "hostname")]).filter(|n| !n.is_empty()).map(str::to_lowercase).collect();
+    let mut seen = HashSet::new();
+    for a in addresses.iter().filter(|a| s(a, "note") != "From monitoring") {
+        let device = s(a, "device");
+        if !device.is_empty() && !names.contains(&device.to_lowercase()) && seen.insert(device.to_lowercase()) {
+            out.push(info(format!("{device} ({}) is in the IPAM, not in the inventory", s(a, "address"))));
+        }
+    }
+    out
 }
 
 fn to_u128(ip: IpAddr) -> u128 {
@@ -315,6 +367,28 @@ mod tests {
     }
     fn messages(v: &Value) -> Vec<String> {
         v["conflicts"].as_array().unwrap().iter().map(|c| c["message"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn fixed_addresses_inside_the_dhcp_pool_are_flagged() {
+        let mut lan = subnet("lan", "192.168.1.0/24", "");
+        lan["dhcp_start"] = "192.168.1.100".into();
+        lan["dhcp_end"] = "192.168.1.200".into();
+        let mut lease = addr("192.168.1.120", "phone");
+        lease["state"] = "DHCP".into();
+        let v = report(&[lan.clone()], &[addr("192.168.1.150", "nas"), lease, addr("192.168.1.20", "pve")]);
+        assert_eq!(messages(&v), ["192.168.1.150 of nas is a fixed address inside the DHCP pool of lan"]);
+        lan["dhcp_end"] = "192.168.2.10".into();
+        assert_eq!(messages(&report(&[lan], &[])), ["lan: the DHCP pool 192.168.1.100 – 192.168.2.10 does not fit in 192.168.1.0/24"]);
+    }
+
+    #[test]
+    fn the_inventory_and_the_ipam_are_compared() {
+        let hw = [json!({"name": "nas", "mgmt_ip": "10.0.0.5"}), json!({"name": "sw", "mgmt_ip": "10.0.0.2"})];
+        let va = [json!({"name": "web", "ip": "10.0.0.20", "hostname": "web.lan"})];
+        let ipam = [addr("10.0.0.5", "nas"), addr("10.0.0.20", "web"), addr("10.0.0.30", "printer"), addr("10.0.0.31", "printer")];
+        let got: Vec<String> = inventory_checks(&ipam, &hw, &va).into_iter().map(|c| c.message).collect();
+        assert_eq!(got, ["10.0.0.2 of sw is not in the IPAM", "printer (10.0.0.30) is in the IPAM, not in the inventory"]);
     }
 
     #[test]

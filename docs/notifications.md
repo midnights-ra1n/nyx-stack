@@ -153,7 +153,7 @@ A rule sends some events to one channel, on a schedule.
 | `temperature` | High temperature |
 | `tempo` | EDF Tempo colour of tomorrow |
 | `pipeline` | A CI/CD pipeline fails, and recovers |
-| `task` | Task, intervention and deployment reminders |
+| `task` | Reminders of tasks, interventions, deployments and decisions to take, licences and subscriptions about to end, and backups whose restore test is due |
 
 **Severities** narrows a rule to critical events, warnings, information or resolved
 problems. **Only these hosts** narrows it to some hosts; left empty, it covers every host

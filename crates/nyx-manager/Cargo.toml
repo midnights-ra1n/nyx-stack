@@ -19,3 +19,4 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ipnet = "2"
 roxmltree = "0.20"
 surge-ping = "0.9"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }

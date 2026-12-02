@@ -61,6 +61,8 @@ const SUBNET_COLS = (vrfs: string[]): Col[] => [
   { key: "vlan", label: "VLAN", type: "number" },
   { key: "location", label: "Location", suggest: true },
   { key: "threshold", label: "Alert above (%)", type: "number", hint: "Listed as a conflict once usage reaches it. 0 turns it off.", section: "Usage" },
+  { key: "dhcp_start", label: "DHCP pool from", mono: true, formOnly: true, section: "DHCP", hint: "A fixed address inside the pool is listed as a conflict; addresses in state DHCP are not." },
+  { key: "dhcp_end", label: "DHCP pool to", mono: true, formOnly: true },
 ]
 
 const ADDRESS_COLS: Col[] = [
@@ -103,6 +105,30 @@ export function mergePatch(keep: any, others: any[]): Record<string, unknown> {
     if (!keep[k] && from) patch[k] = from[k]
   }
   return patch
+}
+
+/** The inventory against the IPAM: addresses to add, and names the inventory does not know. */
+function InventoryChecks({ report, onChange, edit }: { report: any; onChange: () => void; edit?: any }) {
+  const list: any[] = report?.checks ?? []
+  const [error, setError] = useState("")
+  const add = async (c: any) => { try { await api("/api/c/ip_addresses", { body: { address: c.address, device: c.device, state: "Active" } }); setError(""); onChange() } catch (e) { setError((e as Error).message) } }
+  return (
+    <Panel title={t("Inventory checks")} edit={edit} loading={!report} badge={list.length ? <Status level="info" label={String(list.length)} /> : undefined}
+      help="Addresses the hardware and virtual inventory gives that the IPAM lacks, and IPAM addresses naming a machine the inventory does not know. Hints, not conflicts.">
+      <ErrorNote>{error}</ErrorNote>
+      {!list.length ? <Empty>{t("The inventory and the IPAM agree.")}</Empty> : (
+        <ul className="-my-2 divide-y divide-line">
+          {list.map((c) => (
+            <li key={c.message} className="flex items-center gap-3 py-2.5">
+              <Status cell level="info" label="" />
+              <span className="min-w-0 flex-1">{tn(c.message)}</span>
+              {c.kind === "missing" && <Button onClick={() => add(c)}>{t("Add to the IPAM")}</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
 }
 
 /** Addressing conflicts, and for one address held by several machines, the ways out. */
@@ -296,7 +322,7 @@ function Vlans({ report, tabs }: { report: any; tabs: React.ReactNode }) {
     { key: "description", label: "Description" },
     { key: "subnets", label: "Subnets", listOnly: true, render: (v) => subnetsOf(v).map((s: any) => <Link key={s.id} to={`/ipam/subnet/${s.id}`} className="mr-3 text-accent">{s.cidr}</Link>) },
   ]
-  return <CrudPage heading="IPAM" variables={tabs} title={t("VLANs")} singular="VLAN" collection="vlans" cols={cols} sort="number" />
+  return <CrudPage heading="IPAM" variables={tabs} title={t("VLANs")} singular="VLAN" collection="vlans" cols={cols} sort="number" importable />
 }
 
 const IPAM_TABS = [{ id: "overview", label: "Overview" }, { id: "subnets", label: "Subnets" }, { id: "addresses", label: "Addresses" }, { id: "vlans", label: "VLANs" }, { id: "vrfs", label: "VRFs" }, { id: "routes", label: "Routes" }, { id: "simulator", label: "Simulator" }]
@@ -309,7 +335,7 @@ export function Ipam() {
   // A fixed conflict changes the drawing: draw it again.
   if (tab === "simulator") return <Simulator key={fixes} tabs={tabs} aside={<ConflictList report={data} onChange={() => { reload(); setFixes(fixes + 1) }} />} />
   if (tab === "subnets") return <Subnets report={data} reload={reload} tabs={tabs} />
-  if (tab === "addresses") return <CrudPage key={tab} heading="IPAM" variables={tabs} title={t("Addresses")} singular="address" collection="ip_addresses" cols={ADDRESS_COLS} sort="address" onChanged={reload} defaults={{ state: "Active" }} />
+  if (tab === "addresses") return <CrudPage key={tab} heading="IPAM" variables={tabs} title={t("Addresses")} singular="address" collection="ip_addresses" cols={ADDRESS_COLS} sort="address" onChanged={reload} defaults={{ state: "Active" }} importable />
   if (tab === "vlans") return <Vlans report={data} tabs={tabs} />
   if (tab === "vrfs") return <CrudPage key={tab} heading="IPAM" variables={tabs} title={t("VRFs")} singular="VRF" collection="vrfs" cols={VRF_COLS} />
   if (tab === "routes") return <CrudPage key={tab} heading="IPAM" variables={tabs} title={t("Routes")} singular="route" collection="routes" cols={ROUTES} sort="device" />
@@ -321,8 +347,9 @@ export function Ipam() {
         {[["Subnets", subnets.length], ["Used addresses", subnets.filter((s: any) => s.depth === 0).reduce((n: number, s: any) => n + s.used, 0)], ["Sections", new Set(subnets.map((s: any) => s.section || "")).size]].map(([label, value]) => <div key={label} className="px-4 py-3"><Stat label={label as string} value={data ? value : "—"} /></div>)}
         <div className="px-4 py-3"><Stat label="Conflicts" value={data?.conflicts.length ?? "—"} level={data?.conflicts.length ? "warn" : "ok"} /></div>
       </section>
-      <Board id="ipam" desktop={{ cols: [["conflicts", "usage"], ["calculator"]], hidden: [] }} phone={{ cols: [["conflicts", "calculator", "usage"]], hidden: [] }} panels={[
+      <Board id="ipam" desktop={{ cols: [["conflicts", "usage"], ["checks", "calculator"]], hidden: [] }} phone={{ cols: [["conflicts", "checks", "calculator", "usage"]], hidden: [] }} panels={[
         { id: "conflicts", title: "Conflicts", render: (edit: any) => <ConflictList report={data} onChange={reload} edit={edit} /> },
+        { id: "checks", title: "Inventory checks", render: (edit: any) => <InventoryChecks report={data} onChange={reload} edit={edit} /> },
         { id: "usage", title: "Fullest subnets", render: (edit: any) => <Usage report={data} edit={edit} /> },
         { id: "calculator", title: "IP calculator", render: (edit: any) => <IpCalculator report={data} edit={edit} /> },
       ]} />

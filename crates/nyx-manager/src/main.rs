@@ -6,6 +6,7 @@ mod ipam;
 mod link;
 mod map;
 mod nextcloud;
+mod records;
 mod sim;
 
 use axum::{middleware::from_fn_with_state, routing::get, Router};
@@ -28,6 +29,14 @@ const COLLECTIONS: &[crud::Spec] = &[
     crud::Spec { name: "vrfs", hidden: &[], history: false },
     crud::Spec { name: "deployments", hidden: &[], history: false },
     crud::Spec { name: "interventions", hidden: &[], history: false },
+    crud::Spec { name: "decisions", hidden: &[], history: true },
+    crud::Spec { name: "attachments", hidden: &[], history: false },
+    crud::Spec { name: "subscriptions", hidden: &[], history: true },
+    crud::Spec { name: "relations", hidden: &[], history: false },
+    crud::Spec { name: "backups", hidden: &[], history: true },
+    crud::Spec { name: "dns_records", hidden: &[], history: false },
+    crud::Spec { name: "runbooks", hidden: &[], history: true },
+    crud::Spec { name: "shares", hidden: &["token_hash"], history: false },
     crud::Spec { name: "ports", hidden: &[], history: false },
     crud::Spec { name: "racks", hidden: &[], history: false },
     crud::Spec { name: "map_nodes", hidden: &[], history: false },
@@ -60,6 +69,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/health", get(|| async { "ok" }))
         .merge(shared)
         .merge(api::router(app.clone()))
+        .merge(records::router(app.clone()))
         .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
         .fallback(web::spa::<Ui>)
         .layer(from_fn_with_state(core.clone(), auth::inject));
@@ -80,5 +90,8 @@ fn spawn_loops(app: Arc<App>) {
         }};
     }
     task!(300, "reminders", api::reminders);
+    task!(300, "record reminders", records::reminders);
+    task!(300, "repeating interventions", records::repeat_interventions);
+    task!(3600, "attachment cleanup", records::tidy_attachments);
     task!(30, "nextcloud sync", nextcloud::sync);
 }
