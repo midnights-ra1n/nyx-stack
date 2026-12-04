@@ -4,11 +4,11 @@
 use crate::state::App;
 use anyhow::Context;
 use axum::{extract::State, routing::{get, post}, Json, Router};
-use chrono::{DateTime, Datelike, Days, NaiveDate, TimeDelta, Utc};
+use chrono::{DateTime, Datelike, Days, NaiveDate, TimeDelta, Timelike, Utc};
 use md5::{Digest, Md5};
 use nyx_srv::{auth::Session, notify, random_hex, ApiError, ApiResult};
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Arc, time::{Duration, Instant}};
+use std::{collections::{BTreeMap, HashMap}, sync::Arc, time::{Duration, Instant}};
 
 const RTE: &str = "https://digital.iservices.rte-france.com";
 /// Quotas of a Tempo season (1 September to 31 August).
@@ -41,7 +41,9 @@ pub fn summarize(calendar: &Value, today: NaiveDate) -> Value {
         .map(|(c, quota)| (c.to_lowercase(), json!(quota - days.iter().filter(|d| d.0 >= start && d.1 == *c).count() as i64)))
         .collect::<serde_json::Map<_, _>>()
         .into();
-    json!({"date": today, "today": colour(Some(today)), "tomorrow": colour(today.succ_opt()), "remaining": remaining})
+    // Every decided day of the season, for the manager to price past consumption.
+    let decided: serde_json::Map<String, Value> = days.iter().filter(|d| QUOTAS.iter().any(|q| q.0 == d.1)).map(|d| (d.0.to_string(), json!(d.1))).collect();
+    json!({"date": today, "today": colour(Some(today)), "tomorrow": colour(today.succ_opt()), "remaining": remaining, "days": decided})
 }
 
 fn last_sunday(year: i32, month: u32) -> NaiveDate {
@@ -274,9 +276,10 @@ fn meross_request(key: &str, message_id: &str, ts: i64) -> Value {
     })
 }
 
-/// The plug reports milliwatts.
-fn watts(reply: &Value) -> Option<f64> {
-    Some(reply["payload"]["electricity"]["power"].as_f64()? / 1000.0)
+/// The plug reports milliwatts, decivolts and milliamps.
+fn reading(reply: &Value) -> Option<crate::power::Reading> {
+    let e = &reply["payload"]["electricity"];
+    Some(crate::power::Reading { watts: e["power"].as_f64()? / 1000.0, volts: e["voltage"].as_f64().map(|v| v / 10.0), amps: e["current"].as_f64().map(|a| a / 1000.0), kwh: None })
 }
 
 const MEROSS_SECRET: &str = "23x17ahWarFH6w29";
@@ -378,26 +381,62 @@ pub async fn poll_power(app: &App) -> anyhow::Result<()> {
         let body = meross_request(key, &random_hex(16), Utc::now().timestamp());
         let res = app.http.post(format!("http://{ip}/config")).json(&body).timeout(Duration::from_secs(5)).send().await;
         match res {
-            Ok(r) => match r.json::<Value>().await.ok().as_ref().and_then(watts) {
+            Ok(r) => match r.json::<Value>().await.ok().as_ref().and_then(reading) {
                 Some(w) => readings.push((name.to_string(), w)),
                 None => { problems.insert(name.to_string(), "unexpected reply: is the key still valid? Sign in again.".into()); }
             },
             Err(e) => { problems.insert(name.to_string(), format!("cannot reach the plug: {}", e.without_url())); }
         }
     }
-    let mut st = app.lock();
-    st.power = readings.into_iter().collect();
+    let (mut st, at) = (app.lock(), crate::power::now());
+    for (name, r) in readings {
+        st.power.entry(name).or_default().read(at, r, "meross");
+    }
     st.power_problems = problems;
     Ok(())
 }
 
+/// The Tempo day an instant belongs to, which runs from 06:00 to 06:00 in Paris, and
+/// whether it falls in off-peak hours (22:00 to 06:00). The offset is read from the UTC
+/// date, wrong for at most an hour on the two nights the clocks change.
+fn tempo_slot(t: DateTime<Utc>) -> (NaiveDate, bool) {
+    let local = t + TimeDelta::hours(paris_hours(t.date_naive()));
+    let (date, hour) = (local.date_naive(), local.hour());
+    (if hour < 6 { date.pred_opt().unwrap_or(date) } else { date }, !(6..22).contains(&hour))
+}
+
+/// A power sample stands for one rollup flush, five minutes; a merged one for `n` of them.
+const SAMPLE_HOURS: f64 = 5.0 / 60.0;
+
+/// kWh drawn per Tempo day, `[peak, off-peak]`, from `(time, watts, samples merged)`.
+fn energy_days(rows: impl IntoIterator<Item = (DateTime<Utc>, f64, f64)>) -> BTreeMap<NaiveDate, [f64; 2]> {
+    let mut days: BTreeMap<NaiveDate, [f64; 2]> = BTreeMap::new();
+    for (t, watts, n) in rows {
+        let (day, off_peak) = tempo_slot(t);
+        days.entry(day).or_default()[usize::from(off_peak)] += watts * n.max(1.0) * SAMPLE_HOURS / 1000.0;
+    }
+    days
+}
+
+/// The plugs' consumption per Tempo day over the last year, as far as retention keeps it.
+pub async fn power_days(app: &App) -> anyhow::Result<Value> {
+    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Utc::now() - TimeDelta::days(366))));
+    let mut rows = vec![];
+    app.core.pb.each("power_samples", &filter, "t", "t,watts,n", |r| {
+        let Some(t) = r["t"].as_str().and_then(|t| DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()) else { return };
+        rows.push((t.to_utc(), r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
+    }).await?;
+    Ok(json!(energy_days(rows).into_iter().map(|(day, [hp, hc])| json!({"day": day, "hp": hp, "hc": hc})).collect::<Vec<_>>()))
+}
+
 async fn power(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
-    let st = app.lock();
-    let mut plugs: Vec<Value> = st.power.iter().map(|(n, w)| json!({"name": n, "watts": w})).collect();
+    let (st, now) = (app.lock(), crate::power::now());
+    let live: Vec<_> = st.power.iter().filter(|(_, p)| p.live(now)).collect();
+    let mut plugs: Vec<Value> = live.iter().map(|(n, p)| p.json(n)).collect();
     plugs.sort_by_key(|p| p["name"].as_str().unwrap_or_default().to_string());
     let mut problems: Vec<Value> = st.power_problems.iter().map(|(n, m)| json!({"name": n, "message": m})).collect();
     problems.sort_by_key(|p| p["name"].as_str().unwrap_or_default().to_string());
-    Json(json!({"plugs": plugs, "total": st.power.values().sum::<f64>(), "problems": problems}))
+    Json(json!({"plugs": plugs, "total": live.iter().map(|(_, p)| p.watts).sum::<f64>(), "problems": problems}))
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -534,6 +573,22 @@ mod tests {
         let s = summarize(&cal, d("2026-11-05"));
         assert_eq!((s["today"].as_str(), s["tomorrow"].as_str()), (Some("WHITE"), Some("RED")));
         assert_eq!((s["remaining"]["blue"].as_i64(), s["remaining"]["white"].as_i64(), s["remaining"]["red"].as_i64()), (Some(299), Some(42), Some(21)));
+        assert_eq!((s["days"]["2026-09-01"].as_str(), s["days"]["2026-11-06"].as_str()), (Some("BLUE"), Some("RED")));
+    }
+
+    #[test]
+    fn energy_lands_in_its_tempo_day_and_hours() {
+        let utc = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        let days = energy_days([
+            (utc("2026-12-04T04:30:00Z"), 1200.0, 1.0),  // 05:30 in Paris: off-peak of the 3rd
+            (utc("2026-12-04T05:00:00Z"), 1200.0, 1.0),  // 06:00: peak of the 4th
+            (utc("2026-12-04T21:00:00Z"), 600.0, 12.0),  // 22:00, a merged hour: off-peak of the 4th
+            (utc("2026-07-01T04:00:00Z"), 600.0, 0.0),   // 06:00 on summer time: peak
+        ]);
+        assert_eq!(days[&d("2026-12-03")], [0.0, 0.1]);
+        assert_eq!(days[&d("2026-12-04")][0], 0.1);
+        assert!((days[&d("2026-12-04")][1] - 0.6).abs() < 1e-9);
+        assert_eq!(days[&d("2026-07-01")], [0.05, 0.0]);
     }
 
     #[test]
@@ -578,7 +633,8 @@ mod tests {
     fn meross_signature_and_power_units() {
         let r = meross_request("k", "m", 1);
         assert_eq!(r["header"]["sign"], nyx_proto::hex(&Md5::digest("mk1")));
-        assert_eq!(watts(&json!({"payload": {"electricity": {"power": 12500}}})), Some(12.5));
-        assert_eq!(watts(&json!({"payload": {}})), None);
+        let r = reading(&json!({"payload": {"electricity": {"power": 12500, "voltage": 2304, "current": 81}}})).unwrap();
+        assert_eq!((r.watts, r.volts, r.amps), (12.5, Some(230.4), Some(0.081)));
+        assert!(reading(&json!({"payload": {}})).is_none());
     }
 }

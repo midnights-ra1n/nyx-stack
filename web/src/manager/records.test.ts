@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { disksSummary, fillPatch, fromAgent, fromProxmox, kwhPerMonth, kwhPrice, monthly, tempoPrice, restoreState } from "./assets"
+import { byMonth, dayCost, disksSummary, fillPatch, fromAgent, fromProxmox, kwhPerMonth, kwhPrice, monthly, tempoPrice, restoreState } from "./assets"
 import { cablesOf, parseHosts } from "./network"
 import { impactOf, pbq } from "./records"
 
@@ -44,6 +44,19 @@ describe("costs", () => {
     expect(tempoPrice({ blue: 0.16, red: 0.75 }, "RED")).toBe(0.75)
     expect(tempoPrice({ blue: 0.16 }, null)).toBe(0)
     expect(kwhPerMonth(100)).toBeCloseTo(73.06, 1)
+  })
+
+  it("prices peak and off-peak hours at the day's colour", () => {
+    const cfg = { tempo: true, blue_hp: 0.16, blue_hc: 0.13, red_hp: 0.75, red_hc: 0.15, white: 0.2 }
+    expect(tempoPrice(cfg, "RED", true)).toBe(0.15)
+    expect(tempoPrice(cfg, "WHITE", true)).toBe(0.2)
+    expect(kwhPrice({ tempo: true, blue_hp: 0.3, blue_hc: 0.15, white: 0.25, red: 0.25 })).toBeCloseTo((0.25 * 300 + 0.25 * 65) / 365)
+    const day = { day: "2026-12-04", hp: 10, hc: 5 }
+    expect(dayCost(cfg, day, "RED")).toBeCloseTo(8.25)
+    expect(dayCost({ price_kwh: 0.2 }, day, "RED")).toBeCloseTo(3)
+    expect(dayCost(cfg, day)).toBeCloseTo(15 * kwhPrice(cfg))
+    const months = byMonth([{ ...day, cost: 1 }, { day: "2026-11-30", hp: 1, hc: 1, cost: 2 }, { day: "2026-12-05", hp: 2, hc: 0, cost: 3 }])
+    expect(months.map((m) => [m.month, m.hp, m.cost])).toEqual([["2026-12", 12, 4], ["2026-11", 1, 2]])
   })
 })
 

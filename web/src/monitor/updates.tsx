@@ -1,13 +1,12 @@
-import { ArrowPathIcon, ChevronRightIcon, MagnifyingGlassIcon, SparklesIcon } from "@heroicons/react/24/outline"
-import { Fragment, useState } from "react"
-import { Button, Check, Empty, ErrorNote, Mono, Panel, Stat, StateCell, Status, Table, Td, Variable, ask } from "../ui/components"
+import { ArrowPathIcon, CheckBadgeIcon, ChevronRightIcon, MagnifyingGlassIcon, ShieldExclamationIcon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline"
+import { useState } from "react"
+import { Button, Empty, ErrorNote, IconButton, Mono, Panel, Progress, SearchInput, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
 import { DistroIcon, osName } from "../ui/brand-icons"
 import { t } from "../ui/i18n"
-import { api, useApi } from "../ui/lib"
+import { api, type Level, levelSoft, levelText, useApi } from "../ui/lib"
 import { Link, PageHeader } from "../ui/shell"
 import { allTags, hasTag, TagList, tagOptions } from "../ui/tags"
 import { FleetUpdates, HostIcon, hostType, noAgent, useUpdatePolling } from "./hosts"
-import { hostLevel } from "./overview"
 
 /** Hosts an update can reach: online, with an agent of their own. */
 export const reachable = (h: any) => h.status !== "off" && !!h.agent_version
@@ -17,100 +16,256 @@ export function updateRank(h: any) {
   return h.security ? 0 : h.reboot_required ? 1 : h.updates ? 2 : h.agent_outdated ? 3 : 4
 }
 
-function Packages({ id }: { id: string }) {
-  const { data, error } = useApi(`/api/hosts/${id}`, { poll: false })
-  if (error) return <ErrorNote>{error}</ErrorNote>
-  if (!data) return <p className="text-fg3">{t("Loading…")}</p>
-  const list: any[] = [...(data.update_list ?? [])].sort((a, b) => Number(b.security) - Number(a.security) || a.name.localeCompare(b.name))
-  if (!list.length) return <p className="text-fg3">{t("No pending updates known.")}</p>
+const todo = (h: any) => h.updates > 0 || !!h.reboot_required || !!h.agent_outdated
+
+/** The filters above the list, with the hosts each keeps. */
+export const FILTERS: { id: string; label: string; level?: Level; keep: (h: any) => boolean }[] = [
+  { id: "todo", label: "To do", keep: todo },
+  { id: "security", label: "Security fixes", level: "crit", keep: (h) => h.security > 0 },
+  { id: "packages", label: "Packages", level: "warn", keep: (h) => h.updates > 0 },
+  { id: "restart", label: "To restart", level: "warn", keep: (h) => !!h.reboot_required },
+  { id: "agent", label: "Old agents", level: "warn", keep: (h) => !!h.agent_outdated },
+  { id: "current", label: "Up to date", level: "ok", keep: (h) => !todo(h) },
+  { id: "all", label: "All", keep: () => true },
+]
+
+interface Pkg { name: string; version: string; security: boolean }
+interface HostPkgs { id: string; name: string; packages: Pkg[] }
+
+/** Pending packages across the fleet, one row each: security fixes first, then the most widespread. */
+export function byPackage(rows: HostPkgs[]) {
+  const all = new Map<string, { name: string; versions: string[]; hosts: { id: string; name: string }[]; security: boolean }>()
+  for (const h of rows) {
+    for (const p of h.packages ?? []) {
+      const e = all.get(p.name) ?? { name: p.name, versions: [], hosts: [], security: false }
+      if (p.version && !e.versions.includes(p.version)) e.versions.push(p.version)
+      e.hosts.push({ id: h.id, name: h.name })
+      e.security ||= p.security
+      all.set(p.name, e)
+    }
+  }
+  return [...all.values()].sort((a, b) => Number(b.security) - Number(a.security) || b.hosts.length - a.hosts.length || a.name.localeCompare(b.name))
+}
+
+/** The one sentence that says where the fleet stands. */
+export function headline(hosts: any[]): { level: Level; text: string } {
+  const sum = (f: (h: any) => number) => hosts.reduce((n, h) => n + (f(h) || 0), 0)
+  const count = (f: (h: any) => boolean) => hosts.filter(f).length
+  const [security, packages, restart, agents] = [sum((h) => h.security), sum((h) => h.updates), count((h) => !!h.reboot_required), count((h) => !!h.agent_outdated)]
+  if (security) return { level: "crit", text: t(security === 1 ? "1 security fix on {h} hosts" : "{n} security fixes on {h} hosts", { n: security, h: count((h) => h.security > 0) }) }
+  if (packages) return { level: "warn", text: t(packages === 1 ? "1 package waiting on {h} hosts" : "{n} packages waiting on {h} hosts", { n: packages, h: count((h) => h.updates > 0) }) }
+  if (restart) return { level: "warn", text: t(restart === 1 ? "1 host to restart" : "{n} hosts to restart", { n: restart }) }
+  if (agents) return { level: "warn", text: t(agents === 1 ? "1 agent out of date" : "{n} agents out of date", { n: agents }) }
+  return { level: "ok", text: t("Everything is up to date") }
+}
+
+const HEAD_ICON: Record<string, typeof CheckBadgeIcon> = { crit: ShieldExclamationIcon, warn: WrenchScrewdriverIcon, ok: CheckBadgeIcon }
+
+function PackageList({ packages, query }: { packages: Pkg[]; query: string }) {
+  const q = query.trim().toLowerCase()
+  const list = [...packages].sort((a, b) => Number(b.security) - Number(a.security) || a.name.localeCompare(b.name))
+  if (!list.length) return <p className="text-[13px] text-fg3">{t("No pending updates known.")}</p>
   return (
-    <ul className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-6 overflow-auto">
-      {list.map((u) => <li key={u.name} className="flex justify-between gap-3 py-1"><Mono className="truncate">{u.name}</Mono><span className={`shrink-0 ${u.security ? "text-warn" : "text-fg3"}`}>{u.security ? t("Security") : u.version}</span></li>)}
+    <ul className="grid max-h-80 grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-x-6 overflow-auto">
+      {list.map((p) => (
+        <li key={p.name} className={`flex items-center justify-between gap-3 border-b border-line/60 py-1.5 ${q && p.name.toLowerCase().includes(q) ? "bg-accent-soft" : ""}`}>
+          <Mono className="truncate">{p.name}</Mono>
+          <span className="flex shrink-0 items-center gap-2">
+            <Mono className="text-xs text-fg3">{p.version}</Mono>
+            {p.security && <Status level="crit" label="Security" />}
+          </span>
+        </li>
+      ))}
     </ul>
   )
 }
 
-/** Every pending update of the fleet in one place: what is waiting, where, and buttons to act on a choice of hosts. */
+/** One host: what waits on it, and buttons to act on it alone. */
+function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUpdate }: {
+  h: any; all: any[]; packages?: Pkg[]; query: string; picked: boolean; onPick: () => void; onTag: (tag: string) => void; onCheck: () => void; onUpdate: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const running = h.update && !h.update.done
+  const can = reachable(h)
+  return (
+    <li className="border-b border-line last:border-b-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+        <input type="checkbox" aria-label={t("Select {name}", { name: h.name })} disabled={!can} checked={picked} onChange={onPick} />
+        <button type="button" aria-label={t("Show the packages of {name}", { name: h.name })} aria-expanded={open} disabled={!h.updates} className="text-fg3 hover:text-fg disabled:opacity-30" onClick={() => setOpen(!open)}>
+          <ChevronRightIcon className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+        </button>
+        <HostIcon type={hostType(h, all)} />
+        <div className="flex min-w-48 flex-1 flex-col">
+          <Link to={`/hosts/${h.id}`} className="truncate font-medium hover:text-accent">{h.name}</Link>
+          <span className="flex items-center gap-2 truncate text-xs text-fg3">
+            {h.os && <span className="truncate"><DistroIcon os={h.os} className="mr-1 size-3.5 align-[-2px]" />{osName(h.os)}</span>}
+            <Mono className="text-xs">{t("agent {v}", { v: h.agent_version || "—" })}</Mono>
+            <TagList tags={h.tags} onPick={onTag} empty="" />
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {h.status === "off" && <Status level="off" label="Offline" />}
+          {h.security > 0 && <Status level="crit" label={t(h.security === 1 ? "1 security fix" : "{n} security fixes", { n: h.security })} />}
+          {h.updates > 0 && <span className="rounded-md bg-raised px-2 py-0.5 text-xs font-medium text-fg2">{t(h.updates === 1 ? "1 package" : "{n} packages", { n: h.updates })}</span>}
+          {h.reboot_required && <Status level="warn" label="Restart needed" />}
+          {h.agent_outdated && <Status level="warn" label="Old agent" />}
+          {h.status !== "off" && !todo(h) && <Status level="ok" label="Up to date" />}
+        </div>
+        <div className="flex w-56 items-center justify-end gap-1 max-sm:w-full">
+          {running ? (
+            <div className="flex w-full flex-col gap-1">
+              <div className="flex justify-between text-xs"><span className="truncate text-fg3">{h.update.step ?? t("Waiting for the agent")}</span><span className="text-accent">{h.update.pct} %</span></div>
+              <Progress thin pct={h.update.pct} label={t("Update of {name}", { name: h.name })} />
+            </div>
+          ) : <>
+            <IconButton label="Check for updates" icon={MagnifyingGlassIcon} disabled={!can} onClick={onCheck} />
+            <Button disabled={!can || !(h.updates || h.agent_outdated)} onClick={onUpdate}><ArrowPathIcon className="size-4" aria-hidden />{t("Update")}</Button>
+          </>}
+        </div>
+      </div>
+      {h.update?.error && <p className="mx-4 mb-3 max-h-24 overflow-auto rounded-box bg-crit-soft p-2 font-mono text-[13px] whitespace-pre-wrap text-crit">{h.update.error}</p>}
+      {open && <div className="border-t border-line/60 bg-bg/40 px-4 py-3 sm:pl-16">{packages ? <PackageList packages={packages} query={query} /> : <p className="text-fg3">{t("Loading…")}</p>}</div>}
+    </li>
+  )
+}
+
+/** Every pending update of the fleet: where it stands in one sentence, then host by host or package by package. */
 export function Updates() {
   const hosts = useApi<any[]>("/api/hosts")
+  const lists = useApi<HostPkgs[]>("/api/updates")
+  const maintenance = useApi("/api/settings/maintenance", { poll: false })
   const [tag, setTag] = useState("")
-  const [only, setOnly] = useState(true)
+  const [filter, setFilter] = useState("todo")
+  const [view, setView] = useState("hosts")
+  const [query, setQuery] = useState("")
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [open, setOpen] = useState<Set<string>>(new Set())
   const [note, setNote] = useState("")
-  const all = hosts.data ?? []
+  const all = (hosts.data ?? []).filter((h) => !noAgent(h))
   const updating = all.some((h) => h.update && !h.update.done)
   useUpdatePolling(updating, hosts.reload)
-  const pending = (h: any) => h.updates > 0 || h.reboot_required || h.agent_outdated
-  const rows = all.filter((h) => !noAgent(h)).filter((h) => hasTag(h, tag) && (!only || pending(h)))
-    .sort((a, b) => updateRank(a) - updateRank(b) || b.updates - a.updates || a.name.localeCompare(b.name))
-  const chosen = rows.filter((h) => picked.has(h.id) && reachable(h))
-  const targets = chosen.length ? chosen : rows.filter(reachable)
-  const sum = (f: (h: any) => number) => all.reduce((n, h) => n + f(h), 0)
-  const toggle = (set: Set<string>, id: string) => { const n = new Set(set); n.has(id) ? n.delete(id) : n.add(id); return n }
 
-  const check = async () => {
+  const tagged = all.filter((h) => hasTag(h, tag))
+  const pkgsOf = Object.fromEntries((lists.data ?? []).map((l) => [l.id, l.packages ?? []]))
+  const q = query.trim().toLowerCase()
+  const keep = FILTERS.find((f) => f.id === filter)!.keep
+  const rows = tagged.filter(keep)
+    .filter((h) => !q || h.name.toLowerCase().includes(q) || (h.os ?? "").toLowerCase().includes(q) || pkgsOf[h.id]?.some((p) => p.name.toLowerCase().includes(q)))
+    .sort((a, b) => updateRank(a) - updateRank(b) || b.updates - a.updates || a.name.localeCompare(b.name))
+  const packages = byPackage((lists.data ?? []).filter((l) => tagged.some((h) => h.id === l.id))).filter((p) => !q || p.name.toLowerCase().includes(q))
+  const chosen = all.filter((h) => picked.has(h.id) && reachable(h))
+  const waiting = tagged.filter((h) => reachable(h) && (h.updates > 0 || h.agent_outdated))
+  const head = headline(tagged)
+  const HeadIcon = HEAD_ICON[head.level]
+  const m = maintenance.data
+
+  const check = async (targets: any[]) => {
     const res = await Promise.allSettled(targets.map((h) => api(`/api/hosts/${h.id}/command`, { body: { action: "check_updates" } })))
     const failed = res.filter((r) => r.status === "rejected").length
     setNote(failed ? t("{n} checks could not be sent.", { n: failed }) : t("Check requested on {n} hosts. Lists refresh with their next report.", { n: targets.length }))
   }
-  const update = async () => {
-    if (!await ask(t("Upgrade the packages of {n} hosts and bring their agents up to date? Services can restart while packages are replaced. Hosts are not rebooted.", { n: targets.length }), { action: "Update" })) return
+  const update = async (targets: any[]) => {
+    const question = targets.length === 1
+      ? t("Upgrade the packages of {name} and bring its agent up to date? Services can restart while packages are replaced. The host is not rebooted.", { name: targets[0].name })
+      : t("Upgrade the packages of {n} hosts and bring their agents up to date? Services can restart while packages are replaced. Hosts are not rebooted.", { n: targets.length })
+    if (!await ask(question, { action: "Update" })) return
     try { await api("/api/hosts/update-all", { method: "POST", body: { ids: targets.map((h) => h.id) } }); setPicked(new Set()); setNote(""); hosts.reload() } catch (e) { setNote((e as Error).message) }
   }
-  const scope = chosen.length ? t("{n} selected", { n: chosen.length }) : tag ? t("tagged {tag}", { tag }) : t("all")
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   return (
     <>
-      <PageHeader title={t("Updates")} subtitle="Packages waiting on each host, security fixes first. Tick hosts to act on them only." onRefresh={hosts.reload}
-        variables={<>
-          <Variable label="Tag" value={tag} onChange={setTag} options={tagOptions(allTags(all))} />
-        </>}
-        actions={<>
-          <Button disabled={!targets.length} onClick={check}><MagnifyingGlassIcon className="size-5" aria-hidden />{t("Check ({scope})", { scope })}</Button>
-          <Button variant="primary" disabled={updating || !targets.length} onClick={update}><ArrowPathIcon className="size-5" aria-hidden />{t("Update ({scope})", { scope })}</Button>
-        </>} />
-      <ErrorNote>{hosts.error}</ErrorNote>
-      {note && <p role="status" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{note}</p>}
-      <div className="mb-4">
-        <Panel title={t("Summary")}>
-          <div className="grid grid-cols-5 gap-4 max-md:grid-cols-2">
-            <Stat label="Hosts to update" value={all.filter((h) => h.updates > 0).length} level={all.some((h) => h.updates > 0) ? "warn" : "ok"} />
-            <Stat label="Pending packages" value={sum((h) => h.updates || 0)} />
-            <Stat label="Security fixes" value={sum((h) => h.security || 0)} level={sum((h) => h.security || 0) ? "crit" : "ok"} />
-            <Stat label="To restart" value={all.filter((h) => h.reboot_required).length} level={all.some((h) => h.reboot_required) ? "warn" : "ok"} />
-            <Stat label="Old agents" value={all.filter((h) => h.agent_outdated).length} level={all.some((h) => h.agent_outdated) ? "warn" : "ok"} />
+      <PageHeader title={t("Updates")} subtitle="Where the fleet stands, then each host or each package. Security fixes come first." onRefresh={() => { hosts.reload(); lists.reload() }}
+        variables={<Variable label="Tag" value={tag} onChange={setTag} options={tagOptions(allTags(all))} />} />
+      <ErrorNote>{hosts.error || lists.error}</ErrorNote>
+
+      <section aria-label={t("Summary")} className="mb-4 rounded-panel border border-line bg-surface">
+        <div className="flex flex-wrap items-center gap-4 p-5">
+          <span className={`flex size-14 shrink-0 items-center justify-center rounded-full ${levelSoft[head.level]} ${levelText[head.level]}`}><HeadIcon className="size-7" aria-hidden /></span>
+          <div className="min-w-60 flex-1">
+            <h2 className="text-xl font-medium">{hosts.data ? head.text : t("Loading…")}</h2>
+            <p className="text-[13px] text-fg2">
+              {m && t("Checked every day at {hour}:00.", { hour: String(m.check_hour ?? 4).padStart(2, "0") })}{" "}
+              {m && t(m.agent_auto_update === false ? "Agents are updated by hand." : "Agents update themselves.")}{" "}
+              <Link to="/settings#monitoring" className="text-accent hover:underline">{t("Change")}</Link>
+            </p>
           </div>
-        </Panel>
-      </div>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={!tagged.some(reachable)} onClick={() => check(tagged.filter(reachable))}><MagnifyingGlassIcon className="size-5" aria-hidden />{t("Check all")}</Button>
+            <Button variant="primary" disabled={updating || !waiting.length} onClick={() => update(waiting)}><ArrowPathIcon className="size-5" aria-hidden />{t(waiting.length === 1 ? "Update 1 host" : "Update {n} hosts", { n: waiting.length })}</Button>
+          </div>
+        </div>
+        <div role="group" aria-label={t("Show")} className="flex flex-wrap gap-2 border-t border-line px-5 py-3">
+          {FILTERS.map((f) => {
+            const n = tagged.filter(f.keep).length
+            const on = filter === f.id
+            return (
+              <button key={f.id} type="button" aria-pressed={on} onClick={() => setFilter(f.id)}
+                className={`inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[13px] max-sm:h-11 ${on ? "border-accent bg-accent-soft text-accent" : "border-line2 text-fg2 hover:text-fg"}`}>
+                {t(f.label)}
+                <span className={`rounded-full px-1.5 text-xs tabular-nums ${n && f.level && !on ? `${levelSoft[f.level]} ${levelText[f.level]}` : "bg-raised"}`}>{n}</span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      {note && <p role="status" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{note}</p>}
       <FleetUpdates hosts={all} />
-      <Panel title={t("Hosts")} flush badge={<Check label="Only hosts with something to do" checked={only} onChange={(e) => setOnly(e.target.checked)} />}>
-        {rows.length === 0 ? <div className="flex items-center gap-3 px-4 pb-4 text-fg2"><SparklesIcon className="size-5 text-ok" aria-hidden />{all.length ? t("Everything is up to date.") : t("No hosts yet. Add one to get an install command.")}</div> : (
-          <Table head={[<span key="all" className="flex"><input type="checkbox" aria-label={t("Select all")} checked={rows.filter(reachable).every((h) => picked.has(h.id))} onChange={(e) => setPicked(e.target.checked ? new Set(rows.filter(reachable).map((h) => h.id)) : new Set())} /></span>, "Host", "Tags", "Packages", "Security", "Restart", "Agent", "State"]}>
-            {rows.map((h) => (
-              <Fragment key={h.id}>
-                <tr className="hover:bg-raised">
-                  <Td><input type="checkbox" aria-label={t("Select {name}", { name: h.name })} disabled={!reachable(h)} checked={picked.has(h.id)} onChange={() => setPicked(toggle(picked, h.id))} /></Td>
-                  <Td className="font-medium">
-                    <span className="flex items-center gap-2">
-                      <button type="button" aria-label={t("Show the packages of {name}", { name: h.name })} aria-expanded={open.has(h.id)} disabled={!h.updates} className="text-fg3 disabled:opacity-30" onClick={() => setOpen(toggle(open, h.id))}><ChevronRightIcon className={`size-4 ${open.has(h.id) ? "rotate-90" : ""}`} aria-hidden /></button>
-                      <HostIcon type={hostType(h, all)} />
-                      <span className="flex min-w-0 flex-col"><Link to={`/hosts/${h.id}`} className="truncate hover:text-accent">{h.name}</Link>{h.os && <span className="truncate text-xs font-normal text-fg3"><DistroIcon os={h.os} className="mr-1 size-3.5 align-[-2px]" />{osName(h.os)}</span>}</span>
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <Tabs tabs={[{ id: "hosts", label: t("By host") }, { id: "packages", label: t("By package") }]} value={view} onChange={setView} />
+        <SearchInput placeholder={t(view === "hosts" ? "Host, system or package" : "Package")} value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+
+      {view === "hosts" ? (
+        <Panel title={t(rows.length === 1 ? "1 host" : "{n} hosts", { n: rows.length })} flush>
+          {rows.length === 0 ? (
+            <div className="px-4 pb-4">{all.length ? <Empty>{t(filter === "todo" && !q ? "Nothing to do: every host is up to date." : "No host matches.")}</Empty> : <Empty>{t("No hosts yet. Add one to get an install command.")}</Empty>}</div>
+          ) : (
+            <>
+              <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-[13px] text-fg2">
+                <input type="checkbox" aria-label={t("Select all")} checked={rows.some(reachable) && rows.filter(reachable).every((h) => picked.has(h.id))}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(rows.filter(reachable).map((h) => h.id)) : new Set())} />
+                {t("Select all")}
+              </div>
+              <ul>
+                {rows.map((h) => (
+                  <HostRow key={h.id} h={h} all={all} packages={lists.data && (pkgsOf[h.id] ?? [])} query={query} picked={picked.has(h.id)} onPick={() => toggle(h.id)} onTag={setTag}
+                    onCheck={() => check([h])} onUpdate={() => update([h])} />
+                ))}
+              </ul>
+            </>
+          )}
+        </Panel>
+      ) : (
+        <Panel title={t(packages.length === 1 ? "1 package" : "{n} packages", { n: packages.length })} flush>
+          {packages.length === 0 ? <div className="px-4 pb-4"><Empty>{t(q ? "No package matches." : "No pending package.")}</Empty></div> : (
+            <Table head={["Package", "New version", "Hosts", "Security"]}>
+              {packages.map((p) => (
+                <tr key={p.name}>
+                  <Td><Mono>{p.name}</Mono></Td>
+                  <Td><Mono className="text-fg2">{p.versions.join(", ") || "—"}</Mono></Td>
+                  <Td>
+                    <span className="flex flex-wrap gap-x-2 gap-y-0.5">
+                      {p.hosts.map((h) => <Link key={h.id} to={`/hosts/${h.id}`} className="text-fg2 hover:text-accent">{h.name}</Link>)}
                     </span>
                   </Td>
-                  <Td><TagList tags={h.tags} onPick={setTag} /></Td>
-                  <Td className={h.updates ? "font-medium" : "text-fg3"}>{h.updates || "—"}</Td>
-                  <Td>{h.security ? <Status cell level="crit" label={String(h.security)} /> : <span className="text-fg3">—</span>}</Td>
-                  <Td>{h.reboot_required ? <Status cell level="warn" label="Needed" /> : <span className="text-fg3">—</span>}</Td>
-                  <Td className="whitespace-nowrap"><Mono className="text-fg2">{h.agent_version || "—"}</Mono>{h.agent_outdated && <span className="ml-2"><Status cell level="warn" label="Old" /></span>}</Td>
-                  {h.update && !h.update.done ? <Td><span className="text-accent">{h.update.pct} %</span></Td> : <StateCell level={hostLevel(h.status)} />}
+                  <Td>{p.security ? <Status level="crit" label="Security" /> : <span className="text-fg3">—</span>}</Td>
                 </tr>
-                {open.has(h.id) && <tr><td colSpan={8} className="bg-bg/50 px-6 py-3"><Packages id={h.id} /></td></tr>}
-              </Fragment>
-            ))}
-          </Table>
-        )}
-      </Panel>
+              ))}
+            </Table>
+          )}
+        </Panel>
+      )}
+
+      {chosen.length > 0 && (
+        <div role="region" aria-label={t("Selection")} className="sticky bottom-4 z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-3 rounded-panel border border-line2 bg-surface px-4 py-2 shadow-lg">
+          <span className="font-medium">{t("{n} selected", { n: chosen.length })}</span>
+          <Button onClick={() => check(chosen)}><MagnifyingGlassIcon className="size-5" aria-hidden />{t("Check")}</Button>
+          <Button variant="primary" disabled={updating} onClick={() => update(chosen)}><ArrowPathIcon className="size-5" aria-hidden />{t("Update")}</Button>
+          <Button variant="ghost" onClick={() => setPicked(new Set())}>{t("Clear")}</Button>
+        </div>
+      )}
     </>
   )
 }

@@ -1,0 +1,36 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Monitoring Nyx",
+        "description": "Dans Nyx, ouvrez Paramètres, Intégrations, Home Assistant : copiez l'adresse et créez un jeton.",
+        "data": {
+          "url": "Adresse du monitoring",
+          "token": "Jeton Home Assistant",
+          "verify_ssl": "Vérifier le certificat HTTPS",
+          "entities": "Prises à envoyer (capteurs de puissance)"
+        },
+        "data_description": {
+          "verify_ssl": "Décochez seulement pour un certificat auto-signé sur votre propre réseau.",
+          "entities": "Les capteurs d'énergie, de tension et de courant de l'appareil de chaque prise partent avec elle."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossible de joindre Nyx à cette adresse.",
+      "invalid_auth": "Nyx a refusé le jeton. Créez-en un nouveau dans Nyx et collez-le à nouveau.",
+      "invalid_url": "L'adresse doit commencer par http:// ou https://."
+    },
+    "abort": {
+      "already_configured": "Ce monitoring est déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Prises envoyées à Nyx",
+        "data": { "entities": "Prises à envoyer (capteurs de puissance)" }
+      }
+    }
+  }
+}

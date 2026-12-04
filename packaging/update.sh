@@ -75,6 +75,9 @@ SERVERS=""
 for p in nyx-monitor nyx-manager nyx-db; do installed "$p" && SERVERS="$SERVERS $p"; done
 data() { echo "$ROOT/var/lib/nyx/${1#nyx-}"; }
 
+# Checked before anything stops: minimal images (RHEL, Alma, Debian cloud) can lack them.
+for c in curl tar gzip; do command -v "$c" >/dev/null 2>&1 || fail "$c is missing: install it (dnf install $c or apt install $c), then update again"; done
+
 step run "Checking free disk space"
 free_kb() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
 need=102400

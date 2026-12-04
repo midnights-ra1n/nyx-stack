@@ -1,0 +1,36 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nyx monitor",
+        "description": "In Nyx, open Settings, Integrations, Home Assistant: copy the address and create a token.",
+        "data": {
+          "url": "Monitor address",
+          "token": "Home Assistant token",
+          "verify_ssl": "Check the HTTPS certificate",
+          "entities": "Plugs to send (power sensors)"
+        },
+        "data_description": {
+          "verify_ssl": "Untick only for a self-signed certificate on your own network.",
+          "entities": "The energy, voltage and current sensors of each plug's device are sent with it."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach Nyx at this address.",
+      "invalid_auth": "Nyx refused the token. Create a new one in Nyx and paste it again.",
+      "invalid_url": "The address must start with http:// or https://."
+    },
+    "abort": {
+      "already_configured": "This monitor is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Plugs sent to Nyx",
+        "data": { "entities": "Plugs to send (power sensors)" }
+      }
+    }
+  }
+}

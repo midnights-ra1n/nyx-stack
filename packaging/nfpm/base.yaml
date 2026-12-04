@@ -6,7 +6,17 @@ release: 1
 maintainer: nyx-stack contributors
 homepage: https://github.com/midnights-ra1n/nyx-stack
 license: ${LICENSE}
-description: Notifier and updater shared by the Nyx servers
+description: Common files of the Nyx servers (notifier and updater). Not a database. Installed with them by install-server.sh
+# What update.sh runs. Hard dependencies only for what every older updater already
+# needed before installing: rpm -U and dpkg -i refuse a missing one, without fetching it.
+overrides:
+  deb:
+    depends: [curl, tar, gzip]
+    recommends: [procps, iproute2]
+  rpm:
+    # A file, so that RHEL's curl-minimal satisfies it as well as curl.
+    depends: [/usr/bin/curl, tar, gzip]
+    recommends: [procps-ng, iproute]
 contents:
   - { src: "LICENSE", dst: "/usr/share/doc/nyx-base/copyright" }
   - { src: "THIRD-PARTY.md", dst: "/usr/share/doc/nyx-base/THIRD-PARTY.md" }

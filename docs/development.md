@@ -91,6 +91,8 @@ NYX_PB_BIN=$(command -v pocketbase) cargo run -p nyx-monitor   # data in ./nyx-d
 | `crates/nyx-db/src/` | PocketBase embedding, and the `nyx-db` program |
 | `web/src/ui/` | Shared components, shell, settings |
 | `web/src/monitor/display/` | Page model, panels, viewer, editor |
+| `crates/nyx-monitor/src/power.rs` | Plugs from any source, energy between readings, the Home Assistant push |
+| `homeassistant/custom_components/nyx/` | The Home Assistant integration. `make test` runs its unit check; for the full tests, `pip install pytest-homeassistant-custom-component`, then `python -m pytest` in `homeassistant/` |
 
 ## Layout rules
 

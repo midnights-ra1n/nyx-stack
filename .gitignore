@@ -12,3 +12,5 @@ notifier/notifier
 .dev.vars
 .wrangler/
 dev/.sim-hosts.json
+__pycache__/
+.pytest_cache/

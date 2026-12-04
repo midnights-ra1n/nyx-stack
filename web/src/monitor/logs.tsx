@@ -126,13 +126,18 @@ export function HostLogs({ id, lines, edit }: { id: string; lines: string[]; edi
   )
 }
 
-/** Latest errors across the fleet, for the overview. */
-export function RecentLogs({ edit }: { edit: any }) {
+/** The latest errors across the fleet, without its own frame: for the overview panel and a dashboard card. */
+export function RecentLogRows() {
   const { data } = useApi<any[]>("/api/logs?host=&q=")
   const rows = logRows(data ?? []).slice(0, 6)
+  return rows.length ? <LogTable rows={rows} hosts /> : <div className="px-4 pb-4"><Empty>{t("No warnings.")}</Empty></div>
+}
+
+/** Latest errors across the fleet, for the overview. */
+export function RecentLogs({ edit }: { edit: any }) {
   return (
     <Panel title={t("Recent logs")} flush edit={edit} actions={[{ label: "All logs", onClick: () => navigate("/logs") }]}>
-      {rows.length ? <LogTable rows={rows} hosts /> : <div className="px-4 pb-4"><Empty>{t("No warnings.")}</Empty></div>}
+      <RecentLogRows />
     </Panel>
   )
 }

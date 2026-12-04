@@ -61,7 +61,7 @@ the period at the top of the page unless they set their own.
 | Notifications sent | Title, message, host, subject and severity of each notification, over the period |
 | Log lines | Time, level, service, host and message of the warnings and errors kept in memory |
 | Pipelines, pipeline runs | Forge, repository, branch, state of the latest run and counts of successes and failures; or one row per recent run |
-| Power plugs | What each Meross plug draws now |
+| Power plugs | What each plug, from Meross or Home Assistant, draws now, with its voltage and current |
 | EDF Tempo days left | Days left, used and in the season for each colour |
 
 Pending updates, listening ports and firewall rules ask each host for its full record,
@@ -202,19 +202,30 @@ The manager has tags too, on hardware, virtual assets, tasks and deployments: se
 
 ## Updates
 
-**Updates** lists every host with something waiting: pending packages, security fixes,
-a restart, or an agent older than this server. Security fixes come first, then
-restarts, then the most packages. The summary counts each of them for the whole fleet,
-and the menu shows how many hosts have updates.
+**Updates** starts with one sentence that says where the fleet stands, the most urgent
+first: security fixes, then pending packages, then restarts, then old agents, or
+**Everything is up to date**. Under it, when the daily check runs and whether agents update
+themselves, with a link to change both (**Settings, Monitoring, Daily maintenance**). The
+menu shows how many hosts have updates.
 
-- Open a row with its arrow for the list of packages, security fixes first.
-- **Check** asks the agents for a fresh list; it arrives with their next report.
-- **Update** upgrades the packages and brings the agent up to date, with a bar per host
-  while it runs. Nyx never restarts a host on its own.
-- Both buttons act on the hosts ticked, or else on every host shown: pick a tag to act
-  on its hosts only. Hosts offline, and containers watched from Proxmox without an
-  agent, cannot be ticked.
-- Untick **Only hosts with something to do** to see every host and its agent version.
+- **Check all** asks every agent for a fresh list; it arrives with their next report.
+  **Update N hosts** upgrades the packages of every host that has some, or an old agent,
+  and brings its agent up to date. Nyx never restarts a host on its own. Pick a **tag** at
+  the top to act on its hosts only.
+- The filters under the sentence keep the hosts **to do** (the default), those with
+  **security fixes**, **packages**, a **restart** or an **old agent**, those **up to date**,
+  or **all**, each with its count.
+- **By host** lists one row per host: its system and agent version, what waits on it, and
+  its own **Update** button and magnifier to check it. Open a row with its arrow for its
+  packages, security fixes first, each with the version it goes to. While a host updates,
+  its row shows the step and a bar.
+- **By package** lists each pending package once, with the versions it goes to and every
+  host waiting for it: which hosts still need that `openssl` fix, at a glance.
+- The search box finds a host by its name or system, or by a package it waits for; in
+  **By package**, a package by name.
+- Tick hosts to act on them only: a bar at the bottom then offers **Check** and **Update**
+  for the selection. Hosts offline, and containers watched from Proxmox without an agent,
+  cannot be ticked.
 
 **Update all**, on the Hosts page, still upgrades every online host at once. See
 [agent updates](agent.md#updates).

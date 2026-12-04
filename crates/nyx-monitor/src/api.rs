@@ -63,6 +63,12 @@ async fn map(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     Json(crate::pages::map_json(&app))
 }
 
+/// Every pending package, by host: what the updates page lists package by package.
+async fn updates(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
+    let st = app.lock();
+    Json(json!(st.hosts.values().filter_map(|h| Some(json!({"id": h.id, "name": h.name, "packages": h.live.as_ref()?.updates}))).collect::<Vec<_>>()))
+}
+
 async fn hosts(_: Session, State(app): State<Arc<App>>) -> Json<Vec<Value>> {
     Json(hosts_json(&app, false))
 }
@@ -329,7 +335,8 @@ async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>
             servers: b.dns.unwrap_or_default().iter().map(|s| s.trim().parse()).collect::<Result<_, _>>().map_err(|_| ApiError::bad_request("DNS servers are IP addresses"))?,
         },
         "firewall" => {
-            let change = nyx_proto::FirewallChange { op: b.op.unwrap_or_default(), rule: b.rule.unwrap_or_default() };
+            let mut change = nyx_proto::FirewallChange { op: b.op.unwrap_or_default(), rule: b.rule.unwrap_or_default() };
+            change.normalize();
             change.check().map_err(ApiError::bad_request)?;
             Action::Firewall(change)
         }
@@ -621,6 +628,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/map", get(map))
         .route("/api/hosts", get(hosts).post(add_host))
         .route("/api/hosts/update-all", post(update_all))
+        .route("/api/updates", get(updates))
         .route("/api/hosts/{id}", get(host).patch(patch_host).delete(delete_host))
         .route("/api/hosts/{id}/install", get(install_line))
         .route("/api/hosts/{id}/command", post(command))

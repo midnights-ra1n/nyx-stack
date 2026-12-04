@@ -238,8 +238,8 @@ export const DATASETS: Dataset[] = [
     load: async () => (await sharedGet<Row[]>("/api/pipelines")).flatMap((p) => ((p.runs as Row[]) ?? []).map((r) => ({ ...r, pipeline: p.name, branch: p.branch, state: STATE[String(r.state)] ?? r.state }))),
   },
   {
-    id: "power", label: "Power plugs", hint: "What each Meross plug draws now, in watts.", name: "name",
-    fields: [text("name", "Plug"), num("watts", "Power (W)")],
+    id: "power", label: "Power plugs", hint: "What each plug, from Meross or Home Assistant, draws now.", name: "name",
+    fields: [text("name", "Plug"), num("watts", "Power (W)"), num("volts", "Voltage (V)"), num("amps", "Current (A)"), text("source", "Source")],
     load: async () => (await sharedGet<{ plugs: Row[] }>("/api/integrations/power")).plugs,
   },
   {

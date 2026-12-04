@@ -8,6 +8,7 @@ mod map;
 mod nextcloud;
 mod records;
 mod sim;
+mod sync;
 
 use axum::{middleware::from_fn_with_state, routing::get, Router};
 use nyx_srv::{auth, backup, crud, mcp, notify, system, web, Core, Env};
@@ -94,4 +95,5 @@ fn spawn_loops(app: Arc<App>) {
     task!(300, "repeating interventions", records::repeat_interventions);
     task!(3600, "attachment cleanup", records::tidy_attachments);
     task!(30, "nextcloud sync", nextcloud::sync);
+    task!(300, "monitor sync", sync::sync);
 }

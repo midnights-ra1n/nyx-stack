@@ -32,7 +32,7 @@ and are rebuilt from agents and rollups after a restart.
 | `probe_categories` | Categories of the probe list: `name` and `position` | Until deleted |
 | `pipelines` | CI/CD pipelines followed: forge, address, repository, branch, token | Until deleted |
 | `probe_rollups` | Probe results and SNMP values, every five minutes then every hour. Rows with `probe = _monitor` are the monitor's heartbeat | Chosen retention |
-| `power_samples` | Meross power readings, every five minutes then every hour | Chosen retention |
+| `power_samples` | Mean draw of each plug (Meross or Home Assistant) over five minutes, then every hour | Chosen retention |
 | `pages` | Status pages and wall displays | Until deleted |
 
 The retention is set from 30 to 365 days in **Settings, Monitoring**. In those three

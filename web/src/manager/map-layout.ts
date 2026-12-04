@@ -76,9 +76,76 @@ export function curve(a: { x: number; y: number }, b: { x: number; y: number }) 
     // Side by side: an arc over the row, so that it clears the cards between them.
     const lift = Math.min(64, 24 + Math.abs(x2 - x1) * 0.12)
     const top = Math.min(a.y, b.y) - lift
-    return { d: `M${x1} ${a.y}C${x1} ${top} ${x2} ${top} ${x2} ${b.y}`, mx: (x1 + x2) / 2, my: top + lift * 0.25 }
+    return { d: `M${x1} ${a.y}C${x1} ${top} ${x2} ${top} ${x2} ${b.y}`, mx: (x1 + x2) / 2, my: top + lift * 0.25, fromB: false }
   }
   const [u, d] = y1 < y2 ? [a, b] : [b, a]
   const [sx, sy, ex, ey] = [u.x + W / 2, u.y + H, d.x + W / 2, d.y]
-  return { d: `M${sx} ${sy}C${sx} ${(sy + ey) / 2} ${ex} ${(sy + ey) / 2} ${ex} ${ey}`, mx: (sx + ex) / 2, my: (sy + ey) / 2 }
+  // `fromB`: the path starts at `b`, which tells which way the traffic dots run.
+  return { d: `M${sx} ${sy}C${sx} ${(sy + ey) / 2} ${ex} ${(sy + ey) / 2} ${ex} ${ey}`, mx: (sx + ex) / 2, my: (sy + ey) / 2, fromB: u === b }
+}
+
+/** What the monitor measures of a host, by the map's device id. `rx` and `tx` are bytes per second. */
+export interface Live { state: string; rx: number; tx: number }
+interface Measured extends Live { name: string; hostname?: string; ip?: string }
+
+const same = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** Each device of the map with its monitored host: by name, then host name, then address. */
+export function liveOf(nodes: (N & { ip?: string })[], hosts: Measured[]): Record<string, Live> {
+  const out: Record<string, Live> = {}
+  for (const n of nodes) {
+    const h = hosts.find((h) => same(n.name, h.name)) ?? hosts.find((h) => same(n.name, h.hostname)) ?? hosts.find((h) => same(n.ip, h.ip))
+    if (h) out[n.id] = { state: h.state, rx: h.rx || 0, tx: h.tx || 0 }
+  }
+  return out
+}
+
+/** Traffic on a link: `rx` runs toward the device `to`, `tx` away from it, in bytes per second. */
+export interface Flow { to: string; rx: number; tx: number }
+
+/**
+ * What runs through each link, from the devices the monitor measures. A link to a machine
+ * carries that machine's traffic. A link to network gear carries the sum of what lies behind
+ * it, further from the Internet: traffic between two devices behind it is counted too, as
+ * nothing measures the gear itself.
+ */
+export function flows(nodes: N[], links: (L & { id: string })[], parent: Record<string, string>, live: Record<string, Live>): Record<string, Flow> {
+  const type = new Map(nodes.map((n) => [n.id, n.type ?? ""]))
+  const rank = (id: string) => GEAR.indexOf(type.get(id) ?? "")
+  const isGear = (id: string) => rank(id) >= 0
+  const around = new Map<string, (L & { id: string })[]>()
+  for (const l of links) for (const end of [l.source, l.target]) around.set(end, [...(around.get(end) ?? []), l])
+  const other = (l: L, id: string) => (l.source === id ? l.target : l.source)
+  const toward = (via: string, id: string, seen: Set<string>): { rx: number; tx: number } | null => {
+    if (!isGear(id)) return live[id] ? { rx: live[id].rx, tx: live[id].tx } : null
+    seen.add(id)
+    let [rx, tx, any] = [0, 0, false]
+    for (const l of around.get(id) ?? []) {
+      const o = other(l, id)
+      if (l.id === via || seen.has(o) || (isGear(o) && rank(o) < rank(id))) continue
+      const f = toward(l.id, o, seen)
+      if (f) [rx, tx, any] = [rx + f.rx, tx + f.tx, true]
+    }
+    return any ? { rx, tx } : null
+  }
+  const out: Record<string, Flow> = {}
+  for (const l of links) {
+    const [a, b] = [l.source, l.target]
+    const count = (id: string) => around.get(id)?.length ?? 0
+    const to = parent[a] === b ? a : parent[b] === a ? b
+      : isGear(a) !== isGear(b) ? (isGear(a) ? b : a)
+      : isGear(a) ? (rank(a) > rank(b) ? a : b)
+      : !live[a] ? b : !live[b] ? a : count(a) < count(b) ? a : b
+    const f = toward(l.id, to, new Set([other(l, to)]))
+    if (f && f.rx + f.tx > 0) out[l.id] = { to, ...f }
+  }
+  return out
+}
+
+/** Bytes per second as bits per second, the way network gear counts: `12.3 Mb/s`, or `12.3M` in `short`. */
+export function rate(bytes: number, short = false) {
+  const bits = bytes * 8
+  const [v, u] = bits >= 1e9 ? [bits / 1e9, "G"] : bits >= 1e6 ? [bits / 1e6, "M"] : bits >= 1e3 ? [bits / 1e3, "k"] : [bits, ""]
+  const n = v >= 10 || !u ? Math.round(v).toString() : v.toFixed(1)
+  return short ? `${n}${u}` : `${n} ${u}b/s`
 }

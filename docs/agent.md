@@ -279,8 +279,8 @@ alone.
 
 ### Adding a rule
 
-Pick allow, drop or reject, a protocol, a port or range, and a source (empty for
-anywhere). A rule for a source goes first, others last: "allow my LAN" then "drop for
+Pick allow, drop or reject, a protocol, a port or range, and a source: empty, or the word
+`anywhere` (also `any`, `all`, `partout`, `tout` or `*`), for everyone. A rule for a source goes first, others last: "allow my LAN" then "drop for
 everyone" works in either order of creation. In the list of open ports, **Allow** opens
 a blocked port in one click. Rules added by Nyx carry the comment `nyx` unless you give
 one.

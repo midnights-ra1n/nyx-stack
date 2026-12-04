@@ -14,9 +14,14 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 async fn authorize(app: &App, headers: &HeaderMap) -> ApiResult<()> {
-    let denied = || ApiError::new(StatusCode::UNAUTHORIZED, "invalid link token");
+    authorize_with(app, headers, "link_token_hash").await
+}
+
+/// The bearer token must hash to the one kept in `setting`.
+pub async fn authorize_with(app: &App, headers: &HeaderMap, setting: &str) -> ApiResult<()> {
+    let denied = || ApiError::new(StatusCode::UNAUTHORIZED, "invalid token");
     let given = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).ok_or_else(denied)?;
-    let stored = app.core.pb.setting("link_token_hash").await?.ok_or_else(denied)?;
+    let stored = app.core.pb.setting(setting).await?.ok_or_else(denied)?;
     if stored.as_str() == Some(sha256_hex(given.as_bytes()).as_str()) { Ok(()) } else { Err(denied()) }
 }
 
@@ -65,8 +70,38 @@ async fn hosts(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Jso
 /// What each Meross plug draws now, in watts.
 async fn power(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     authorize(&app, &headers).await?;
-    let st = app.lock();
-    Ok(Json(json!(st.power.iter().map(|(name, watts)| json!({"name": name, "watts": watts})).collect::<Vec<_>>())))
+    let (st, now) = (app.lock(), crate::power::now());
+    Ok(Json(json!(st.power.iter().filter(|(_, p)| p.live(now)).map(|(name, p)| p.json(name)).collect::<Vec<_>>())))
+}
+
+/// What each host and agent-less Proxmox guest sends and receives now, in bytes per second,
+/// with its state: the live layer of the manager's network map. Kept small, as it is polled.
+async fn traffic(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    authorize(&app, &headers).await?;
+    let (st, now) = (app.lock(), chrono::Utc::now().timestamp());
+    let mut out: Vec<Value> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for h in st.hosts.values().filter(|h| h.last_seen > 0) {
+        let r = h.live.as_ref().filter(|_| h.online(now)).map(|l| &l.report);
+        seen.insert(h.name.to_lowercase());
+        out.push(json!({"name": h.name, "hostname": h.hostname, "ip": h.ip, "kind": h.kind, "parent": st.hosts.get(&h.parent).map(|p| &p.name),
+            "state": crate::state::host_status(h, now, &st.thresholds), "rx": r.map_or(0, |r| r.net_rx_bps), "tx": r.map_or(0, |r| r.net_tx_bps)}));
+    }
+    // Guests the Proxmox host reports, for those without an agent of their own.
+    for (h, l) in st.hosts.values().filter(|h| h.online(now)).filter_map(|h| Some((h, h.live.as_ref()?))) {
+        for g in l.guests.iter().filter(|g| seen.insert(g.name.to_lowercase())) {
+            let up = g.status == "running";
+            out.push(json!({"name": g.name, "hostname": "", "ip": g.ip, "kind": if g.kind == "qemu" { "vm" } else { "lxc" }, "parent": h.name, "state": if up { "ok" } else { "off" },
+                "rx": if up { g.rx_bps } else { 0 }, "tx": if up { g.tx_bps } else { 0 }}));
+        }
+    }
+    Ok(Json(json!(out)))
+}
+
+/// The plugs' kWh per Tempo day, peak and off-peak, for the manager's cost history.
+async fn power_days(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    authorize(&app, &headers).await?;
+    integrations::power_days(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
 }
 
 /// Shown once; only the hash is kept.
@@ -83,6 +118,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/link/pipelines", get(pipelines))
         .route("/api/link/hosts", get(hosts))
         .route("/api/link/power", get(power))
+        .route("/api/link/power_days", get(power_days))
+        .route("/api/link/traffic", get(traffic))
         .route("/api/link/token", post(new_token))
         .with_state(app)
 }

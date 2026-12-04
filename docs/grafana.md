@@ -279,7 +279,7 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | `nyx_probes_availability_7d_percent` | | All probes over 7 days |
 | `nyx_pipeline_status`, `nyx_pipeline_error` | `pipeline`, `provider`, `repo`, `branch` (no host) | CI/CD pipelines |
 | `nyx_alerts_open` | `severity` | Open alerts |
-| `nyx_power_watts`, `nyx_power_plug_error` | `plug` | Meross plugs |
+| `nyx_power_watts`, `nyx_power_volts`, `nyx_power_amps`, `nyx_power_plug_error` | `plug` | Plugs, from Meross or Home Assistant |
 | `nyx_tempo_days_remaining` | `colour` | EDF Tempo days left |
 | `nyx_tempo_today`, `nyx_tempo_tomorrow` | `colour` | Colour of the day, always 1 |
 

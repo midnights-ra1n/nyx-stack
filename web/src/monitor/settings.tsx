@@ -87,6 +87,21 @@ function TempoCalendarSync() {
   return <div className="flex flex-wrap items-center gap-3"><Button onClick={sync}>{t("Sync now")}</Button><span role="status" className="text-[13px] text-fg2">{note}</span></div>
 }
 
+/** Home Assistant pushes the plugs it knows, whatever their brand, with the Nyx integration. */
+function HomeAssistant() {
+  const [token, setToken] = useState("")
+  return (
+    <Panel title={t("Home Assistant")}>
+      <div className="flex flex-col gap-3">
+        <p className="text-fg2">{t("Sends the power, energy, voltage and current of the plugs Home Assistant knows, Meross, Shelly, Tapo or any other, as soon as they change. Copy the nyx folder of nyx-home-assistant.zip, from the release, into custom_components, restart Home Assistant, then add the Nyx integration with this address and a token. Creating a token replaces the previous one.")}</p>
+        <Copy text={window.location.origin} />
+        <div><Button onClick={async () => setToken((await api("/api/integrations/power/token", { method: "POST" })).token)}>{t("Create Home Assistant token")}</Button></div>
+        {token && <Copy text={token} />}
+      </div>
+    </Panel>
+  )
+}
+
 function ManagerLink() {
   const [token, setToken] = useState("")
   return (
@@ -157,6 +172,7 @@ export function Settings() {
         <ProxmoxSettings />
         <NextDnsSettings />
         <Meross />
+        <HomeAssistant />
       </> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <Notifications /> },
       { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><McpSettings /></> },

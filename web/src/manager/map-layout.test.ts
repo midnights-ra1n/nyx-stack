@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { arrange, curve, H, INDENT, parents, TOP, treePath } from "./map-layout"
+import { arrange, curve, flows, H, INDENT, liveOf, parents, rate, TOP, treePath } from "./map-layout"
 
 const nodes = [
   { id: "r", name: "router", type: "router" },
@@ -48,5 +48,50 @@ describe("network map layout", () => {
   it("draws a guest moved away with a straight line", () => {
     expect(treePath({ x: 0, y: 0 }, { x: 28, y: 100 })).toMatch(/^M14 /)
     expect(treePath({ x: 300, y: 300 }, { x: 0, y: 0 })).toContain("L")
+  })
+})
+
+describe("live traffic", () => {
+  const net = [
+    { id: "i", name: "Internet", type: "internet" }, { id: "r", name: "router", type: "router" }, { id: "s", name: "switch", type: "switch" },
+    { id: "p", name: "pve", type: "proxmox", ip: "10.0.0.2" }, { id: "n", name: "NAS", type: "nas" }, { id: "v", name: "web", type: "vm" }, { id: "x", name: "lamp", type: "iot" },
+  ]
+  const wires = [
+    { id: "ir", source: "i", target: "r" }, { id: "rs", source: "r", target: "s" }, { id: "sp", source: "s", target: "p" },
+    { id: "ns", source: "n", target: "s" }, { id: "pv", source: "p", target: "v" }, { id: "sx", source: "s", target: "x" },
+  ]
+  const live = liveOf(net, [
+    { name: "PVE.lan", hostname: "pve", state: "ok", rx: 100, tx: 10 },
+    { name: "storage", ip: "10.0.0.9", state: "warn", rx: 50, tx: 5 },
+    { name: "nas", state: "ok", rx: 40, tx: 4 },
+    { name: "web", state: "ok", rx: 30, tx: 3 },
+  ])
+
+  it("matches devices by name, host name or address", () => {
+    expect(Object.keys(live).sort()).toEqual(["n", "p", "v"])
+    expect(live.p).toEqual({ state: "ok", rx: 100, tx: 10 })
+  })
+
+  it("gives each link the traffic of the side away from the Internet", () => {
+    const f = flows(net, wires, parents(net, wires), live)
+    expect(f.sp).toEqual({ to: "p", rx: 100, tx: 10 })
+    expect(f.ns).toEqual({ to: "n", rx: 40, tx: 4 })
+    expect(f.pv).toEqual({ to: "v", rx: 30, tx: 3 })
+    expect(f.rs).toEqual({ to: "s", rx: 140, tx: 14 })
+    expect(f.ir).toEqual({ to: "r", rx: 140, tx: 14 })
+    expect(f.sx).toBeUndefined()
+  })
+
+  it("survives a loop between switches", () => {
+    const loop = [...wires, { id: "s2", source: "s", target: "t" }, { id: "t2", source: "t", target: "r" }]
+    const f = flows([...net, { id: "t", name: "switch 2", type: "switch" }], loop, {}, live)
+    expect(f.rs.rx).toBe(140)
+  })
+
+  it("counts in bits per second", () => {
+    expect(rate(1_500_000)).toBe("12 Mb/s")
+    expect(rate(150_000)).toBe("1.2 Mb/s")
+    expect(rate(125_000_000, true)).toBe("1.0G")
+    expect(rate(50)).toBe("400 b/s")
   })
 })

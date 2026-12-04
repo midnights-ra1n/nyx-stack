@@ -102,10 +102,10 @@ async fn scan(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -
     Ok(Json(json!({"alive": alive, "at": now})))
 }
 
-/// Fleet health, EDF Tempo, CI/CD pipelines, the agents' facts or the plugs' draw from the
+/// Fleet health, EDF Tempo, CI/CD pipelines, the agents' facts or the plugs' draw (now or per day) from the
 /// linked monitor, `null` without a link.
 async fn from_monitor(_: Session, State(app): State<Arc<App>>, Path(what): Path<String>) -> ApiResult<Json<Value>> {
-    if !["overview", "tempo", "pipelines", "hosts", "power"].contains(&what.as_str()) {
+    if !["overview", "tempo", "pipelines", "hosts", "power", "power_days", "traffic"].contains(&what.as_str()) {
         return Err(ApiError::not_found());
     }
     Ok(Json(link::get(&app, &what).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?.unwrap_or(Value::Null)))
@@ -275,6 +275,15 @@ async fn put_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<St
         return Err(ApiError::not_found());
     }
     app.core.pb.set_setting(&key, &v).await?;
+    // A new link imports the fleet at once, then the timer keeps it in step.
+    if key == "link" {
+        let app = app.clone();
+        tokio::spawn(async move {
+            if let Err(e) = crate::sync::sync(&app).await {
+                eprintln!("monitor sync: {e:#}");
+            }
+        });
+    }
     Ok(Json(Value::Null))
 }
 

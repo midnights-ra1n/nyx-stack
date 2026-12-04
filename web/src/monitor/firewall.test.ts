@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { reach } from "./firewall"
+import { reach, sourceOf } from "./firewall"
 
 const rule = (r: any) => ({ action: "allow", proto: "", port: "", source: "", iface: "", comment: "", ...r })
 const fw = (rules: any[], default_in = "drop") => ({ active: true, default_in, rules })
@@ -20,6 +20,12 @@ describe("reach", () => {
     expect(reach(f, { proto: "tcp", port: 8080 })).toBe("blocked")
     expect(reach(f, { proto: "tcp", port: 3001, docker: true })).toBe("restricted")
     expect(reach({ ...fw([]), active: false }, { proto: "tcp", port: 9000, docker: true })).toBe("open")
+  })
+
+  it("reads the words for everyone as no source", () => {
+    for (const word of ["anywhere", "Anywhere", " anywhere ", "any", "all", "partout", "tout", "*"]) expect(sourceOf(word)).toBe("")
+    expect(sourceOf(" 192.168.1.0/24 ")).toBe("192.168.1.0/24")
+    expect(sourceOf("10.0.0.5")).toBe("10.0.0.5")
   })
 
   it("knows firewalld services and an inactive firewall", () => {

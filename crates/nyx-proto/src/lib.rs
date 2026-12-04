@@ -244,6 +244,17 @@ pub struct FirewallChange {
 }
 
 impl FirewallChange {
+    /// Trims what was typed, and reads the words that mean "everyone" as no source at
+    /// all: `anywhere`, `any`, `all`, `partout`, `tout` and `*`.
+    pub fn normalize(&mut self) {
+        let r = &mut self.rule;
+        r.port = r.port.trim().to_string();
+        r.source = r.source.trim().to_string();
+        if matches!(r.source.to_ascii_lowercase().as_str(), "anywhere" | "any" | "all" | "partout" | "tout" | "*") {
+            r.source.clear();
+        }
+    }
+
     /// What an added rule may hold. Everything ends up as arguments of a root command.
     pub fn check(&self) -> Result<(), &'static str> {
         let r = &self.rule;
@@ -272,7 +283,7 @@ impl FirewallChange {
             return Err("give a port, a source or both");
         }
         if !r.source.is_empty() && !net_ok(&r.source) {
-            return Err("source must be an IP address or a network such as 192.168.1.0/24");
+            return Err("source must be an IP address, a network such as 192.168.1.0/24, or anywhere");
         }
         if !r.comment.chars().all(|c| c.is_ascii_alphanumeric() || " -_.".contains(c)) || r.comment.len() > 64 {
             return Err("comment: letters, digits, spaces, - _ and . only");
@@ -579,6 +590,27 @@ mod tests {
         assert!(del("-A INPUT -j ACCEPT").is_ok() && del("").is_err() && del("a\nb").is_err());
         let docker = |chain: &str| FirewallChange { op: "add".into(), rule: FwRule { action: "deny".into(), port: "8080".into(), chain: chain.into(), ..FwRule::default() } }.check();
         assert!(docker("DOCKER-USER").is_ok() && docker("FORWARD").is_err());
+    }
+
+    #[test]
+    fn anywhere_is_no_source_at_all() {
+        let mut c = |port: &str, source: &str| FirewallChange {
+            op: "add".into(),
+            rule: FwRule { action: "allow".into(), proto: "tcp".into(), port: port.into(), source: source.into(), ..FwRule::default() },
+        };
+        for word in ["anywhere", "ANYWHERE", " Anywhere ", "any", "all", "partout", "tout", "*"] {
+            let mut change = c("443", word);
+            change.normalize();
+            assert_eq!(change.rule.source, "", "{word}");
+            assert!(change.check().is_ok(), "{word}");
+        }
+        let mut space = c(" 22 ", " 192.168.1.0/24 ");
+        space.normalize();
+        assert_eq!((space.rule.port.as_str(), space.rule.source.as_str()), ("22", "192.168.1.0/24"));
+        assert!(space.check().is_ok());
+        let mut none = c("", "anywhere");
+        none.normalize();
+        assert!(none.check().is_err(), "a rule for anyone still needs a port");
     }
 
     #[test]

@@ -53,8 +53,14 @@ Open port 8081 and create your account. Choose **Add host** and run the generate
 each machine to monitor.
 
 The manager and the agent have files as short: see
-[minimal compose files](docs/deployment.md#minimal-compose-files). Packages for Debian and
-RHEL, HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
+[minimal compose files](docs/deployment.md#minimal-compose-files). Without Docker, on
+Debian, Ubuntu, RHEL, Fedora or Alma, one command installs the packages:
+
+```sh
+curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh -s -- monitor
+```
+
+HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
 
 ## Features
 
@@ -99,11 +105,14 @@ RHEL, HTTPS, backups and updates are in the [deployment guide](docs/deployment.m
 - **Logs you can read:** time, level, service and message, repeats folded, and a live
   view of any host that stores nothing and costs nothing when nobody watches.
 - **Works on a phone:** every page is responsive and installable as a PWA. It refreshes
-  when you come back to the tab and stops polling while hidden.
+  when you come back to the tab and stops polling while hidden. Native iOS and macOS
+  clients, in SwiftUI with Liquid Glass, cover the monitor and the manager, with Home
+  Screen widgets on the phone: see [apple/README.md](apple/README.md).
 - **Long history, small database:** keep 30 to 365 days. Past a week, history is stored
   hour by hour, so a year takes about 3 MB per host.
-- **Local or shared database:** each server has its own built in. Or pick a shared
-  `nyx-db` at first start, and the monitor and the manager use one set of accounts.
+- **Built-in or external database:** each server has its own built in, with nothing to
+  install. Or pick the optional external `nyx-db` at first start, and the monitor and the
+  manager use one set of accounts. See [database.md](docs/database.md).
 - **Low disk writes:** live metrics stay in RAM. PocketBase gets one batch every five
   minutes, plus state changes when they happen.
 - **Low memory:** about 10 MB for an idle server, plus 43 MB for PocketBase. With 200
@@ -169,12 +178,14 @@ Both interfaces work as installable web apps.
 - [Deployment](docs/deployment.md): Docker, packages, HTTPS, linking, upgrades
 - [Cloudflare relay](docs/cloudflare.md): reach Nyx from anywhere through a Worker that only sees ciphertext, with uptime checks from the edge
 - [Configuration](docs/configuration.md): every environment variable
+- [Database](docs/database.md): the built-in one, and the optional external `nyx-db`
 - [Agent](docs/agent.md): install methods, host types, Ansible, what is collected
 - [Monitoring](docs/monitoring.md): probes, SNMP, alerts
 - [Status pages](docs/status-pages.md): public pages and wall displays
 - [Manager](docs/manager.md): inventory, IPAM, map, work
 - [Notifications](docs/notifications.md): channels, rules, templates
-- [Integrations](docs/integrations.md): Nextcloud, Tempo, Proxmox, Meross, MCP, passkeys
+- [Integrations](docs/integrations.md): Nextcloud, Tempo, Proxmox, Meross, Home Assistant, MCP, passkeys
+- [Home Assistant](docs/home-assistant.md): send any power plug Home Assistant knows to Nyx
 - [Grafana](docs/grafana.md): dashboards in five minutes, and every metric Nyx exposes
 - [Security](docs/security.md): trust model and hardening
 - [Troubleshooting](docs/troubleshooting.md)

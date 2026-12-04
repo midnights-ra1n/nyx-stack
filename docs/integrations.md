@@ -105,6 +105,9 @@ Monitor, **Settings, Integrations, Meross plugs**.
    follows the regional server your account lives on. Sign in again if the key stops working.
 2. **Add each plug** with a name, its **IP address** and its **MAC address**.
 
+With [Home Assistant](#home-assistant), there is nothing to set here: it sends its plugs
+itself.
+
 After that, plugs are read over the local network only, never through the Meross cloud. On
 every reading Nyx asks the plug for its MAC address and compares: if the address now belongs
 to another device, the plug is reported in the settings and skipped, rather than showing the
@@ -114,6 +117,24 @@ MAC, by an earlier version, is read without that check until you add it.
 The sign-in follows the protocol documented by the community
 [meross-iot](https://github.com/albertogeniola/MerossIot) project, and is not tested against a
 physical plug or account.
+
+### How precise the readings are
+
+Nyx reads each plug every 15 seconds and keeps the energy used between two readings, from
+the change in draw. The history stores, every five minutes, the mean draw over those five
+minutes: what was used, not a draw seen at that moment. Each plug's voltage and current are
+read too, and shown in the **Power plugs** dataset and in [Grafana](grafana.md).
+
+## Home Assistant
+
+Home Assistant can send Nyx every plug it knows, whatever the brand: Meross (through
+meross_lan), Shelly, TP-Link Tapo, Zigbee plugs. It sends their draw, energy counter, voltage
+and current as soon as they change, and Nyx counts energy from the plug's own counter when
+there is one. Install the Nyx integration by copying one folder into `custom_components`,
+then add it with the monitor's address and a token from **Settings, Integrations, Home
+Assistant**.
+
+Everything, from install to troubleshooting, is in [Home Assistant](home-assistant.md).
 
 ## NextDNS
 

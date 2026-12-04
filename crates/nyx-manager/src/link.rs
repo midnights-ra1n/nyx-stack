@@ -1,5 +1,5 @@
-//! Optional link to nyx-monitor, read-only: the fleet's health, EDF Tempo and the pipelines
-//! for the overview's panels. Monitored hosts stay out of the inventory and IPAM.
+//! Optional link to nyx-monitor, read-only: the fleet's health, EDF Tempo, the pipelines for
+//! the overview's panels, and the hosts `sync` imports into the inventory.
 
 use crate::App;
 use anyhow::{bail, Context};

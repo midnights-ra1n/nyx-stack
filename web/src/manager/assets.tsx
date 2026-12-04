@@ -139,16 +139,39 @@ export function DeviceBackups({ name }: { name: string }) {
 }
 
 const TEMPO_NAMES: Record<string, string> = { BLUE: "blue", WHITE: "white", RED: "red" }
+const TEMPO_BAR: Record<string, string> = { BLUE: "bg-info", WHITE: "bg-fg2", RED: "bg-crit" }
 
-/** The price of a kWh: one rate, or Tempo's three averaged over their days in a year (300 blue, 43 white, 22 red). */
+/** Tempo's price of a kWh on a day of that colour (BLUE, WHITE or RED, as RTE gives it), in peak or off-peak hours (22:00 to 06:00). A colour's single price, from before the split, stands for both. */
+export function tempoPrice(cfg: any, colour?: string | null, offPeak = false) {
+  const name = TEMPO_NAMES[colour ?? ""]
+  return name ? Number(cfg?.[`${name}_${offPeak ? "hc" : "hp"}`]) || Number(cfg?.[name]) || 0 : 0
+}
+/** A kWh drawn steadily over a day of that colour: 16 peak hours, 8 off-peak. */
+export const tempoDayPrice = (cfg: any, colour: string) => (tempoPrice(cfg, colour) * 16 + tempoPrice(cfg, colour, true) * 8) / 24
+/** The price of a kWh: one rate, or Tempo's averaged over a year of 300 blue, 43 white and 22 red days. */
 export function kwhPrice(cfg: any) {
-  if (cfg?.tempo) return ((Number(cfg.blue) || 0) * 300 + (Number(cfg.white) || 0) * 43 + (Number(cfg.red) || 0) * 22) / 365
+  if (cfg?.tempo) return (tempoDayPrice(cfg, "BLUE") * 300 + tempoDayPrice(cfg, "WHITE") * 43 + tempoDayPrice(cfg, "RED") * 22) / 365
   return Number(cfg?.price_kwh) || 0
 }
-/** Tempo's price of a kWh on a day of that colour (BLUE, WHITE or RED, as RTE gives it). */
-export const tempoPrice = (cfg: any, colour?: string | null) => Number(cfg?.[TEMPO_NAMES[colour ?? ""] ?? ""]) || 0
 /** Watts drawn all month long, in kWh. */
 export const kwhPerMonth = (watts: number) => (watts * 24 * 30.44) / 1000
+
+export interface EnergyDay { day: string; hp: number; hc: number }
+/** What a Tempo day cost: its peak and off-peak kWh at its colour's prices, or at the average price when its colour is unknown. */
+export function dayCost(cfg: any, d: EnergyDay, colour?: string) {
+  // shortcut: RTE gives the current season only, so older days take the yearly average; fetch past seasons if that matters.
+  return cfg?.tempo && colour ? d.hp * tempoPrice(cfg, colour) + d.hc * tempoPrice(cfg, colour, true) : (d.hp + d.hc) * kwhPrice(cfg)
+}
+/** Days summed per month, newest first. */
+export function byMonth(days: (EnergyDay & { cost: number })[]) {
+  const months = new Map<string, { month: string; hp: number; hc: number; cost: number }>()
+  for (const d of days) {
+    const m = months.get(d.day.slice(0, 7)) ?? { month: d.day.slice(0, 7), hp: 0, hc: 0, cost: 0 }
+    m.hp += d.hp; m.hc += d.hc; m.cost += d.cost
+    months.set(m.month, m)
+  }
+  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month))
+}
 
 /** What the homelab costs each month: power, measured or estimated, and subscriptions. */
 export function Costs() {
@@ -158,7 +181,12 @@ export function Costs() {
   const cfg = useApi("/api/settings/costs", { poll: false })
   // The year is averaged; the day itself costs what its colour says.
   const tempo = useApi<any>(cfg.data?.tempo ? "/api/monitor/tempo" : null, { poll: false })
-  const day = (colour?: string) => ({ colour: t(TEMPO_NAMES[colour ?? ""] ?? ""), p: money(tempoPrice(cfg.data, colour), cur), cost: money((watts * 24 / 1000) * tempoPrice(cfg.data, colour), cur) })
+  const history = useApi<EnergyDay[] | null>("/api/monitor/power_days", { poll: false })
+  const day = (colour: string) => ({ colour: t(TEMPO_NAMES[colour]), hp: money(tempoPrice(cfg.data, colour), cur), hc: money(tempoPrice(cfg.data, colour, true), cur), cost: money((watts * 24 / 1000) * tempoDayPrice(cfg.data, colour), cur) })
+  const colours: Record<string, string> = tempo.data?.days ?? {}
+  const days = (history.data ?? []).map((d) => ({ ...d, colour: colours[d.day], cost: dayCost(cfg.data, d, colours[d.day]) }))
+  const recent = days.slice(-31)
+  const top = Math.max(...recent.map((d) => d.cost), 0.01)
   const cur = cfg.data?.currency || "€"
   const price = kwhPrice(cfg.data)
   const live = power.data ?? []
@@ -175,7 +203,7 @@ export function Costs() {
   const watts = devices.reduce((n: number, d: any) => n + d.watts, 0) + unplugged.reduce((n: number, p: any) => n + p.watts, 0)
   const tile = "rounded-panel border border-line bg-surface px-4 py-3"
   return <>
-    <PageHeader title={t("Costs")} subtitle={t("{w} W drawn, {p} per kWh", { w: Math.round(watts), p: money(price, cur) })} onRefresh={() => { hw.reload(); subs.reload(); power.reload() }} />
+    <PageHeader title={t("Costs")} subtitle={t("{w} W drawn, {p} per kWh", { w: Math.round(watts), p: money(price, cur) })} onRefresh={() => { hw.reload(); subs.reload(); power.reload(); history.reload() }} />
     <Section>
       <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
         <div className={tile}><Stat label="Per month" value={money(energy + recurring, cur)} /></div>
@@ -185,7 +213,7 @@ export function Costs() {
       </div>
       {tempoPrice(cfg.data, tempo.data?.today) > 0 && (
         <p className="rounded-panel border border-line bg-surface px-4 py-2.5 text-fg2">
-          {t("Tempo today: {colour} day, {p} per kWh, {cost} for the day at this draw.", day(tempo.data.today))}
+          {t("Tempo today: {colour} day, {hp} per kWh in peak hours, {hc} off-peak, {cost} for the day at this draw.", day(tempo.data.today))}
           {tempoPrice(cfg.data, tempo.data.tomorrow) > 0 && ` ${t("Tomorrow: {colour} day, {cost}.", day(tempo.data.tomorrow))}`}
         </p>
       )}
@@ -205,6 +233,25 @@ export function Costs() {
             {unplugged.map((p: any) => <tr key={`plug${p.name}`}><Td className="text-fg2">{t("Plug {name}, no device", { name: p.name })}</Td><Td>{Math.round(p.watts)} W <span className="text-xs text-fg3">{t("measured")}</span></Td><Td className="text-fg2">{kwhPerMonth(p.watts).toFixed(1)}</Td><Td>{money(kwhPerMonth(p.watts) * price, cur)}</Td></tr>)}
           </Table>
         </Panel>
+        <Panel title={t("Electricity history")} flush help="What the Meross plugs measured, priced day by day. With EDF Tempo, each day costs its colour's prices, peak hours from 06:00 to 22:00 and off-peak from 22:00 to 06:00, as EDF counts them; days before the current season take the yearly average.">
+          <ErrorNote>{history.error}</ErrorNote>
+          {days.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No measurement yet. The history fills from the Meross plugs of the linked monitor.")}</Empty></div> : <>
+            <div className="flex h-24 items-end gap-0.5 px-4 pb-3">
+              {recent.map((d) => (
+                <div key={d.day} title={t("{day}: {kwh} kWh, {cost}", { day: fmt.date(d.day), kwh: (d.hp + d.hc).toFixed(1), cost: money(d.cost, cur) })}
+                  className={`min-w-0 flex-1 rounded-t-sm ${TEMPO_BAR[d.colour] ?? "bg-accent"}`} style={{ height: `${Math.max(2, (d.cost / top) * 100)}%` }} />
+              ))}
+            </div>
+            <Table head={["Month", "kWh", "Off-peak kWh", "Cost"]}>
+              {byMonth(days).map((m) => (
+                <tr key={m.month}>
+                  <Td className="font-medium">{new Date(`${m.month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Td>
+                  <Td>{(m.hp + m.hc).toFixed(1)}</Td><Td className="text-fg2">{m.hc.toFixed(1)}</Td><Td>{money(m.cost, cur)}</Td>
+                </tr>
+              ))}
+            </Table>
+          </>}
+        </Panel>
         <Panel title={t("Subscriptions")} flush>
           {subRows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No recurring cost. Add licences, domains or VPS under Licences and subscriptions.")}</Empty></div> : (
             <Table head={["Name", "Kind", "Per month"]}>
@@ -216,10 +263,13 @@ export function Costs() {
       <SettingForm title={t("Prices")} setting="costs" fields={[
         { key: "currency", label: "Currency", hint: "€ by default." },
         { key: "price_kwh", label: "Price of a kWh", type: "number", hint: "Taxes included, such as 0.2516." },
-        { key: "tempo", label: "EDF Tempo: use the three prices below", type: "checkbox" },
-        { key: "blue", label: "Tempo blue day, per kWh", type: "number" },
-        { key: "white", label: "Tempo white day, per kWh", type: "number" },
-        { key: "red", label: "Tempo red day, per kWh", type: "number", hint: "Averaged over a year of 300 blue, 43 white and 22 red days. Use the average of peak and off-peak hours of each colour." },
+        { key: "tempo", label: "EDF Tempo: use the prices below", type: "checkbox" },
+        { key: "blue_hp", label: "Tempo blue day, peak hours, per kWh", type: "number" },
+        { key: "blue_hc", label: "Tempo blue day, off-peak hours, per kWh", type: "number" },
+        { key: "white_hp", label: "Tempo white day, peak hours, per kWh", type: "number" },
+        { key: "white_hc", label: "Tempo white day, off-peak hours, per kWh", type: "number" },
+        { key: "red_hp", label: "Tempo red day, peak hours, per kWh", type: "number" },
+        { key: "red_hc", label: "Tempo red day, off-peak hours, per kWh", type: "number", hint: "Off-peak hours run from 22:00 to 06:00 and are counted on their own. The monthly estimate averages a year of 300 blue, 43 white and 22 red days." },
       ]} />
     </Section>
   </>

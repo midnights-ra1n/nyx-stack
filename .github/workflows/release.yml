@@ -109,6 +109,13 @@ jobs:
           cp dist/linux-arm64/nyx-mcp dist/packages/nyx-mcp-linux-aarch64
       - uses: actions/download-artifact@v4
         with: { pattern: mcp-*, path: dist/packages, merge-multiple: true }
+      # The server installer installs the release it is attached to.
+      - run: sed "s/@VERSION@/$VERSION/" packaging/install-server.sh > dist/packages/install-server.sh
+      # Unzipped into Home Assistant's custom_components, by hand.
+      - run: |
+          mkdir -p dist/ha && cp -r homeassistant/custom_components/nyx dist/ha/
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" dist/ha/nyx/manifest.json
+          (cd dist/ha && zip -qr ../packages/nyx-home-assistant.zip nyx -x '*/__pycache__/*')
       - run: cd dist/packages && sha256sum * > SHA256SUMS
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3

@@ -137,6 +137,8 @@ select.field {
 .map-pop { transform-box: fill-box; transform-origin: center; animation: nyx-pop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) var(--delay, 0ms) both; }
 .map-draw { animation: nyx-draw 0.6s ease-out var(--delay, 0ms) both; }
 .map-flow { animation: nyx-flow var(--flow, 1.8s) linear infinite, nyx-fade 0.4s ease-out var(--delay, 0ms) both; }
+.map-stream { animation: nyx-flow var(--flow, 1.8s) linear infinite; }
+.map-stream-back { animation: nyx-flow var(--flow, 1.8s) linear infinite reverse; }
 .map-ping { transform-box: fill-box; transform-origin: center; animation: nyx-ping 1.6s ease-out infinite; }
 .map-breathe { transform-box: fill-box; transform-origin: center; animation: nyx-breathe 3.2s ease-in-out infinite; }
 

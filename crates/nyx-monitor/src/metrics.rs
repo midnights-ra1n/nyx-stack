@@ -210,8 +210,15 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
         o.gauge("nyx_alerts_open", "Open alerts by severity.", &[("severity", sev)], st.alerts.values().filter(|a| a.severity == sev).count() as f64);
     }
 
-    for (plug, w) in &st.power {
-        o.gauge("nyx_power_watts", "Meross plug power draw.", &[("plug", plug)], *w);
+    let now = crate::power::now();
+    for (plug, p) in st.power.iter().filter(|(_, p)| p.live(now)) {
+        o.gauge("nyx_power_watts", "Plug power draw.", &[("plug", plug)], p.watts);
+        if let Some(v) = p.volts {
+            o.gauge("nyx_power_volts", "Plug voltage.", &[("plug", plug)], v);
+        }
+        if let Some(a) = p.amps {
+            o.gauge("nyx_power_amps", "Plug current.", &[("plug", plug)], a);
+        }
     }
     for plug in st.power_problems.keys() {
         o.gauge("nyx_power_plug_error", "1 when the Meross plug could not be read.", &[("plug", plug)], 1.0);

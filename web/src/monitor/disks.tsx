@@ -101,12 +101,17 @@ function Attention({ disks, smart, th }: { disks: any[]; smart: any[]; th: { war
   )
 }
 
+/** What storage needs a look at, without its own frame: for the overview panel and a dashboard card. */
+export function DiskAttention() {
+  const { data } = useApi("/api/storage")
+  return <Attention disks={data?.disks ?? []} smart={data?.smart ?? []} th={data?.thresholds ?? DEFAULT_TH} />
+}
+
 /** Block of the overview: what storage needs a look. */
 export function DiskHealth({ edit }: { edit: any }) {
-  const { data } = useApi("/api/storage")
   return (
     <Panel title={t("Disk health")} edit={edit} actions={[{ label: "Storage", onClick: () => navigate("/storage") }]}>
-      <Attention disks={data?.disks ?? []} smart={data?.smart ?? []} th={data?.thresholds ?? DEFAULT_TH} />
+      <DiskAttention />
     </Panel>
   )
 }

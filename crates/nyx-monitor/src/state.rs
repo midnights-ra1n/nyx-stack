@@ -497,7 +497,8 @@ pub struct State {
     pub thresholds: Thresholds,
     pub maintenance: Maintenance,
     pub last_check_day: i64,
-    pub power: HashMap<String, f64>,
+    /// Plugs by name, from Meross or Home Assistant.
+    pub power: HashMap<String, crate::power::Plug>,
     /// Plugs that could not be read, with the reason, by name.
     pub power_problems: HashMap<String, String>,
     /// Where nodes were placed on the map, by id. In memory as public pages read it.
@@ -720,9 +721,14 @@ impl App {
                         "body": {"probe": id, "t": t, "up": up, "total": total, "latency_ms": latency, "values": values}}));
                 }
             }
-            for (plug, watts) in &st.power {
-                reqs.push(json!({"method": "POST", "url": "/api/collections/power_samples/records", "body": {"plug": plug, "t": t, "watts": watts}}));
+            // The mean over the five minutes since the last flush, so a sample holds what was used.
+            for (plug, p) in st.power.iter_mut() {
+                if let Some(watts) = p.take_mean(5.0 / 60.0) {
+                    reqs.push(json!({"method": "POST", "url": "/api/collections/power_samples/records", "body": {"plug": plug, "t": t, "watts": watts}}));
+                }
             }
+            let at = crate::power::now();
+            st.power.retain(|_, p| at - p.at < 86400.0); // a plug removed for a day is forgotten
             if reporting > 0.0 {
                 st.add_fleet_point(FleetPoint { t: now.timestamp(), cpu: (cpu_sum / reporting) as f32, mem: (mem_sum / reporting) as f32 });
             }

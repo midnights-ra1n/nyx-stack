@@ -6,7 +6,7 @@ release: 1
 maintainer: nyx-stack contributors
 homepage: https://github.com/midnights-ra1n/nyx-stack
 license: ${LICENSE}
-description: Nyx management server
+description: Nyx management server, with its built-in database
 depends: [nyx-base]
 contents:
   - { src: "LICENSE", dst: "/usr/share/doc/nyx-manager/copyright" }

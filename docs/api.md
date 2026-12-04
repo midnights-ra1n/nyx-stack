@@ -75,7 +75,10 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/probes/{id}/series` | Session | Latency or SNMP history, `?metric=&range=` |
 | GET | `/api/integrations/tempo` | Session | EDF Tempo days |
 | POST | `/api/integrations/tempo/calendar` | Session | Send the season's Tempo days to the Nextcloud calendar. Returns `{"sent": n}` |
-| GET | `/api/integrations/power` | Session | Meross power, with `problems` for plugs that could not be read |
+| GET | `/api/updates` | Session | Pending packages of each host: `[{"id", "name", "packages": [{"name", "version", "security"}]}]` |
+| GET | `/api/integrations/power` | Session | Plugs drawing now (`name`, `watts`, `volts`, `amps`, `source`), with `problems` for Meross plugs that could not be read |
+| POST | `/api/integrations/power/push` | Home Assistant token | `{"plugs": [{"name", "watts", "kwh"?, "volts"?, "amps"?}]}`: readings from Home Assistant. `kwh` is a counter that only grows. An empty list checks the token |
+| POST | `/api/integrations/power/token` | Session | Create the Home Assistant token, replacing the old one |
 | POST | `/api/integrations/meross/login` | Session | `{email, password}`: signs in to Meross, keeps the account key and not the password |
 | POST | `/api/proxmox/test` | Session | Checks the Proxmox credentials, returns `{version}` |
 | GET | `/api/nextdns?days=7` | Session | NextDNS queries of the last 1–365 days: `{configured, days, total, blocked, times, series_total, series_blocked, top_blocked: [{domain, queries}]}`, cached 5 minutes |
@@ -93,7 +96,9 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/metrics` | Metrics token | Prometheus metrics for [Grafana](grafana.md) |
 | GET | `/api/link/hosts` | Link | Hosts for the manager |
 | GET | `/api/link/overview` | Link | Fleet health for the manager's dashboard |
-| GET | `/api/link/tempo` | Link | EDF Tempo summary for the manager's dashboard |
+| GET | `/api/link/tempo` | Link | EDF Tempo summary for the manager's dashboard, with the season's decided days in `days` |
+| GET | `/api/link/traffic` | Link | Each host's and agent-less guest's `state`, `rx` and `tx` (bytes per second), with `name`, `hostname`, `ip`, `kind` and `parent` (a name), for the live network map |
+| GET | `/api/link/power_days` | Link | Plugs' kWh per Tempo day over the last year: `[{"day", "hp", "hc"}]`, off-peak from 22:00 to 06:00 Paris time |
 | GET | `/api/link/pipelines` | Link | CI/CD pipelines for the manager's dashboard |
 | GET | `/api/link/results/{id}` | Link | Result of a command |
 | GET | `/install.sh` | Public | Agent installer |
@@ -115,8 +120,8 @@ refused while an update runs on that host.
 `firewall` takes `op` and `rule`. To add: `{"action": "firewall", "op": "add", "rule":
 {"action": "allow", "proto": "tcp", "port": "443", "source": "192.168.1.0/24"}}`, where
 `action` is `allow`, `deny` or `reject`, `proto` is `tcp`, `udp` or empty for both, `port`
-a number or a range such as `8000:8100`, and `source` an address or network, empty for
-anywhere. To remove: `"op": "delete"` with a rule as listed in the host's `firewall.rules`,
+a number or a range such as `8000:8100`, and `source` an address or network, empty or
+`anywhere` for everyone. To remove: `"op": "delete"` with a rule as listed in the host's `firewall.rules`,
 which is found again by its `raw` field. A rule with `"chain": "DOCKER-USER"` filters a port
 published by Docker. `"op": "save"` writes the live iptables rules to the boot file, and
 `"op": "persist"` installs `iptables-persistent` or `iptables-services` first. See
@@ -137,7 +142,7 @@ Each host in `/api/hosts` carries `reboot_required`, and `update` once one was s
 | GET | `/api/ipam/subnet/{id}` | Session | Calculator figures, addresses, nested subnets, free ranges and addresses known elsewhere but not recorded |
 | POST | `/api/ipam/scan/{id}` | Session | Ping an IPv4 subnet of /22 or smaller once. Stamps `last_seen` on recorded addresses that answer and returns `alive` |
 | GET | `/api/ipam/calc?cidr=` | Session | Subnet calculator for any prefix |
-| GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines` | Session | Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, `null` without a link |
+| GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines`, `/api/monitor/power_days`, `/api/monitor/traffic` | Session | Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, `null` without a link |
 | GET | `/api/map/export/{format}` | Session | `svg`, `drawio`, `mermaid`, `dot` or `json` |
 | POST | `/api/map/import` | Session | Add the inventory's devices and guests to the map, guests linked to what they run on |
 | GET, POST | `/api/tasks` | Session | List tasks, or create one |

@@ -6,7 +6,7 @@ release: 1
 maintainer: nyx-stack contributors
 homepage: https://github.com/midnights-ra1n/nyx-stack
 license: ${LICENSE}
-description: Optional shared database for the Nyx servers
+description: Nyx external database. Optional, shared by the monitor and the manager. Each server already embeds its own database
 contents:
   - { src: "LICENSE", dst: "/usr/share/doc/nyx-db/copyright" }
   - { src: "THIRD-PARTY.md", dst: "/usr/share/doc/nyx-db/THIRD-PARTY.md" }

@@ -52,6 +52,13 @@ const REACH: Record<Reach, { label: string; level: Level }> = {
 
 const empty = { action: "allow", proto: "tcp", port: "", source: "", comment: "", chain: "" }
 
+/** What the source field means: the words for "everyone" are no source at all, as that
+ * is how every firewall writes it (`Anywhere` in ufw, `any` in iptables). */
+export function sourceOf(text: string): string {
+  const s = text.trim()
+  return /^(anywhere|any|all|partout|tout|\*)$/i.test(s) ? "" : s
+}
+
 /** Whether the rules come back after a restart, and what to do when they do not. */
 function Saving({ fw, send }: { fw: any; send: (op: string, rule: any, what: string) => void }) {
   if (fw.backend === "ufw" || fw.backend === "firewalld") {
@@ -89,7 +96,7 @@ export function FirewallPanel({ id, fw, name, onSent }: { id: string; fw: any; n
   const published = form.port ? fw.listening?.find((l: any) => l.docker && portMatches(form.port, l.port) && (!form.proto || form.proto === l.proto)) : undefined
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
-    const rule = { ...form, chain: published ? DOCKER : "" }
+    const rule = { ...form, port: form.port.trim(), source: sourceOf(form.source), chain: published ? DOCKER : "" }
     if (!published && form.action !== "allow" && (!form.port || portMatches(form.port, 22)) && !await ask(t("This can block SSH to {name}. Nyx can still undo it, as the agent does not need SSH. Continue?", { name }), { action: "Add rule", danger: true })) return
     send("add", rule, published ? t("Rule for {process} sent.", { process: published.process }) : "Rule sent.").then(() => setForm(empty))
   }
@@ -136,7 +143,7 @@ export function FirewallPanel({ id, fw, name, onSent }: { id: string; fw: any; n
             <Select label="Protocol" value={form.proto} onChange={(e) => setForm({ ...form, proto: e.target.value })} options={[{ value: "tcp", label: "TCP" }, { value: "udp", label: "UDP" }, { value: "", label: "Both" }]} />
             {field("port", "Port", { placeholder: "443 or 8000:8100", inputMode: "numeric", className: "font-mono" })}
             {field("source", "Source", { placeholder: "anywhere, or 192.168.1.0/24", className: "font-mono" })}
-            <Button type="submit" variant="primary" disabled={(!form.port && !form.source) || (!fw.active && !published)}>{t("Add rule")}</Button>
+            <Button type="submit" variant="primary" disabled={(!form.port.trim() && !sourceOf(form.source)) || (!fw.active && !published)}>{t("Add rule")}</Button>
           </div>
           {published && <p className="text-[13px] text-fg2">{t("Port published by Docker for")} <b>{published.process}</b>{t(": Docker skips the host rules, so this one goes in DOCKER-USER. To let only some sources in, allow them, then drop the port for everyone.")}</p>}
         </form>

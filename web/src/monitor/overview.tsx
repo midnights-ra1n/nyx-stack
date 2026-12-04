@@ -1,25 +1,37 @@
-import { RectangleGroupIcon } from "@heroicons/react/24/outline"
+import { BoltIcon, CircleStackIcon, CommandLineIcon, CubeIcon, DocumentTextIcon, RectangleGroupIcon, ShieldCheckIcon, SignalIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, Gauge, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, TimeSeries, Variable, Mono } from "../ui/components"
 import { fmt, type Level, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, navigate } from "../ui/shell"
 import { Dashboard } from "../ui/dashboard"
-import { BASIC_KINDS } from "../ui/widgets"
+import { BASIC_KINDS, type CardKind } from "../ui/widgets"
 import { DATASETS } from "./datasets"
 import { PRESETS } from "./presets"
 import { METRIC_KIND } from "./metric-chart"
-import { DiskHealth } from "./disks"
+import { DiskAttention, DiskHealth } from "./disks"
 import { HostIcon, hostType } from "./hosts"
 import { averages, GroupsModal, inScope, scopeOptions } from "./groups"
 import { combine, type Metric, pointsOf, slotFor } from "./metrics"
-import { RecentLogs } from "./logs"
+import { RecentLogRows, RecentLogs } from "./logs"
 import { StoragePanel } from "./storage-tree"
 import { PipelineList } from "../ui/pipelines"
 import { TempoTiles } from "../ui/tempo"
-import { NextDnsPanel } from "../ui/nextdns"
+import { NextDns, NextDnsPanel } from "../ui/nextdns"
 import { t, tn } from "../ui/i18n"
 
-const KINDS = { metrics: METRIC_KIND, ...BASIC_KINDS }
+// A card is a panel already: each of these shows its content alone, never a panel of its own.
+const KINDS: Record<string, CardKind> = {
+  metrics: METRIC_KIND,
+  ...BASIC_KINDS,
+  nextdns: { label: "NextDNS", icon: ShieldCheckIcon, hint: "Queries and blocked queries, with a period to pick. The API key is set in Settings.", body: () => <NextDns /> },
+  probes: { label: "Probes", icon: SignalIcon, hint: "State and latency of each probe.", body: () => <ProbeList /> },
+  pipelines: { label: "Pipelines", icon: CommandLineIcon, hint: "State of the latest CI/CD run of each repository.", body: () => <PipelineRows /> },
+  containers: { label: "Stopped containers", icon: CubeIcon, hint: "Docker containers that are not running, and their host.", body: () => <StoppedList /> },
+  power: { label: "Power", icon: BoltIcon, hint: "Total draw of the plugs, from Meross or Home Assistant.", body: () => <PowerCard /> },
+  tempo: { label: "EDF Tempo", icon: BoltIcon, hint: "Today's colour, tomorrow's, and the days left this season.", body: () => <TempoCard /> },
+  disks: { label: "Disk health", icon: CircleStackIcon, hint: "SMART health, temperature and remaining life of the disks.", body: () => <DiskAttention /> },
+  logs: { label: "Recent logs", icon: DocumentTextIcon, hint: "The latest warnings and errors the agents sent.", flush: true, body: () => <RecentLogRows /> },
+}
 const sevLevel = (s: string): Level => (s === "crit" ? "crit" : s === "warn" ? "warn" : s === "info" ? "info" : "ok")
 export const hostLevel = (s: string): Level => (s === "off" ? "off" : (s as Level))
 
@@ -79,31 +91,68 @@ function ByGroup({ hosts, scope, onPick, th, edit }: { hosts: any[]; scope: stri
   )
 }
 
+/** The probes and their latency, for the overview panel and for a card. */
+function ProbeList() {
+  const { data } = useApi<any[]>("/api/probes")
+  return data?.length ? (
+    <ul className="divide-y divide-line">{data.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{p.name}</span><Status cell level={p.up == null ? "off" : p.up ? "ok" : "crit"} label={p.up ? `${p.latency_ms.toFixed(0)} ms` : p.up == null ? "Pending" : "Down"} /></li>)}</ul>
+  ) : <Empty>{t("No probes yet.")}</Empty>
+}
+
 /** Block of the overview. It fetches its own data, so that it costs nothing while hidden. */
 function Probes({ edit }: { edit: any }) {
-  const { data } = useApi<any[]>("/api/probes")
   return (
     <Panel title={t("Probes")} edit={edit} actions={[{ label: "Network", onClick: () => navigate("/network") }]}>
-      {data?.length ? <ul className="divide-y divide-line">{data.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{p.name}</span><Status cell level={p.up == null ? "off" : p.up ? "ok" : "crit"} label={p.up ? `${p.latency_ms.toFixed(0)} ms` : p.up == null ? "Pending" : "Down"} /></li>)}</ul> : <Empty>{t("No probes yet.")}</Empty>}
+      <ProbeList />
     </Panel>
   )
+}
+
+/** The last run of each pipeline, for the overview panel and for a card. */
+function PipelineRows() {
+  const { data } = useApi<any[]>("/api/pipelines")
+  return <PipelineList rows={data ?? []} />
 }
 
 function PipelinesPanel({ edit }: { edit: any }) {
-  const { data } = useApi<any[]>("/api/pipelines")
   return (
     <Panel title={t("Pipelines")} edit={edit} actions={[{ label: "Pipelines", onClick: () => navigate("/pipelines") }]}>
-      <PipelineList rows={data ?? []} />
+      <PipelineRows />
     </Panel>
   )
 }
 
-function StoppedContainers({ edit }: { edit: any }) {
+function PowerCard() {
+  const { data } = useApi<any>("/api/integrations/power")
+  return <Stat label="Total draw" value={`${(data?.total ?? 0).toFixed(0)} W`} sub={t("{n} plugs", { n: data?.plugs?.length ?? 0 })} />
+}
+
+/** The colours of the day and the season left, for the overview panel and for a card. */
+function TempoBody({ tempo, error }: { tempo: any; error?: string }) {
+  if (error) return <ErrorNote>{error}</ErrorNote>
+  if (!tempo) return <Empty>{t("Loading…")}</Empty>
+  if (!tempo.configured) return <Empty>{t("Add your RTE API keys in Settings.")}</Empty>
+  return <TempoTiles tempo={tempo} className="auto-rows-[112px]" />
+}
+
+function TempoCard() {
+  const { data, error } = useApi("/api/integrations/tempo", { poll: false })
+  return <TempoBody tempo={data} error={error} />
+}
+
+/** Docker containers that are not running, for the overview panel and for a card. */
+function StoppedList() {
   const { data } = useApi<any[]>("/api/containers")
   const stopped = data?.filter((c) => c.state !== "running") ?? []
+  return stopped.length ? (
+    <ul className="divide-y divide-line">{stopped.map((c) => <li key={c.host_id + c.name} className="flex justify-between gap-3 py-2"><Mono>{c.name}</Mono><span className="text-fg3">{c.host}</span></li>)}</ul>
+  ) : <Empty>{t("Everything is running.")}</Empty>
+}
+
+function StoppedContainers({ edit }: { edit: any }) {
   return (
     <Panel title={t("Stopped containers")} edit={edit} actions={[{ label: "All containers", onClick: () => navigate("/containers") }]}>
-      {stopped.length ? <ul className="divide-y divide-line">{stopped.map((c) => <li key={c.host_id + c.name} className="flex justify-between gap-3 py-2"><Mono>{c.name}</Mono><span className="text-fg3">{c.host}</span></li>)}</ul> : <Empty>{t("Everything is running.")}</Empty>}
+      <StoppedList />
     </Panel>
   )
 }
@@ -229,7 +278,7 @@ export function Overview() {
 function TempoPanel({ tempo, error, edit }: { tempo: any; error?: string; edit: any }) {
   return (
     <Panel title={t("EDF Tempo")} edit={edit}>
-      {error ? <ErrorNote>{error}</ErrorNote> : !tempo ? <Empty>{t("Loading…")}</Empty> : !tempo.configured ? <Empty>{t("Add your RTE API keys in Settings.")}</Empty> : <TempoTiles tempo={tempo} className="auto-rows-[112px]" />}
+      <TempoBody tempo={tempo} error={error} />
     </Panel>
   )
 }

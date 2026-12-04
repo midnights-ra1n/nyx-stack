@@ -378,11 +378,13 @@ The first time you open a server, it asks where to keep its data:
 | **Local** | Inside this server | Its own | Nothing |
 | **Remote** | On a `nyx-db` server | Shared with the other server, if it connects too | `nyx-db`, reachable from the server |
 
-To go remote, install `nyx-db` where the data should live, then enter its URL, email and
-password on both servers: `/etc/nyx/db.env` holds the last two with packages. On a
-public network put it behind an HTTPS reverse proxy, because the screen refuses plain
-HTTP to a public address. The second server finds the accounts already there and shows
-the sign-in page. Passkeys stay bound to the address they were created on.
+**Local** is the default and needs nothing: each server embeds its own database. The
+external database is optional: [database.md](database.md) explains how to install
+`nyx-db`, keep it private, connect the servers, move data to it, update and back it up.
+In short, install `nyx-db` where the data should live, then enter its URL, email and
+password on both servers: `/etc/nyx/db.env` holds the last two with packages. The second
+server finds the accounts already there and shows the sign-in page. Passkeys stay bound
+to the address they were created on.
 
 Upgrade `nyx-db` first: it applies new schema changes that the servers rely on.
 
@@ -418,11 +420,11 @@ the [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
 | Package | Contents | Install it for |
 | --- | --- | --- |
-| `nyx-base` | `nyx-notify`, the updater | Any server: it is required, and packages do not pull it from a repository |
-| `nyx-monitor` | The monitor with its database, and agent binaries for both architectures | Monitoring |
-| `nyx-manager` | The manager with its database | Management |
-| `nyx-db` | The optional shared database, on its own | One login across both servers |
+| `nyx-monitor` | The monitor with its built-in database, and agent binaries for both architectures | Monitoring |
+| `nyx-manager` | The manager with its built-in database | Management |
+| `nyx-db` | The [external database](database.md), on its own. Optional | One login across both servers |
 | `nyx-agent` | The agent alone | Each host, see [agent.md](agent.md#installing) |
+| `nyx-base` | `nyx-notify` and the updater, shared by both servers. Not a database | Nothing: the installer adds it to every server |
 
 Files are named after the version and the architecture:
 
@@ -431,10 +433,31 @@ Files are named after the version and the architecture:
 | Debian, Ubuntu | `nyx-monitor_1.3.0-1_amd64.deb` | `nyx-monitor_1.3.0-1_arm64.deb` |
 | RHEL, Fedora, Alma | `nyx-monitor-1.3.0-1.x86_64.rpm` | `nyx-monitor-1.3.0-1.aarch64.rpm` |
 
-### 1. Download and verify
+### 1. Install
 
-Take the latest version from the releases page, and swap `nyx-monitor` for what you want.
-On Debian or Ubuntu:
+One command, as root. Pick the roles: `monitor`, `manager`, both, and `db` only for the
+[external database](database.md):
+
+```sh
+curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh -s -- monitor
+curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh -s -- monitor manager
+```
+
+The installer:
+
+- picks `.deb` or `.rpm` and the architecture of the machine;
+- downloads the packages of its own release, with `nyx-base`, and checks each one against
+  the release's `SHA256SUMS`;
+- installs them with `apt` or `dnf`, which also installs what they need (`curl`, `tar`,
+  `gzip`, and `procps` and `iproute` when available).
+
+`latest` is the stable channel. For a beta, take `install-server.sh` from that release's
+page instead. Read the script before running it if you prefer: it is short.
+
+#### Without the installer
+
+For a machine without internet access, or to see each step. Take the latest version from
+the releases page, and swap `nyx-monitor` for what you want. On Debian or Ubuntu:
 
 ```sh
 VERSION=1.3.0 ARCH=amd64    # or arm64
@@ -454,9 +477,7 @@ curl -fsSLO "$BASE/SHA256SUMS"
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-Each file must print `OK`.
-
-### 2. Install
+Each file must print `OK`. Then install them together:
 
 ```sh
 sudo apt install ./nyx-base_*.deb ./nyx-monitor_*.deb      # Debian, Ubuntu
@@ -464,11 +485,12 @@ sudo dnf install ./nyx-base-*.rpm ./nyx-monitor-*.rpm      # RHEL, Fedora, Alma
 ```
 
 Keep the `./`: without it the package manager looks for the name in its repositories.
-Install `nyx-base` in the same command, because it is a dependency of both servers.
+Install `nyx-base` in the same command: both servers need it, and there is no repository
+to fetch it from.
 
 The first install creates the `nyx` user and `/var/lib/nyx`, then starts the services.
 
-### 3. Set the public URL
+### 2. Set the public URL
 
 The server starts on `http://localhost:8081`, which is no use to agents. Set the URL
 people and agents reach it on, then restart:
@@ -481,7 +503,7 @@ sudo systemctl restart nyx-monitor
 Use `/etc/nyx/manager.env` and `nyx-manager` for the manager. Every option is in
 [configuration.md](configuration.md#servers), and these files are read at each start.
 
-### 4. Check it, then open it
+### 3. Check it, then open it
 
 ```sh
 systemctl status nyx-monitor               # active (running)
@@ -497,7 +519,7 @@ then you create your account. With `nyx-db`, its email and password are in
 sudo cat /etc/nyx/db.env
 ```
 
-### 5. Open the firewall
+### 4. Open the firewall
 
 Only what users and agents need, see [Ports](#ports). With a reverse proxy on the same
 machine, open 443 instead and [bind Nyx to localhost](#https).
@@ -553,7 +575,7 @@ On the machine, the same steps are in `/var/log/nyx/update.log`, and the details
 
 The snapshot is named after the package and the version it was taken from, for example
 `nyx-monitor-1.0.0-1-20261127-100000.tar.gz`. To put it back, install that version's
-packages again as in [Download and verify](#1-download-and-verify), then:
+packages again as in [Without the installer](#without-the-installer), then:
 
 ```sh
 sudo systemctl stop nyx-monitor
@@ -565,8 +587,8 @@ sudo systemctl start nyx-monitor
 The same goes for `nyx-manager` and `nyx-db`, with their own directory. Remove
 `pb_data.failed` once everything works.
 
-To update by hand, download the new files as above and install them with the same
-command. Services restart by themselves, and your settings and data stay. Upgrade `nyx-db`
+To update by hand, run the [installer](#1-install) of the new release again, or download
+the new files and install them as above. Services restart by themselves, and your settings and data stay. Upgrade `nyx-db`
 first if you use it.
 
 Agents update themselves from the monitor, once a day at the hour set in **Settings,
@@ -627,7 +649,10 @@ monitor.example.com {
    When that URL is the monitor's [Cloudflare relay](cloudflare.md#6-the-managers-link-to-the-monitor),
    add the monitor's relay key too.
 
-Creating a new token replaces the old one.
+Creating a new token replaces the old one. Once the link is saved, the manager imports the
+monitor's hosts into its inventory: a first sync runs at once, then every five minutes.
+Bare metal and Proxmox hosts become hardware, VMs, VPS and containers virtual assets, and
+only the fields still empty are filled, so nothing typed by hand is overwritten.
 
 ## Backups
 

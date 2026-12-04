@@ -224,8 +224,12 @@ complete their records:
 A machine is matched to a record by its name or hostname. **Add** creates the record;
 **Complete** fills only the fields still empty, so nothing typed by hand is overwritten.
 **Add N disks** records the disks SMART reports on a device as components, once each (by
-serial number). **Add and complete all** does it for every row. Nothing is copied unless
-you press a button: the monitor's hosts never enter the inventory by themselves.
+serial number). **Add and complete all** does it for every row.
+
+The monitor's hosts also enter the inventory on their own: saving the link imports them
+at once, and a sync every five minutes creates the new ones and completes the empty
+fields of the known ones. Nothing typed by hand is overwritten. Discovery stays the place
+to sweep the Proxmox cluster by hand and to record the disks SMART reports.
 
 ## Licences and subscriptions
 
@@ -263,12 +267,23 @@ What the homelab costs each month and each year:
 - **Subscriptions**: the monthly share of each [licence or subscription](#licences-and-subscriptions).
 
 Enter the price of a kWh under **Prices** on the same page, and the currency. With **EDF
-Tempo** ticked, the price is the average of the blue, white and red prices over a year of
-300 blue, 43 white and 22 red days; use the average of peak and off-peak hours of each
-colour. That average is right for a year, not for a given month: winter holds every red
-day. So, with a [linked monitor](deployment.md#linking-manager-and-monitor), the page
-also tells today's colour and price, and what the day costs at the current draw, and the
-same for tomorrow once RTE has published it.
+Tempo** ticked, enter the peak and off-peak price of each colour. Off-peak hours run from
+22:00 to 06:00, and a Tempo day from 06:00 to 06:00, as EDF counts them; the times are
+taken in Paris, whatever the server's time zone. A colour's single price from an older
+version stands for both. The monthly estimate averages a year of 300 blue, 43 white and
+22 red days, with 16 peak and 8 off-peak hours each. That average is right for a year,
+not for a given month: winter holds every red day. So, with a
+[linked monitor](deployment.md#linking-manager-and-monitor), the page also tells today's
+colour and prices, and what the day costs at the current draw, and the same for tomorrow
+once RTE has published it.
+
+**Electricity history** prices what the Meross plugs measured, day by day, as far back as
+the monitor's retention keeps it: a bar per day for the last month, coloured by its Tempo
+colour, and a row per month with its kWh, its off-peak kWh and its cost. Each day costs
+its own colour's peak and off-peak prices. RTE gives the colours of the current season
+only (from 1 September), so earlier days take the yearly average; without Tempo, every
+day takes the single price. Devices with only an average draw are left out of the
+history, which counts what was measured.
 
 ## Labels
 
@@ -575,6 +590,29 @@ panels, PDUs and Docker services are left out, as they are on no network. A devi
 on the map, by name, is not added twice. The first import arranges the map; later ones put
 new devices in free spots and leave the rest alone, so press **Arrange** when you want
 them tidied.
+
+### Live traffic
+
+With a [linked monitor](deployment.md#linking-manager-and-monitor), **Live traffic**, under
+the map, shows what flows through the network, refreshed with the page:
+
+- Each device the monitor knows, by name, host name or address, gets a dot in the colour of
+  its state, and its card shows what it receives (↓) and sends (↑), in bits per second. An
+  offline device has a dashed border.
+- Dots run along the links, blue toward the device for what it receives and green away from
+  it for what it sends, thicker and faster as the traffic grows. Links between machines and
+  network gear show the rate in the middle.
+- A link to a switch, a router or the Internet carries the sum of the devices behind it,
+  further from the Internet. Nothing measures the gear itself, so traffic between two
+  devices behind the same switch is counted on the links above it too: read those rates as
+  an upper bound.
+- Select a device or a link for its figures in the side panel.
+- **Add the monitored hosts missing from the map** creates a device for each host or
+  Proxmox guest the monitor knows and the map does not show, linked to its Proxmox host
+  when that is on the map. Press **Arrange** afterwards to place them.
+
+The tree and by-type views take the states too. Untick **Live traffic** for a still map;
+the choice is kept on this device.
 
 ### Devices and links
 

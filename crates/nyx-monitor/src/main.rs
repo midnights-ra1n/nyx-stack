@@ -12,6 +12,7 @@ mod link;
 mod metrics;
 mod pages;
 mod pipelines;
+mod power;
 mod probes;
 mod snmp;
 mod state;
@@ -66,6 +67,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(link::router(app.clone()))
         .merge(metrics::router(app.clone()))
         .merge(integrations::router(app.clone()))
+        .merge(power::router(app.clone()))
         .merge(pages::router(app.clone()))
         .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
         .fallback(web::spa::<Ui>)
@@ -94,7 +96,8 @@ fn spawn_loops(app: Arc<App>) {
     task!(5, "probes", |a: Arc<App>| async move { probes::tick(&a).await });
     task!(60, "probe reload", |a: Arc<App>| async move { probes::reload(&a).await });
     task!(pipelines::EVERY_S, "pipelines", |a: Arc<App>| async move { pipelines::tick(&a).await });
-    task!(60, "meross", |a: Arc<App>| async move { integrations::poll_power(&a).await });
+    // Often, so the energy between two readings follows the draw closely.
+    task!(15, "meross", |a: Arc<App>| async move { integrations::poll_power(&a).await });
     task!(3600, "beta agents", |a: Arc<App>| async move { ingest::refresh_beta_agents(&a).await });
     task!(300, "nextdns", |a: Arc<App>| async move { pages::refresh_nextdns(&a).await });
     task!(3600, "tempo", |a: Arc<App>| async move { integrations::tempo_tick(&a).await });
