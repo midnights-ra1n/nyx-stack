@@ -353,7 +353,7 @@ docker compose up -d
 ```
 
 The image tag picks the [channel](#release-channels): `stable`, `beta` or a fixed version
-such as `1.3.0` (`NYX_VERSION` in `.env` with the full file). To go back after a bad update, set the previous version and run the same two
+such as `1.4.0` (`NYX_VERSION` in `.env` with the full file). To go back after a bad update, set the previous version and run the same two
 commands. Restore a backup too if the new version changed the database.
 
 With a shared database, update `db` first. **Check on GitHub** in the UI still tells you
@@ -430,8 +430,8 @@ Files are named after the version and the architecture:
 
 | | x86_64 | arm64 |
 | --- | --- | --- |
-| Debian, Ubuntu | `nyx-monitor_1.3.0-1_amd64.deb` | `nyx-monitor_1.3.0-1_arm64.deb` |
-| RHEL, Fedora, Alma | `nyx-monitor-1.3.0-1.x86_64.rpm` | `nyx-monitor-1.3.0-1.aarch64.rpm` |
+| Debian, Ubuntu | `nyx-monitor_1.4.0-1_amd64.deb` | `nyx-monitor_1.4.0-1_arm64.deb` |
+| RHEL, Fedora, Alma | `nyx-monitor-1.4.0-1.x86_64.rpm` | `nyx-monitor-1.4.0-1.aarch64.rpm` |
 
 ### 1. Install
 
@@ -460,7 +460,7 @@ For a machine without internet access, or to see each step. Take the latest vers
 the releases page, and swap `nyx-monitor` for what you want. On Debian or Ubuntu:
 
 ```sh
-VERSION=1.3.0 ARCH=amd64    # or arm64
+VERSION=1.4.0 ARCH=amd64    # or arm64
 BASE=https://github.com/midnights-ra1n/nyx-stack/releases/download/v$VERSION
 for p in nyx-base nyx-monitor; do curl -fsSLO "$BASE/${p}_$VERSION-1_$ARCH.deb"; done
 curl -fsSLO "$BASE/SHA256SUMS"
@@ -470,7 +470,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 On RHEL, Fedora or Alma:
 
 ```sh
-VERSION=1.3.0 ARCH=x86_64   # or aarch64
+VERSION=1.4.0 ARCH=x86_64   # or aarch64
 BASE=https://github.com/midnights-ra1n/nyx-stack/releases/download/v$VERSION
 for p in nyx-base nyx-monitor; do curl -fsSLO "$BASE/$p-$VERSION-1.$ARCH.rpm"; done
 curl -fsSLO "$BASE/SHA256SUMS"
