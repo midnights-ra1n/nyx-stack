@@ -21,6 +21,9 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.35), value: store.phase)
         .task { await store.bootstrap() }
+        // Large text, up to the accessibility sizes the layouts still hold.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .onOpenURL { store.open($0) }
         .sheet(isPresented: $store.showSettings) {
             SettingsView()
         }
@@ -28,6 +31,7 @@ struct RootView: View {
 }
 
 struct SplashView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var breathe = false
 
     var body: some View {
@@ -36,29 +40,32 @@ struct SplashView: View {
                 .scaleEffect(breathe ? 1.04 : 0.97)
                 .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: breathe)
             Text("Nyx")
-                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .scaledFont(size: 34, weight: .bold, design: .rounded)
                 .foregroundStyle(NyxColor.fg)
             Text("Homelab, monitoring et inventaire")
-                .font(.system(size: 13))
+                .scaledFont(size: 13)
                 .foregroundStyle(NyxColor.fg3)
             ProgressView()
                 .tint(NyxColor.accent)
                 .padding(.top, 6)
         }
-        .onAppear { breathe = true }
+        .onAppear { breathe = !reduceMotion }
     }
 }
 
+/// The tabs. Which ones show depends on the servers set: five at most, as the tab bar holds.
 enum AppTab: Hashable, CaseIterable {
-    case overview, hosts, probes, map, manager
+    case overview, hosts, probes, map, inventory, network, work
 
     var title: String {
         switch self {
-        case .overview: return "Aperçu"
-        case .hosts: return "Hôtes"
-        case .probes: return "Sondes"
-        case .map: return "Carte"
-        case .manager: return "Manager"
+        case .overview: return String(localized: "Aperçu")
+        case .hosts: return String(localized: "Hôtes")
+        case .probes: return String(localized: "Sondes")
+        case .map: return String(localized: "Carte")
+        case .inventory: return String(localized: "Inventaire")
+        case .network: return String(localized: "Réseau")
+        case .work: return String(localized: "Tâches")
         }
     }
 
@@ -67,15 +74,28 @@ enum AppTab: Hashable, CaseIterable {
         case .overview: return "square.grid.2x2.fill"
         case .hosts: return "server.rack"
         case .probes: return "dot.radiowaves.left.and.right"
-        case .map: return "network"
-        case .manager: return "shippingbox.fill"
+        case .map: return "point.3.connected.trianglepath.dotted"
+        case .inventory: return "shippingbox.fill"
+        case .network: return "network"
+        case .work: return "checklist"
+        }
+    }
+
+    /// Monitor and manager: the map moves under Hôtes and the network under Inventaire.
+    static func shown(monitor: Bool, manager: Bool) -> [AppTab] {
+        switch (monitor, manager) {
+        case (true, true): return [.overview, .hosts, .probes, .inventory, .work]
+        case (false, true): return [.overview, .inventory, .network, .work]
+        default: return [.overview, .hosts, .probes, .map]
         }
     }
 }
 
 struct MainTabs: View {
     @Environment(NyxStore.self) private var store
-    @State private var selection: AppTab = .overview
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var tabs: [AppTab] { AppTab.shown(monitor: store.showsMonitor, manager: store.showsManager) }
 
     @ViewBuilder private func content(_ tab: AppTab) -> some View {
         switch tab {
@@ -83,66 +103,40 @@ struct MainTabs: View {
         case .hosts: HostsView()
         case .probes: ProbesView()
         case .map: MapView()
-        case .manager: InventoryView()
+        case .inventory: InventoryView()
+        case .network: NetworkView()
+        case .work: WorkView()
         }
     }
 
     var body: some View {
-        Group {
-            #if os(macOS)
-            NavigationSplitView {
-                List {
-                    ForEach(AppTab.allCases, id: \.self) { tab in
-                        Button {
-                            selection = tab
-                        } label: {
-                            Label(tab.title, systemImage: tab.icon)
-                                .font(.system(size: 13, weight: selection == tab ? .semibold : .regular))
-                                .foregroundStyle(selection == tab ? NyxColor.accent : NyxColor.fg2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(selection == tab ? NyxColor.accent.opacity(0.14) : Color.clear)
-                        )
-                    }
-                }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-                .background(NyxBackdrop())
-                .navigationTitle("Nyx")
-                .frame(minWidth: 196)
-            } detail: {
-                content(selection)
-                    .frame(minWidth: 720, minHeight: 540)
+        @Bindable var store = store
+        TabView(selection: $store.tab) {
+            ForEach(tabs, id: \.self) { tab in
+                Tab(tab.title, systemImage: tab.icon, value: tab) { content(tab) }
             }
-            #else
-            TabView(selection: $selection) {
-                Tab(AppTab.overview.title, systemImage: AppTab.overview.icon, value: AppTab.overview) {
-                    content(.overview)
-                }
-                Tab(AppTab.hosts.title, systemImage: AppTab.hosts.icon, value: AppTab.hosts) {
-                    content(.hosts)
-                }
-                Tab(AppTab.probes.title, systemImage: AppTab.probes.icon, value: AppTab.probes) {
-                    content(.probes)
-                }
-                Tab(AppTab.map.title, systemImage: AppTab.map.icon, value: AppTab.map) {
-                    content(.map)
-                }
-                Tab(AppTab.manager.title, systemImage: AppTab.manager.icon, value: AppTab.manager) {
-                    content(.manager)
-                }
-            }
-            .tint(NyxColor.accent)
-            .tabBarMinimizeBehavior(.never)
-            #endif
         }
-        .task(id: store.refreshSeconds) {
+        .tint(NyxColor.accent)
+        .tabBarMinimizeBehavior(.never)
+        .onChange(of: tabs, initial: true) { _, now in
+            if !now.contains(store.tab) { store.tab = .overview }
+        }
+        // A scanned label or a nyx:// link: the record opens above whatever tab is on screen.
+        .sheet(item: $store.openedItem) { ref in
+            NavigationStack {
+                ItemDetailView(ref: ref)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Fermer") { store.openedItem = nil }
+                        }
+                    }
+            }
+            .presentationBackground(NyxColor.bgDeep)
+        }
+        // Polls only while the app is on screen: no work, no network in the background.
+        .task(id: "\(store.refreshSeconds)-\(scenePhase == .active)") {
             let seconds = store.refreshSeconds
-            guard seconds > 0 else { return }
+            guard seconds > 0, scenePhase == .active else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(seconds))
                 if Task.isCancelled { break }
@@ -162,7 +156,7 @@ struct SettingsToolbar: ToolbarContent {
                 isPresented = true
             } label: {
                 Image(systemName: "gearshape.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
             }
             .accessibilityLabel("Réglages")
         }

@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The bundled pages only: the home page, the settings, the offline page and the sidebar of the main window, and the about window. Pages served by the monitor and the manager get no IPC: no capability names a remote URL.",
+  "windows": [
+    "main",
+    "about"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

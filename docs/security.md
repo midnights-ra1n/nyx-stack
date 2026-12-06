@@ -37,6 +37,23 @@ edge probes. The full list of what it can and cannot see, and the limits, are in
 - The UI sends a strict Content Security Policy and loads nothing from third parties.
   Fonts, icons and scripts are all served by Nyx.
 
+## API tokens
+
+Scripts and other apps call the API with a personal token, `Authorization: Bearer nyx_…`,
+made in **Settings → Security** ([api.md](api.md#from-another-app)):
+
+- 192 random bits, stored only as a SHA-256, with the first and last characters kept to tell
+  tokens apart. Revoking deletes the hash, so it stops at once.
+- **Read only** tokens are refused anything but `GET` and `HEAD`, by the same code that
+  checks every request.
+- No token reaches what hands out secrets or credentials: settings, backups, install lines
+  and agent keys, the Proxmox console, the password, passkeys, and the MCP, link, metrics,
+  Home Assistant and API tokens, also through `/api/c/`. A leaked token cannot make itself
+  a new one, nor outlive its revocation.
+- An expiry date is suggested (90 days); a token without one lasts until revoked.
+- No CORS headers are sent, so a page on another site cannot use a token stored in a browser.
+- Over plain HTTP a token travels in clear: the settings say so.
+
 ## HTTPS gating
 
 MCP checks the public URL and that the request really came over TLS, either directly

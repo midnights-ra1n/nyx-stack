@@ -1,0 +1,234 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "%lld %%" : {},
+    "%lld alerte%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld alert%@"
+          }
+        }
+      }
+    },
+    "%lld%% CPU" : {},
+    "%lld/%lld" : {},
+    "Alertes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alerts"
+          }
+        }
+      }
+    },
+    "ALERTES OUVERTES" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OPEN ALERTS"
+          }
+        }
+      }
+    },
+    "Aperçu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overview"
+          }
+        }
+      }
+    },
+    "Aspect" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        }
+      }
+    },
+    "Aucun hôte en ligne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No host online."
+          }
+        }
+      }
+    },
+    "CHARGE DES HÔTES" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HOST LOAD"
+          }
+        }
+      }
+    },
+    "Conteneurs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Containers"
+          }
+        }
+      }
+    },
+    "CPU" : {},
+    "Hôtes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosts"
+          }
+        }
+      }
+    },
+    "Hôtes en ligne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosts online"
+          }
+        }
+      }
+    },
+    "HÔTES EN LIGNE" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HOSTS ONLINE"
+          }
+        }
+      }
+    },
+    "Hôtes, alertes et charge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosts, alerts and load"
+          }
+        }
+      }
+    },
+    "L'état du homelab, sans ouvrir l'application." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The homelab's state, without opening the app."
+          }
+        }
+      }
+    },
+    "Les alertes ouvertes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The open alerts"
+          }
+        }
+      }
+    },
+    "Les chiffres apparaissent après le premier rafraîchissement." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Figures show after the first refresh."
+          }
+        }
+      }
+    },
+    "Les hôtes les plus chargés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The busiest hosts"
+          }
+        }
+      }
+    },
+    "Les hôtes, les alertes et la charge de ton homelab, mis à jour par l'application." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your homelab's hosts, alerts and load, updated by the app."
+          }
+        }
+      }
+    },
+    "LES PLUS CHARGÉS" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BUSIEST"
+          }
+        }
+      }
+    },
+    "NYX" : {},
+    "Nyx" : {},
+    "Ouvre Nyx" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens Nyx"
+          }
+        }
+      }
+    },
+    "RAM" : {},
+    "Rien à signaler." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to report."
+          }
+        }
+      }
+    },
+    "Sondes HS" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probes down"
+          }
+        }
+      }
+    },
+    "Température élevée sur pve-01" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High temperature on pve-01"
+          }
+        }
+      }
+    },
+    "VM" : {}
+  },
+  "version" : "1.0"
+}

@@ -101,6 +101,7 @@ values can be shown in numbers and gauges, for instance a UPS charge.
 | Accent colour | Any colour. Text on it switches between dark and light to stay readable |
 | Logo | PNG, JPEG, WebP or SVG up to 256 KB, stored in the page |
 | Notice | A banner for maintenance or an ongoing incident, in three styles |
+| Flashing | Walls only, in its own panel: who flashes, how fast, how often and which elements may. See *Flashing alarms* below |
 | Refresh | 5 s to 1 hour |
 | Zoom | Scales the whole page. Use 2 for a 4K screen |
 
@@ -150,6 +151,66 @@ theme and refresh, a status page fills the screen like a wall while it is shown,
 draft is skipped until it is published. The screen only needs
 the first wall's link: its key opens the pages of its rotation, so ticking another wall
 shows that wall's alerts on this screen.
+
+**Flashing alarms.** As on a defibrillator, what needs someone now flashes on a wall: hard
+on and off, the same way everywhere. Lit, an alarm shows its colour behind dark text; off,
+its colour on its soft background. A big number has no background: off, its digits
+are in its colour, as the text of the state tiles; lit, they turn to the main text colour. Both states read at 4.5:1 or more in every theme, so the text
+stays readable at any moment. In a text panel or the notice, `[blink]text[/blink]` flashes
+in the colour of the text around it and `[alarm]text[/alarm]` flashes red, such as
+`UPS [alarm]on battery[/alarm]`.
+
+Every alarm of the screen follows one clock, set on the time of day: they all flash
+together, and two screens side by side flash together too. The clock only wakes when an
+alarm turns on or off. Pausing the wall stops every flash, and a browser set to reduce
+motion shows alarms lit, without flashing. Status pages never flash.
+
+The **Flashing** panel, under **Appearance** on a wall, sets the rest.
+
+*Who flashes, how fast and how often.* Each line sets a speed:
+
+| Speed | Meaning |
+| --- | --- |
+| Never flashes | Stays still, as on a status page |
+| Lit, without flashing | Always shows lit |
+| Every 4 seconds, every 2 seconds | Slow flashes, for what can wait |
+| Once a second, 1.5 times a second | |
+| Twice a second, 2.5 times a second | Fast flashes, for what cannot |
+
+The fastest stays under the three flashes a second that can trigger seizures. A speed that
+flashes then has a rhythm: **Continuously**, or **3 flashes every** 5, 10 or 30 seconds or
+every minute, still in between. A burst must end before the next one: 3 flashes every 2
+seconds take 6 seconds, so that speed has no burst every 5 seconds.
+
+The first two lines are the levels. **Critical states** flash once a second and
+**Warnings** never, unless set otherwise. **Add a speed for** adds a line for a kind of
+alert (not responding, CPU, memory, swap, disk space, temperature, SMART, failed services,
+containers, VPN tunnels, updates, restart required, probe down, certificate expiring, SNMP
+reading, failed pipeline), a host or a probe. The most precise wins: a host or probe, then
+its kind of alert, then its level. A tile follows its host or probe; an alert follows its
+host or probe, else its kind. So with warnings left still, a line for SMART at *Twice a
+second* makes a failing disk flash anyway, and a lab host at *Never flashes* never does.
+`[blink]` text follows critical states, or once a second when those never flash; `[alarm]`
+text is a critical state.
+
+**Like a medical monitor** sets critical states to twice a second and warnings to every 2
+seconds. IEC 60601-1-8, the standard for alarms of medical equipment such as defibrillators
+and patient monitors, wants high-priority alarms to flash 1.4 to 2.8 times a second and
+medium-priority ones 0.4 to 0.8 times.
+
+*What may flash* keeps elements still whatever their speed: the overall state, the state
+in the header, the notice, the state tiles, the open alerts, the big numbers, the
+*Ongoing* of incidents, and `[blink]` and `[alarm]` text.
+
+The page sent to the screen carries the speed of each tile and alert, never the id of a
+host or probe.
+
+**Small screens.** A 7-inch panel (800 × 480 or 1024 × 600, such as a Raspberry Pi
+touch display) is a wall like any other. Start the page from **A small 7-inch screen**:
+the overall state, three big numbers, the state tiles and the open alerts, large enough
+to read at arm's length. On any screen up to 640 pixels high, the header, panel titles,
+gaps and tiles tighten so the panels keep their room. On a touch screen, swipe left or
+right to turn the pages of a rotation.
 
 **Pausing a wall.** The pause button in the header stops everything: the data is no
 longer fetched, and pages and long lists stop turning, so you can read what is on screen.

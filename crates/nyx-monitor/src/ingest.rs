@@ -98,7 +98,7 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
     app.reconcile(&format!("offline:{id}"), vec![]).await?;
     app.reconcile(&format!("host:{id}:"), wanted).await?;
     if let (true, true, Some((n, security))) = (applied.new_updates, tell_updates, pending_updates) {
-        notify::emit(&app.core, "update", "info", &format!("{name}: {n} updates available"), &format!("{security} security updates"), &name).await;
+        notify::emit(&app.core, "update", "info", &format!("{name}: {n} updates available"), &if security > 0 { format!("{security} security updates") } else { "No security update among them.".into() }, &name).await;
     }
     Ok(applied.first)
 }

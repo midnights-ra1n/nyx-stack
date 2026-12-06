@@ -13,6 +13,8 @@ struct MapView: View {
     @State private var hostPath: String?
     @State private var infoNode: MapNode?
     @State private var fitted = false
+    /// Set when the map opens in a sheet from Hôtes: a Close button stands in for the gear.
+    var onClose: (() -> Void)?
 
     private var sketch: SketchData { buildSketch(store.mapNodes) }
 
@@ -21,6 +23,9 @@ struct MapView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
+                    if store.signedOut.contains(.monitor) {
+                        LinkServerRow(role: .monitor)
+                    }
                     header
                     legend
                     mapSurface
@@ -34,7 +39,13 @@ struct MapView: View {
             .navigationTitle("Carte")
             .nyxTitle(inline: false)
             .refreshable { await store.refresh() }
-            .toolbar { SettingsToolbar(isPresented: $store.showSettings) }
+            .toolbar {
+                if let onClose {
+                    ToolbarItem(placement: .cancellationAction) { Button("Fermer", action: onClose) }
+                } else {
+                    SettingsToolbar(isPresented: $store.showSettings)
+                }
+            }
             .navigationDestination(item: $hostPath) { id in
                 HostDetailView(hostID: id)
             }
@@ -50,32 +61,32 @@ struct MapView: View {
     // MARK: Header
 
     private var header: some View {
-        GlassPanel(padding: 16, radius: 24) {
+        Card() {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("\(store.mapNodes.count) nœuds")
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 20, weight: .semibold, design: .rounded)
                             .foregroundStyle(NyxColor.fg)
                         Text("Proxmox, VM, conteneurs et liens")
-                            .font(.system(size: 11.5))
+                            .scaledFont(size: 11.5)
                             .foregroundStyle(NyxColor.fg3)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         HStack(spacing: 5) {
                             StatusDot(level: alertLevel, size: 6)
-                            Text(alertLevel == .ok ? "Nominal" : "À surveiller")
-                                .font(.system(size: 10, weight: .semibold))
+                            Text(alertLevel == .ok ? String(localized: "Nominal") : String(localized: "À surveiller"))
+                                .scaledFont(size: 10, weight: .semibold)
                                 .foregroundStyle(alertLevel == .ok ? NyxColor.ok : NyxColor.warn)
                         }
                         Text("dernière carte \(Fmt.clock(store.lastUpdated))")
-                            .font(.system(size: 9))
+                            .scaledFont(size: 9)
                             .foregroundStyle(NyxColor.fg3)
                     }
                 }
                 if store.mapNodes.isEmpty {
-                    EmptyNote(icon: "point.3.connected.trianglepath.dotted", text: "Aucun nœud : ajoutez des hôtes ou des sondes.")
+                    EmptyNote(icon: "point.3.connected.trianglepath.dotted", text: String(localized: "Aucun nœud : ajoutez des hôtes ou des sondes."))
                 }
             }
         }
@@ -96,7 +107,7 @@ struct MapView: View {
                             .fill(HostGlyph.tint(kind))
                             .frame(width: 6, height: 6)
                         Text(HostGlyph.label(kind))
-                            .font(.system(size: 10.5, weight: .medium))
+                            .scaledFont(size: 10.5, weight: .medium)
                             .foregroundStyle(NyxColor.fg2)
                     }
                     .padding(.horizontal, 9)
@@ -108,6 +119,7 @@ struct MapView: View {
             .padding(.vertical, 2)
         }
         .scrollIndicators(.hidden)
+        .nyxBleed()
     }
 
     private var legendKinds: [String] {
@@ -122,10 +134,8 @@ struct MapView: View {
         let data = sketch
         return GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                RoundedRectangle(cornerRadius: NyxMetrics.radius, style: .continuous)
                     .fill(Color.white.opacity(0.022))
-                NyxGrid(spacing: 24, opacity: 0.16)
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 SketchCanvas(
                     sketch: data,
                     scale: scale,
@@ -139,9 +149,9 @@ struct MapView: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: NyxMetrics.radius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                RoundedRectangle(cornerRadius: NyxMetrics.radius, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -184,7 +194,7 @@ struct MapView: View {
             }
             .overlay(alignment: .topLeading) {
                 Text("pinch pour zoomer · glisser pour déplacer")
-                    .font(.system(size: 9))
+                    .scaledFont(size: 9)
                     .foregroundStyle(NyxColor.fg3.opacity(0.8))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -203,11 +213,11 @@ struct MapView: View {
     private func mapButton(_ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .bold))
+                .scaledFont(size: 11, weight: .bold)
                 .foregroundStyle(NyxColor.fg2)
                 .frame(width: 32, height: 32)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.nyxSecondary)
         .clipShape(Circle())
     }
 
@@ -358,12 +368,12 @@ private struct MapNodeCard: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: HostGlyph.icon(node.type))
-                    .font(.system(size: 10, weight: .semibold))
+                    .scaledFont(size: 10, weight: .semibold)
                     .foregroundStyle(tint)
                     .frame(width: 20, height: 20)
                     .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text(node.label)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .scaledFont(size: 11.5, weight: .semibold)
                     .foregroundStyle(NyxColor.fg)
                     .lineLimit(1)
                 Spacer(minLength: 2)
@@ -371,11 +381,11 @@ private struct MapNodeCard: View {
             }
             HStack(spacing: 4) {
                 Text(HostGlyph.label(node.type))
-                    .font(.system(size: 8.5, weight: .medium))
+                    .scaledFont(size: 8.5, weight: .medium)
                     .foregroundStyle(NyxColor.fg3)
                 if let first = node.detail?.values.first {
                     Text("· \(first.1)")
-                        .font(.system(size: 8.5, design: .monospaced))
+                        .scaledFont(size: 8.5, design: .monospaced)
                         .foregroundStyle(NyxColor.fg3)
                         .lineLimit(1)
                 }
@@ -385,7 +395,10 @@ private struct MapNodeCard: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
         .frame(width: 152, height: 66, alignment: .leading)
-        .glassEffect(.regular.tint(tint.opacity(0.08)), in: .rect(cornerRadius: 16))
+        // A box of the diagram: its size is fixed, so its text keeps the default size.
+        .dynamicTypeSize(.large)
+        .background(NyxColor.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(tint.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
@@ -404,15 +417,15 @@ private struct MapNodeSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    GlassPanel(padding: 16) {
+                    Card(padding: 16) {
                         HStack(spacing: 12) {
                             IconBadge(systemName: HostGlyph.icon(node.type), tint: HostGlyph.tint(node.type), size: 42)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(node.label)
-                                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 18, weight: .semibold, design: .rounded)
                                     .foregroundStyle(NyxColor.fg)
                                 Text(HostGlyph.label(node.type))
-                                    .font(.system(size: 10.5))
+                                    .scaledFont(size: 10.5)
                                     .foregroundStyle(NyxColor.fg3)
                             }
                             Spacer()
@@ -420,7 +433,7 @@ private struct MapNodeSheet: View {
                         }
                     }
                     if let details = node.detail, !details.values.isEmpty {
-                        GlassPanel(title: "Détails", icon: "info.circle") {
+                        Card(title: String(localized: "Détails"), icon: "info.circle") {
                             VStack(spacing: 9) {
                                 ForEach(details.values.indices, id: \.self) { index in
                                     InfoRow(label: details.values[index].0, value: details.values[index].1)

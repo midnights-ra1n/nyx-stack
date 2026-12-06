@@ -105,9 +105,13 @@ HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
 - **Logs you can read:** time, level, service and message, repeats folded, and a live
   view of any host that stores nothing and costs nothing when nobody watches.
 - **Works on a phone:** every page is responsive and installable as a PWA. It refreshes
-  when you come back to the tab and stops polling while hidden. Native iOS and macOS
-  clients, in SwiftUI with Liquid Glass, cover the monitor and the manager, with Home
-  Screen widgets on the phone: see [apple/README.md](apple/README.md).
+  when you come back to the tab and stops polling while hidden. A native iOS client, in
+  SwiftUI with Liquid Glass, covers the monitor and the manager, with Home Screen
+  widgets: see [apple/README.md](apple/README.md).
+- **Desktop app:** Windows, macOS and Linux (x86_64 and arm64; Debian, Fedora, Arch and
+  NixOS packages) get one window for the monitor and the
+  manager, the same menu bar on all three, a tray icon, start at login and native
+  notifications. It shows the web interface itself: see [desktop.md](docs/desktop.md).
 - **Long history, small database:** keep 30 to 365 days. Past a week, history is stored
   hour by hour, so a year takes about 3 MB per host.
 - **Built-in or external database:** each server has its own built in, with nothing to
@@ -184,6 +188,7 @@ Both interfaces work as installable web apps.
 - [Status pages](docs/status-pages.md): public pages and wall displays
 - [Manager](docs/manager.md): inventory, IPAM, map, work
 - [Notifications](docs/notifications.md): channels, rules, templates
+- [Desktop app](docs/desktop.md): Windows, macOS and Linux, with native notifications
 - [Integrations](docs/integrations.md): Nextcloud, Tempo, Proxmox, Meross, Home Assistant, MCP, passkeys
 - [Home Assistant](docs/home-assistant.md): send any power plug Home Assistant knows to Nyx
 - [Grafana](docs/grafana.md): dashboards in five minutes, and every metric Nyx exposes

@@ -6,6 +6,7 @@ swiftc -Onone \
   Nyx/Design/Theme.swift \
   Nyx/Net/APIClient.swift \
   Nyx/Net/NyxClient.swift \
+  Nyx/Net/Inventory.swift \
   tools/DecodeCheck.swift \
   -o /tmp/nyx-decode-check
 /tmp/nyx-decode-check

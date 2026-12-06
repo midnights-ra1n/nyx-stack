@@ -10,7 +10,10 @@ import { setRelayKey } from "./relay"
 // Router: the app has few, flat routes; history API is all it needs.
 const subscribe = (l: () => void) => { addEventListener("popstate", l); return () => removeEventListener("popstate", l) }
 export const usePath = () => useSyncExternalStore(subscribe, () => location.pathname)
-export const navigate = (to: string) => { history.pushState(null, "", to); dispatchEvent(new PopStateEvent("popstate")) }
+let go = (to: string) => { history.pushState(null, "", to); dispatchEvent(new PopStateEvent("popstate")) }
+export const navigate = (to: string) => go(to)
+/** Where links lead on a page outside a server's own app: the desktop app's home. */
+export const setNavigate = (f: (to: string) => void) => { go = f }
 
 export function Link({ to, className, children, ...p }: { to: string; className?: string; children: ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>) {
   return <a href={to} {...p} className={className} onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(to) } }}>{children}</a>
@@ -70,12 +73,12 @@ function SideEntry({ item, path }: { item: NavItem; path: string }) {
   )
 }
 
-/** 240 px sidebar, 72 px icon rail from 640 to 1023 px. */
+/** 240 px sidebar, 72 px icon rail from 640 to 1023 px; none in the desktop app, which has its own. */
 function Sidebar({ nav, path }: { nav: NavConfig; path: string }) {
   const version = useApi<{ version: string }>("/api/system/version", { poll: false }).data?.version
   const [folded, setFolded] = useStored<string[]>("nyx.nav.folded", [])
   return (
-    <aside className="fixed inset-y-0 left-0 z-10 flex w-[240px] flex-col gap-6 border-r border-line bg-sidebar px-4 py-4 max-lg:w-[72px] max-lg:px-3 max-sm:hidden">
+    <aside className="fixed inset-y-0 left-0 z-10 flex w-[240px] flex-col gap-6 border-r border-line bg-sidebar px-4 py-4 max-lg:w-[72px] max-lg:px-3 max-sm:hidden desktop:hidden">
       <Link to="/" className="flex h-10 items-center gap-3 px-1 max-lg:justify-center"><Logo className="size-7" /><span className="flex flex-col max-lg:sr-only"><span className="text-base leading-5 font-medium">{nav.name}</span><span className="text-xs text-fg3">{t(nav.role)}{version && <> · <span className="font-mono text-[11px]">v{version}</span></>}</span></span></Link>
       <nav className="flex flex-1 flex-col gap-6 overflow-y-auto" aria-label={t("Main")}>
         {nav.groups.map((g) => {
@@ -155,7 +158,7 @@ function Palette({ nav, onClose }: { nav: NavConfig; onClose: () => void }) {
 /** Search on the left; how the fleet is doing and the language on the right. */
 function TopBar({ nav, onPalette }: { nav: NavConfig; onPalette: () => void }) {
   return (
-    <div className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b border-line bg-bg/85 px-6 backdrop-blur max-sm:hidden">
+    <div className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b border-line bg-bg/85 px-6 backdrop-blur max-sm:hidden desktop:flex">
       <Search />
       <button type="button" onClick={onPalette} className="hidden h-9 items-center gap-2 rounded-control border border-line px-3 text-[13px] text-fg3 hover:border-line2 hover:text-fg2 lg:flex">
         {t("Go to")}<kbd className="rounded border border-line2 px-1.5 text-xs">{mac ? "⌘K" : "Ctrl K"}</kbd>
@@ -192,7 +195,7 @@ function BottomBar({ nav, path, onCustomize }: { nav: NavConfig; path: string; o
           </div>
         </>
       )}
-      <nav aria-label={t("Main")} className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(64px+env(safe-area-inset-bottom))] border-t border-line bg-sidebar pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav aria-label={t("Main")} className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(64px+env(safe-area-inset-bottom))] border-t border-line bg-sidebar pb-[env(safe-area-inset-bottom)] sm:hidden desktop:hidden">
         {tabs.map((t) => <Tab key={t.to} label={t.label} icon={t.icon} active={!more && isActive(path, t.to)} badge={t.badge} onClick={() => { setMore(false); navigate(t.to) }} />)}
         <Tab label="More" icon={EllipsisHorizontalIcon} active={more} aria-expanded={more} onClick={() => setMore(!more)} />
       </nav>
@@ -202,6 +205,12 @@ function BottomBar({ nav, path, onCustomize }: { nav: NavConfig; path: string; o
 
 const Customize = createContext<{ editing: boolean; setEditing: (v: boolean) => void; register: (on: boolean) => void }>({ editing: false, setEditing() {}, register() {} })
 export const useCustomize = () => useContext(Customize)
+
+/** The Customize switch for a page shown without the app's frame. */
+export function CustomizeArea({ children }: { children: ReactNode }) {
+  const [editing, setEditing] = useState(false)
+  return <Customize.Provider value={{ editing, setEditing, register() {} }}>{children}</Customize.Provider>
+}
 
 function RefreshControl({ onRefresh }: { onRefresh?: () => void }) {
   const ms = useRefresh()
@@ -386,11 +395,11 @@ function Authed({ useNav, route, customizable }: { useNav: () => NavConfig; rout
     <NavContext.Provider value={nav}>
     <Customize.Provider value={{ editing, setEditing, register }}>
       <Sidebar nav={nav} path={path} />
-      <header className="sticky top-0 z-10 flex h-[calc(56px+env(safe-area-inset-top))] items-end justify-between border-b border-line bg-sidebar px-4 pt-[env(safe-area-inset-top)] sm:hidden">
+      <header className="sticky top-0 z-10 flex h-[calc(56px+env(safe-area-inset-top))] items-end justify-between border-b border-line bg-sidebar px-4 pt-[env(safe-area-inset-top)] sm:hidden desktop:hidden">
         <Link to="/" className="flex h-14 items-center gap-3"><Logo className="size-7" /><span className="text-base font-medium">{nav.name}</span></Link>
         <Link to="/search" aria-label={t("Search")} className="flex size-14 items-center justify-center text-fg2"><MagnifyingGlassIcon className="size-5" aria-hidden /></Link>
       </header>
-      <main className="pb-16 pl-[240px] max-lg:pl-[72px] max-sm:pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:pl-0">
+      <main className="pb-16 pl-[240px] max-lg:pl-[72px] max-sm:pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:pl-0 desktop:pb-16 desktop:pl-0">
         <TopBar nav={nav} onPalette={() => setPalette(true)} />
         <div className="px-6 pt-5 max-sm:px-4 max-sm:pt-4"><OfflineNote />{route(path)}</div>
       </main>

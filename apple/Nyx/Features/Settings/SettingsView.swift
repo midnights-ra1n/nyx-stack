@@ -3,7 +3,6 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(NyxStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
 
     @State private var server = ""
     @State private var manager = ""
@@ -11,7 +10,7 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
 
     private var refreshChoices: [Choice<Int>] {
-        [Choice(id: 5, label: "5 s"), Choice(id: 15, label: "15 s"), Choice(id: 30, label: "30 s"), Choice(id: 60, label: "1 min"), Choice(id: 0, label: "Arrêt")]
+        [Choice(id: 5, label: String(localized: "5 s")), Choice(id: 15, label: String(localized: "15 s")), Choice(id: 30, label: String(localized: "30 s")), Choice(id: 60, label: String(localized: "1 min")), Choice(id: 0, label: String(localized: "Arrêt"))]
     }
 
     var body: some View {
@@ -21,11 +20,8 @@ struct SettingsView: View {
                     identity
                     connection
                     refresh
-                    if !store.isDemo {
-                        demoCard
-                    } else {
-                        demoNotice
-                    }
+                    language
+                    demoCard
                     about
                 }
                 .padding(.horizontal, 16)
@@ -59,32 +55,36 @@ struct SettingsView: View {
     }
 
     private var identity: some View {
-        GlassPanel(padding: 18, radius: 28) {
+        Card(padding: NyxMetrics.heroPadding) {
             HStack(spacing: 14) {
-                NyxMark(size: 54, showsGlow: false)
+                NyxMark(size: 54)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Nyx")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .scaledFont(size: 20, weight: .bold, design: .rounded)
                         .foregroundStyle(NyxColor.fg)
-                    Text(store.email ?? "Non connecté")
-                        .font(.system(size: 11.5))
+                    Text(store.email ?? String(localized: "Non connecté"))
+                        .scaledFont(size: 11.5)
                         .foregroundStyle(NyxColor.fg3)
                         .lineLimit(1)
                 }
                 Spacer()
                 StatusPill(
                     level: store.isDemo ? .info : store.phase == .ready ? .ok : .off,
-                    text: store.isDemo ? "Démo" : store.phase == .ready ? "Connecté" : "Hors ligne"
+                    text: store.isDemo ? String(localized: "Démo") : store.phase == .ready ? String(localized: "Connecté") : String(localized: "Hors ligne")
                 )
             }
         }
     }
 
     private var connection: some View {
-        GlassPanel(title: "Connexion", icon: "network", tint: NyxColor.info) {
+        Card(title: String(localized: "Connexion"), icon: "network", tint: NyxColor.info) {
             VStack(alignment: .leading, spacing: 12) {
-                field(title: "Monitoring", placeholder: "http://192.168.1.10:8081", text: $server)
-                field(title: "Manager (optionnel)", placeholder: "http://192.168.1.10:8082", text: $manager)
+                field(.monitor, placeholder: String(localized: "http://192.168.1.10:8081"), text: $server)
+                field(.manager, placeholder: String(localized: "http://192.168.1.10:8082"), text: $manager)
+                Text("L'un, l'autre ou les deux. Une adresse saisie dans le mauvais champ est remise à sa place.")
+                    .scaledFont(size: 11.5)
+                    .foregroundStyle(NyxColor.fg3)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Button {
                     saving = true
@@ -97,13 +97,13 @@ struct SettingsView: View {
                     HStack(spacing: 7) {
                         if saving { ProgressView().controlSize(.small).tint(NyxColor.accentInk) }
                         Text("Enregistrer et reconnecter")
-                            .font(.system(size: 13, weight: .semibold))
+                            .scaledFont(size: 13, weight: .semibold)
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.nyxPrimary)
                 .tint(NyxColor.accent)
-                .disabled(saving || server.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(saving || (server + manager).trimmingCharacters(in: .whitespaces).isEmpty)
 
                 if let error = store.errorMessage {
                     ErrorNote(text: error)
@@ -113,24 +113,35 @@ struct SettingsView: View {
                     confirmSignOut = true
                 } label: {
                     Label("Se déconnecter", systemImage: "rectangle.portrait.and.arrow.right")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .scaledFont(size: 12.5, weight: .medium)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.nyxSecondary)
                 .controlSize(.large)
             }
         }
     }
 
-    private func field(title: String, placeholder: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            SectionLabel(text: title)
+    private func state(_ role: ServerRole) -> (NyxLevel, String)? {
+        if store.isDemo || store.address(role).isEmpty { return nil }
+        return store.signedOut.contains(role) ? (.warn, "À reconnecter") : (.ok, "Connecté")
+    }
+
+    private func field(_ role: ServerRole, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SectionLabel(text: role == .monitor ? String(localized: "Monitoring") : String(localized: "Manager"))
+                Spacer()
+                if let (level, label) = state(role) {
+                    StatusPill(level: level, text: label)
+                }
+            }
             HStack(spacing: 9) {
                 Image(systemName: "link")
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(NyxColor.accent)
                 TextField(placeholder, text: text)
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .scaledFont(size: 12.5, design: .monospaced)
                     .nyxKeyboard(.url)
                     .foregroundStyle(NyxColor.fg)
             }
@@ -142,9 +153,9 @@ struct SettingsView: View {
     }
 
     private var refresh: some View {
-        GlassPanel(title: "Actualisation", icon: "arrow.clockwise", tint: NyxColor.ok) {
+        Card(title: String(localized: "Actualisation"), icon: "arrow.clockwise", tint: NyxColor.ok) {
             VStack(alignment: .leading, spacing: 9) {
-                GlassSegmented(
+                Segmented(
                     choices: refreshChoices,
                     selection: Binding(
                         get: { store.refreshSeconds },
@@ -153,72 +164,84 @@ struct SettingsView: View {
                     compact: true
                 )
                 Text("L'app se met en pause quand elle est en arrière-plan.")
-                    .font(.system(size: 10.5))
+                    .scaledFont(size: 10.5)
+                    .foregroundStyle(NyxColor.fg3)
+            }
+        }
+    }
+
+    /// iOS keeps each app's language in its own Settings page: the device's by default.
+    private var language: some View {
+        Card(title: String(localized: "Langue"), icon: "globe", tint: NyxColor.info) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(Locale.current.localizedString(forLanguageCode: Bundle.main.preferredLocalizations.first ?? "fr")?.capitalized ?? "")
+                        .scaledFont(size: 14, weight: .medium)
+                        .foregroundStyle(NyxColor.fg)
+                    Spacer()
+                    Button("Changer") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                    .scaledFont(size: 13, weight: .semibold)
+                    .foregroundStyle(NyxColor.accent)
+                }
+                Text("Par défaut, celle de l'appareil. Elle se change dans les Réglages d'iOS, page de Nyx.")
+                    .scaledFont(size: 10.5)
                     .foregroundStyle(NyxColor.fg3)
             }
         }
     }
 
     private var demoCard: some View {
-        GlassPanel(title: "Démo", icon: "sparkles", tint: NyxColor.accent) {
+        Card(title: String(localized: "Démo"), icon: "sparkles", tint: NyxColor.accent) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Des données inventées pour parcourir l'interface sans serveur.")
-                    .font(.system(size: 11.5))
+                Text(store.isDemo
+                     ? String(localized: "Vous parcourez des données inventées. Quittez la démo pour retrouver votre instance.")
+                     : String(localized: "Des données inventées pour parcourir l'interface sans serveur."))
+                    .scaledFont(size: 12)
                     .foregroundStyle(NyxColor.fg2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button {
-                    Task {
-                        await store.leaveDemo()
-                        dismiss()
+                    dismiss()
+                    if store.isDemo {
+                        Task { await store.leaveDemo() }
+                    } else {
+                        store.enterDemo()
                     }
                 } label: {
-                    Label("Quitter la démo", systemImage: "arrow.uturn.backward")
-                        .font(.system(size: 12.5, weight: .semibold))
+                    Label(store.isDemo ? String(localized: "Quitter la démo") : String(localized: "Explorer la démo"),
+                          systemImage: store.isDemo ? "arrow.uturn.backward" : "sparkles")
+                        .scaledFont(size: 12.5, weight: .semibold)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.nyxSecondary)
                 .controlSize(.large)
             }
         }
     }
 
-    private var demoNotice: some View {
-        GlassPanel(title: "Démo", icon: "sparkles", tint: NyxColor.accent) {
-            Text("Vous parcourez des données de démonstration. Renseignez l'adresse du monitoring ci-dessus pour vous connecter à votre instance.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(NyxColor.fg2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     private var about: some View {
-        GlassPanel(title: "À propos", icon: "info.circle", tint: NyxColor.fg3) {
-            VStack(spacing: 10) {
-                NxyGridLikeRows(rows: [
-                    ("Version", "1.4.0 (1)"),
-                    ("Licence", "GPL-3.0-or-later"),
-                    ("Données", "auto-hébergées"),
-                ])
-                Divider().overlay(Color.white.opacity(0.08))
-                Button {
-                    openURL(URL(string: "https://github.com/midnights-ra1n/nyx-stack")!)
-                } label: {
-                    HStack {
-                        Label("Code source et documentation", systemImage: "chevron.left.forwardslash.chevron.right")
-                            .font(.system(size: 12, weight: .medium))
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .semibold))
+        NavigationLink {
+            AboutView()
+        } label: {
+            Card(padding: 16) {
+                HStack(spacing: 12) {
+                    NyxMark(size: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("À propos de Nyx")
+                            .scaledFont(size: 13.5, weight: .semibold)
+                            .foregroundStyle(NyxColor.fg)
+                        Text("Version \(NyxPlatform.version) · serveurs, liens, vie privée")
+                            .scaledFont(size: 11.5)
+                            .foregroundStyle(NyxColor.fg3)
                     }
-                    .foregroundStyle(NyxColor.fg2)
-                    .padding(.vertical, 2)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .scaledFont(size: 12, weight: .semibold)
+                        .foregroundStyle(NyxColor.fg3)
                 }
-                .buttonStyle(.plain)
-                Text("Aucun CDN, aucune police distante, aucune télémétrie. Toutes les données restent sur votre réseau.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NyxColor.fg3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .buttonStyle(.plain)
     }
 }

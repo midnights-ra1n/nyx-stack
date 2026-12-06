@@ -11,7 +11,7 @@ use axum::{
 };
 use chrono::{Duration, Local, Utc};
 use nyx_proto::{Action, HostKind};
-use nyx_srv::{auth::Session, mcp, pb_date, pb_quote, ApiError, ApiResult};
+use nyx_srv::{auth::{Person, Session}, mcp, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -203,7 +203,7 @@ fn agent_url(given: Option<&str>, default: &str) -> ApiResult<String> {
     Ok(url.into())
 }
 
-async fn install_line(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<InstallQuery>) -> ApiResult<Json<Value>> {
+async fn install_line(_: Person, State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<InstallQuery>) -> ApiResult<Json<Value>> {
     let url = agent_url(q.url.as_deref(), &app.core.env.public_url)?;
     let st = app.lock();
     let h = st.hosts.get(&id).ok_or_else(ApiError::not_found)?;
@@ -579,7 +579,7 @@ fn check_setting(key: &str) -> ApiResult<()> {
     if SETTINGS.contains(&key) { Ok(()) } else { Err(ApiError::not_found()) }
 }
 
-async fn get_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
     check_setting(&key)?;
     let value = app.core.pb.setting(&key).await?;
     Ok(Json(match (value, key.as_str()) {
@@ -590,7 +590,7 @@ async fn get_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<St
     }))
 }
 
-async fn put_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<String>, Json(v): Json<Value>) -> ApiResult<Json<Value>> {
+async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<String>, Json(v): Json<Value>) -> ApiResult<Json<Value>> {
     check_setting(&key)?;
     if key == "probe_dns" || key == "agent_dns" {
         crate::probes::parse_servers(v["servers"].as_str().unwrap_or_default()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;

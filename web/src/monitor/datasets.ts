@@ -2,8 +2,11 @@
 // pages already use, so a card costs the server nothing it does not already do. Host
 // metrics over time are also drawn by the simpler "Metrics over time" cards (metric-chart.tsx).
 import type { Dataset, Field, Row } from "../ui/chart/data"
-import { sharedGet } from "../ui/lib"
+import { servers, sharedGet } from "../ui/lib"
 import { parseLog } from "./logs"
+
+/** A GET on the monitor, wherever this page is. */
+const get = <T,>(path: string) => sharedGet<T>(servers.monitor + path)
 
 const text = (key: string, label: string): Field => ({ key, label, kind: "text" })
 const date = (key: string, label: string): Field => ({ key, label, kind: "date" })
@@ -15,8 +18,8 @@ const KIND: Record<string, string> = { vm: "VM", lxc: "LXC container", physical:
 const GUEST: Record<string, string> = { qemu: "VM", lxc: "LXC container" }
 const STATE: Record<string, string> = { ok: "OK", warn: "Warning", crit: "Critical", off: "Offline", info: "Running" }
 const LEVEL: Record<string, string> = { crit: "Error", warn: "Warning", info: "Info" }
-const hosts = () => sharedGet<Row[]>("/api/hosts")
-const probes = () => sharedGet<Row[]>("/api/probes")
+const hosts = () => get<Row[]>("/api/hosts")
+const probes = () => get<Row[]>("/api/probes")
 const toHost = (r: Row) => (r.host_id ? `/hosts/${r.host_id}` : undefined)
 const pct = (used: unknown, total: unknown) => (Number(total) > 0 ? (Number(used) * 100) / Number(total) : null)
 const HOURS: Record<string, number> = { "1h": 1, "24h": 24, "7d": 168, "30d": 720, "90d": 2160, "180d": 4320, "365d": 8760 }
@@ -28,7 +31,7 @@ const MAX_SERIES = 24
 async function pages(coll: string, filter: string, sort = "-created"): Promise<Row[]> {
   const rows: Row[] = []
   for (let page = 1; page <= 10; page++) {
-    const res = await sharedGet<{ items: Row[]; totalPages: number }>(`/api/c/${coll}?perPage=500&page=${page}&sort=${sort}&filter=${encodeURIComponent(filter)}`)
+    const res = await get<{ items: Row[]; totalPages: number }>(`/api/c/${coll}?perPage=500&page=${page}&sort=${sort}&filter=${encodeURIComponent(filter)}`)
     rows.push(...res.items)
     if (page >= (res.totalPages || 1)) break
   }
@@ -38,7 +41,7 @@ async function pages(coll: string, filter: string, sort = "-created"): Promise<R
 /** The full record of each host `pick` keeps, with what the list leaves out: packages, firewall. */
 // shortcut: one request per host on each refresh; give the server a fleet-wide endpoint if homelabs grow past ~50 hosts.
 async function details(pick: (h: Row) => boolean): Promise<Row[]> {
-  return Promise.all((await hosts()).filter(pick).map((h) => sharedGet<Row>(`/api/hosts/${h.id}`)))
+  return Promise.all((await hosts()).filter(pick).map((h) => get<Row>(`/api/hosts/${h.id}`)))
 }
 const reporting = (h: Row) => h.status !== "off" && !!h.agent_version
 
@@ -73,14 +76,14 @@ export const DATASETS: Dataset[] = [
     load: async (range) => {
       const list = (await hosts()).filter((h) => h.installed)
       // shortcut: reads the first 24 hosts, as the server charts no more at once; a filter on tags or type picks among those only. Pass the filters to the server if fleets grow past that.
-      const series = await sharedGet<Record<string, Row[]>>(`/api/series?range=${range}&hosts=${list.slice(0, MAX_SERIES).map((h) => h.id).join(",")}`)
+      const series = await get<Record<string, Row[]>>(`/api/series?range=${range}&hosts=${list.slice(0, MAX_SERIES).map((h) => h.id).join(",")}`)
       return list.flatMap((h) => (series[String(h.id)] ?? []).map((p) => ({ ...p, host: h.name, type: KIND[String(h.kind)] ?? h.kind, tags: h.tags })))
     },
   },
   {
     id: "fleet", label: "Fleet load over time", hint: "Average CPU and memory of every host reporting, over the period.", timed: true,
     fields: [date("t", "Time"), num("cpu", "CPU", "pct"), num("mem", "Memory", "pct")],
-    load: (range) => sharedGet<Row[]>(`/api/series?range=${range}`),
+    load: (range) => get<Row[]>(`/api/series?range=${range}`),
   },
   {
     id: "issues", label: "Host problems", hint: "What each host has wrong right now, as its page lists it: full disk, high load, failed service…", name: "message",
@@ -108,7 +111,7 @@ export const DATASETS: Dataset[] = [
     link: toHost,
     fields: [text("name", "Name"), host, text("image", "Image"), text("state", "State"), text("status", "Detail"), num("cpu_pct", "CPU", "pct"),
       num("mem_used", "Memory", "bytes"), num("mem_limit", "Memory limit", "bytes"), num("mem_pct", "Memory of its limit", "pct")],
-    load: () => sharedGet<Row[]>("/api/containers"),
+    load: () => get<Row[]>("/api/containers"),
   },
   {
     id: "services", label: "Services", hint: "systemd services of every host, their state and what they use.", name: "name",
@@ -116,14 +119,14 @@ export const DATASETS: Dataset[] = [
     fields: [text("name", "Name"), host, text("description", "Description"), text("active", "State"), text("sub", "Detail"), text("result", "Result"),
       text("enabled", "At boot"), text("kind", "Kind"), date("since", "In this state since"), num("cpu_pct", "CPU", "pct"), num("mem", "Memory", "bytes"),
       num("restarts", "Restarts")],
-    load: () => sharedGet<Row[]>("/api/services"),
+    load: () => get<Row[]>("/api/services"),
   },
   {
     id: "storage", label: "File systems", hint: "Each mounted file system with its host, type, size and use.", name: "mount",
     link: toHost,
     fields: [text("mount", "Mount point"), host, text("fs", "File system"), text("device", "Device"), num("used", "Used", "bytes"), num("free", "Free", "bytes"),
       num("total", "Size", "bytes"), num("pct", "Used", "pct"), bool("online", "Host online")],
-    load: async () => ((await sharedGet<{ disks: Row[] }>("/api/storage")).disks).map((d) => ({ ...d, free: Number(d.total) - Number(d.used) })),
+    load: async () => ((await get<{ disks: Row[] }>("/api/storage")).disks).map((d) => ({ ...d, free: Number(d.total) - Number(d.used) })),
   },
   {
     id: "disks", label: "Physical disks", hint: "What SMART says of each physical disk: health, life left, temperature and wear.", name: "model",
@@ -131,7 +134,7 @@ export const DATASETS: Dataset[] = [
     fields: [text("model", "Model"), host, text("device", "Device"), text("kind", "Kind"), text("health", "Health"), num("life_left_pct", "Life left", "pct"),
       num("temp_c", "Temperature", "temp"), num("powered_s", "Powered on", "duration"), num("bad_sectors", "Bad sectors"), num("power_cycles", "Power cycles"),
       num("written_bytes", "Written", "bytes"), num("capacity", "Size", "bytes"), text("serial", "Serial"), text("reason", "Reason")],
-    load: async () => ((await sharedGet<{ smart: Row[] }>("/api/storage")).smart).map((d) => ({
+    load: async () => ((await get<{ smart: Row[] }>("/api/storage")).smart).map((d) => ({
       ...d, health: { ok: "Healthy", warn: "Attention", crit: "Critical" }[String(d.health)] ?? d.health, powered_s: d.power_on_hours == null ? null : Number(d.power_on_hours) * 3600,
     })),
   },
@@ -165,7 +168,7 @@ export const DATASETS: Dataset[] = [
       num("latency_ms", "Response time (ms)"), num("uptime_90d", "Uptime, 90 days", "pct"), num("recent", "Recent uptime", "pct"), num("cert_days", "Certificate days left"),
       num("warn_days", "Certificate warning (days)"), num("interval_s", "Interval (s)"), bool("muted", "Kept out of alerts"), bool("mcp_hidden", "Hidden from MCP")],
     load: async () => {
-      const [list, cats, defs] = await Promise.all([probes(), sharedGet<{ items: Row[] }>("/api/c/probe_categories?perPage=200"), sharedGet<{ items: Row[] }>("/api/c/probes?perPage=500")])
+      const [list, cats, defs] = await Promise.all([probes(), get<{ items: Row[] }>("/api/c/probe_categories?perPage=200"), get<{ items: Row[] }>("/api/c/probes?perPage=500")])
       const category = (id: unknown) => cats.items.find((c) => c.id === defs.items.find((d) => d.id === id)?.category)?.name ?? ""
       const recent = (h: unknown) => (Array.isArray(h) && h.length ? (h.filter(Boolean).length * 100) / h.length : null)
       return list.map((p) => ({ ...p, state: p.up == null ? "Pending" : p.up ? "Up" : "Down", recent: recent(p.history), category: category(p.id) }))
@@ -176,7 +179,7 @@ export const DATASETS: Dataset[] = [
     fields: [date("t", "Time"), text("probe", "Probe"), text("type", "Type"), num("v", "Response time (ms)")],
     load: async (range) => {
       const list = (await probes()).slice(0, MAX_SERIES)
-      const series = await Promise.all(list.map((p) => sharedGet<Row[]>(`/api/probes/${p.id}/series?range=${range}`)))
+      const series = await Promise.all(list.map((p) => get<Row[]>(`/api/probes/${p.id}/series?range=${range}`)))
       return list.flatMap((p, i) => series[i].map((pt) => ({ ...pt, probe: p.name, type: p.type })))
     },
   },
@@ -216,7 +219,7 @@ export const DATASETS: Dataset[] = [
   {
     id: "logs", label: "Log lines", hint: "Warnings and errors of every host, the last 500 lines per host kept in memory.", name: "message",
     fields: [date("t", "Time"), text("level", "Level"), text("service", "Service"), host, text("message", "Message")],
-    load: async () => (await sharedGet<{ line: string; host: string }[]>("/api/logs?host=&q=")).map((l) => {
+    load: async () => (await get<{ line: string; host: string }[]>("/api/logs?host=&q=")).map((l) => {
       const r = parseLog(l.line, l.host)
       return { ...r, level: LEVEL[r.level] ?? r.level }
     }),
@@ -226,7 +229,7 @@ export const DATASETS: Dataset[] = [
     link: () => "/pipelines",
     fields: [text("name", "Name"), text("provider", "Forge"), text("repo", "Repository"), text("branch", "Branch"), text("state", "State"), text("status", "Detail"),
       text("sha", "Commit"), date("at", "Last run"), num("runs_ok", "Successful runs"), num("runs_failed", "Failed runs"), text("error", "Error")],
-    load: async () => (await sharedGet<Row[]>("/api/pipelines")).map((p) => {
+    load: async () => (await get<Row[]>("/api/pipelines")).map((p) => {
       const runs = (p.runs as Row[]) ?? []
       return { ...p, state: STATE[String(p.state)] ?? p.state, runs_ok: runs.filter((r) => r.state === "ok").length, runs_failed: runs.filter((r) => r.state === "crit").length }
     }),
@@ -235,18 +238,18 @@ export const DATASETS: Dataset[] = [
     id: "runs", label: "Pipeline runs", hint: "The recent runs of every pipeline, one row each, to count successes and failures over time.", name: "pipeline",
     link: () => "/pipelines",
     fields: [date("at", "Started"), text("pipeline", "Pipeline"), text("branch", "Branch"), text("state", "State"), text("status", "Detail"), text("sha", "Commit")],
-    load: async () => (await sharedGet<Row[]>("/api/pipelines")).flatMap((p) => ((p.runs as Row[]) ?? []).map((r) => ({ ...r, pipeline: p.name, branch: p.branch, state: STATE[String(r.state)] ?? r.state }))),
+    load: async () => (await get<Row[]>("/api/pipelines")).flatMap((p) => ((p.runs as Row[]) ?? []).map((r) => ({ ...r, pipeline: p.name, branch: p.branch, state: STATE[String(r.state)] ?? r.state }))),
   },
   {
     id: "power", label: "Power plugs", hint: "What each plug, from Meross or Home Assistant, draws now.", name: "name",
     fields: [text("name", "Plug"), num("watts", "Power (W)"), num("volts", "Voltage (V)"), num("amps", "Current (A)"), text("source", "Source")],
-    load: async () => (await sharedGet<{ plugs: Row[] }>("/api/integrations/power")).plugs,
+    load: async () => (await get<{ plugs: Row[] }>("/api/integrations/power")).plugs,
   },
   {
     id: "tempo", label: "EDF Tempo days left", hint: "Blue, white and red days left in the Tempo season, as RTE publishes them.", name: "colour",
     fields: [text("colour", "Colour"), num("left", "Days left"), num("quota", "Days in the season"), num("used", "Days used")],
     load: async () => {
-      const v = await sharedGet<{ configured?: boolean; remaining?: Record<string, number> }>("/api/integrations/tempo")
+      const v = await get<{ configured?: boolean; remaining?: Record<string, number> }>("/api/integrations/tempo")
       if (!v.remaining) return []
       // The season's quotas, fixed by the tariff.
       return ([["blue", "Blue", 300], ["white", "White", 43], ["red", "Red", 22]] as const).map(([k, colour, quota]) => ({ colour, quota, left: v.remaining![k], used: quota - v.remaining![k] }))

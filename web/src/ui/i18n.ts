@@ -22,7 +22,7 @@ export function t(text: string, vars?: Record<string, unknown>) {
 // they are the most telling, then the ones with the most words.
 let shapes: { re: RegExp; names: string[]; to: string }[] | undefined
 /** Parts that are text of their own, translated in turn. Every other part is a name. */
-const NESTED = ["msg", "reason", "what", "color", "error", "since"]
+const NESTED = ["msg", "reason", "what", "color", "error", "since", "d"]
 const NUMBERS = ["n", "p", "t", "days"]
 const words = (k: string) => k.replace(/\{\w+\}/g, "")
 

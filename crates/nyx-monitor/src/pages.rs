@@ -25,7 +25,7 @@ use axum::{
 };
 use chrono::{DateTime, Duration, Local, NaiveDate, Utc};
 use nyx_proto::sha256_hex;
-use nyx_srv::{auth::Session, pb_date, pb_quote, random_hex, ApiError, ApiResult};
+use nyx_srv::{auth::{Person, Session}, pb_date, pb_quote, random_hex, ApiError, ApiResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
@@ -45,6 +45,17 @@ const MAX_LOGO: usize = 350_000; // about 256 KB once decoded
 const COLS: i64 = 24;
 const PANEL_TYPES: [&str; 15] = ["overall", "services", "tiles", "stat", "gauge", "bars", "timeseries", "alerts", "incidents", "text", "clock", "tempo", "map", "pipelines", "nextdns"];
 const PRESETS: [&str; 3] = ["nyx", "graphite", "light"];
+/// How an alarm flashes on a wall: never, lit without flashing, or flashes a second. The
+/// fastest stays under the 3 flashes a second that can trigger seizures. A rate may end in
+/// `@<seconds>`: a burst of [`BURST_FLASHES`] that often, still in between.
+const RATES: [&str; 8] = ["never", "steady", "0.25", "0.5", "1", "1.5", "2", "2.5"];
+const BURSTS: [u32; 4] = [5, 10, 30, 60];
+const BURST_FLASHES: f32 = 3.0;
+/// Elements of a wall that can be kept from flashing.
+const FLASH_PARTS: [&str; 8] = ["overall", "header", "notice", "tiles", "alerts", "numbers", "incidents", "text"];
+/// Kinds of alert a wall can give a speed of their own, as [`alert_type`] names them.
+const ALERT_TYPES: [&str; 16] = ["offline", "cpu", "mem", "swap", "disk", "temp", "smart", "services", "containers", "vpn", "updates", "reboot", "probe", "cert", "snmp", "pipeline"];
+const MAX_SPEEDS: usize = 500;
 /// The id of the monitor's own heartbeat among the probe rollups.
 pub const MONITOR: &str = "_monitor";
 /// The key travels in a header because a query string ends up in proxy logs.
@@ -182,6 +193,22 @@ pub struct Config {
     pub rotate_s: u32,
     /// On a wall: scroll through panels at their size instead of squeezing them into the screen.
     pub scroll: bool,
+    /// On a wall, how alarms flash, as [`RATES`] says, by "crit" or "warn", by
+    /// "type:<alert type>" and by "host:<id>" or "probe:<id>". The most precise wins.
+    pub speeds: BTreeMap<String, String>,
+    /// On a wall, elements among [`FLASH_PARTS`] that never flash.
+    pub flash_skip: Vec<String>,
+}
+
+fn valid_speed(v: &str) -> bool {
+    match v.split_once('@') {
+        None => RATES.contains(&v),
+        Some((rate, every)) => {
+            let (Ok(hz), Ok(every)) = (rate.parse::<f32>(), every.parse::<u32>()) else { return false };
+            // A burst must end before the next one starts.
+            RATES[2..].contains(&rate) && BURSTS.contains(&every) && BURST_FLASHES / hz < every as f32
+        }
+    }
 }
 
 /// Trust boundary of page editing: everything stored or shown later passes here.
@@ -205,6 +232,18 @@ pub fn clean_config(mut c: Config) -> Result<Config, String> {
     }
     if !["", "info", "warn", "crit"].contains(&c.notice_level.as_str()) {
         c.notice_level.clear();
+    }
+    c.flash_skip.retain(|p| FLASH_PARTS.contains(&p.as_str()));
+    c.flash_skip.sort();
+    c.flash_skip.dedup();
+    c.speeds.retain(|k, v| valid_speed(v) && match k.split_once(':') {
+        None => k == "crit" || k == "warn",
+        Some(("type", t)) => ALERT_TYPES.contains(&t),
+        Some(("host" | "probe", id)) => !id.is_empty() && id.len() <= 32 && id.chars().all(|c| c.is_ascii_alphanumeric()),
+        _ => false,
+    });
+    if c.speeds.len() > MAX_SPEEDS {
+        return Err(format!("at most {MAX_SPEEDS} flashing speeds"));
     }
     c.refresh_s = if c.refresh_s == 0 { 30 } else { c.refresh_s.clamp(5, 3600) };
     c.zoom = if c.zoom > 0.0 { c.zoom.clamp(0.5, 4.0) } else { 1.0 };
@@ -390,6 +429,17 @@ struct Ctx<'a> {
     now: i64,
     today: NaiveDate,
     wall: bool,
+    speeds: &'a BTreeMap<String, String>,
+}
+
+impl Ctx<'_> {
+    /// The flashing speed set for this host or probe, else for this kind of alert. Empty
+    /// for the speed of its level, which the wall applies itself. Walls only.
+    fn speed(&self, item: Option<(&str, &str)>, kind: &str) -> &str {
+        let get = |k: String| self.speeds.get(&k).map(String::as_str);
+        let found = item.and_then(|(k, id)| get(format!("{k}:{id}"))).or_else(|| get(format!("type:{kind}")));
+        if self.wall { found.unwrap_or_default() } else { "" }
+    }
 }
 
 fn probe_state(p: &ProbeLive) -> &'static str {
@@ -493,7 +543,8 @@ fn external(h: &Host) -> bool {
 pub fn map_json(app: &App) -> Value {
     let now = Local::now();
     let st = app.lock();
-    let c = Ctx { st: &st, now: now.timestamp(), today: now.date_naive(), wall: true };
+    let none = BTreeMap::new();
+    let c = Ctx { st: &st, now: now.timestamp(), today: now.date_naive(), wall: true, speeds: &none };
     let all = rows(&c, &Panel::default());
     json!(map_nodes(&c, &all, true).into_iter().map(|(id, mut node)| {
         let row = all.iter().find(|r| r.id == id);
@@ -614,6 +665,10 @@ fn panel_data(c: &Ctx, p: &Panel) -> Value {
             if !r.group.is_empty() {
                 v["group"] = json!(r.group);
             }
+            let speed = c.speed(Some((if host { "host" } else { "probe" }, r.id)), "");
+            if !speed.is_empty() {
+                v["speed"] = json!(speed);
+            }
             if p.uptime {
                 v["days"] = json!(c.st.uptime.series(r.id, c.today, host));
                 v["uptime"] = json!(uptime_of(c, r));
@@ -634,9 +689,16 @@ fn panel_data(c: &Ctx, p: &Panel) -> Value {
         "tempo" => c.st.tempo.as_ref().map_or(Value::Null, |(_, v)| json!({"today": v["today"], "tomorrow": v["tomorrow"], "remaining": v["remaining"]})),
         "nextdns" => nyx_srv::nextdns::latest(nextdns_days(p)).map_or(Value::Null, |v| nextdns_shown(&v, c.wall)),
         "alerts" if c.wall => {
-            let mut open: Vec<_> = c.st.alerts.values().collect();
-            open.sort_by_key(|a| (a.severity != "crit", std::cmp::Reverse(a.opened.clone())));
-            json!(open.iter().map(|a| json!({"severity": a.severity, "message": a.message, "since": a.opened})).collect::<Vec<_>>())
+            let mut open: Vec<_> = c.st.alerts.iter().collect();
+            open.sort_by_key(|(_, a)| (a.severity != "crit", std::cmp::Reverse(a.opened.clone())));
+            json!(open.iter().map(|(key, a)| {
+                let mut v = json!({"severity": a.severity, "message": a.message, "since": a.opened});
+                let speed = c.speed(alert_target(key), alert_type(key));
+                if !speed.is_empty() {
+                    v["speed"] = json!(speed);
+                }
+                v
+            }).collect::<Vec<_>>())
         }
         _ => Value::Null,
     }
@@ -708,6 +770,7 @@ pub fn build(st: &Fleet, kind: &str, cfg: &Config, now: DateTime<Local>) -> Valu
         now: now.timestamp(),
         today: now.date_naive(),
         wall: kind == "wall",
+        speeds: &cfg.speeds,
     };
     let mut selected: Vec<Row> = cfg.panels.iter().flat_map(|p| rows(&c, p)).collect();
     selected.sort_by_key(|r| r.id);
@@ -727,7 +790,21 @@ pub fn build(st: &Fleet, kind: &str, cfg: &Config, now: DateTime<Local>) -> Valu
         "kind": kind, "title": cfg.title, "description": cfg.description, "footer": cfg.footer, "notice": cfg.notice,
         "notice_level": cfg.notice_level, "logo": cfg.logo, "preset": cfg.preset, "accent": cfg.accent,
         "refresh_s": cfg.refresh_s, "zoom": cfg.zoom, "scroll": cfg.scroll, "overall": overall, "generated": c.now, "panels": panels,
+        // Speeds by level only: those of a host or probe would give away its id.
+        "speeds": if c.wall { json!({"crit": cfg.speeds.get("crit"), "warn": cfg.speeds.get("warn")}) } else { json!({}) },
+        "flash_skip": if c.wall { cfg.flash_skip.clone() } else { vec![] },
     })
+}
+
+/// The kind of an alert, from its key, among [`ALERT_TYPES`].
+fn alert_type(key: &str) -> &str {
+    let mut parts = key.split(':');
+    match (parts.next().unwrap_or_default(), parts.nth(1)) {
+        ("host", Some("svc")) => "services",
+        ("host", Some("ct")) => "containers",
+        ("host" | "probe", Some(check)) => check,
+        (first, _) => first, // offline, probe (down), pipeline
+    }
 }
 
 /// The app shell of a status page, framable if the page says so.
@@ -848,7 +925,7 @@ async fn remove(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>)
 }
 
 /// Replacing the key cuts off every screen using the old link.
-async fn rotate_key(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn rotate_key(_: Person, State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let rec = app.core.pb.update("pages", &id, &json!({"access_key": random_hex(16)})).await.map_err(|e| bad(format!("{e:#}")))?;
     let page = Page::from_record(&rec);
     let out = page.admin_json();
@@ -1018,6 +1095,7 @@ mod tests {
         assert!(cfg(|c| c.logo = "data:image/png;base64,AAAA".into()).is_ok());
         assert!(cfg(|c| c.accent = "red;}".into()).is_err());
         assert!(cfg(|c| c.panels = vec![Panel { kind: "script".into(), ..Panel::default() }]).is_err());
+        assert_eq!(cfg(|c| c.flash_skip = vec!["tiles".into(), "<script>".into(), "tiles".into()]).unwrap().flash_skip, ["tiles"]);
         let c = cfg(|c| { c.refresh_s = 1; c.zoom = 99.0; c.preset = "x".into(); c.panels = vec![Panel { kind: "text".into(), x: 30, w: 50, ..Panel::default() }] }).unwrap();
         assert_eq!((c.refresh_s, c.zoom, c.preset.as_str(), c.panels[0].x, c.panels[0].w), (5, 4.0, "nyx", 0, 24));
     }
@@ -1241,6 +1319,29 @@ mod tests {
         pages.store(in_rotation("public", "status", true, &["wall"]));
         let public = pages.list.iter().find(|p| p.id == "public").unwrap();
         assert_eq!(pages.rotation(public).len(), 1);
+    }
+
+    #[test]
+    fn flashing_speeds_go_from_the_most_precise_rule_and_only_to_walls() {
+        let set = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+        let kept = clean_config(Config { speeds: set(&[("crit", "2"), ("warn", "blink"), ("type:disk", "0.5@10"), ("type:cert", "0.5@5"), ("type:smart", "3"), ("type:vpn", "never@5"), ("type:nope", "1"), ("host:h1", "steady"), ("host:<b>", "1"), ("x", "1")]), ..Config::default() }).unwrap().speeds;
+        assert_eq!(kept, set(&[("crit", "2"), ("type:disk", "0.5@10"), ("host:h1", "steady")]), "3 flashes at 0.5 a second take 6 s: no burst every 5 s");
+        assert_eq!(["host:h1:svc:nginx", "host:h1:disk:/", "probe:p1", "probe:p1:cert", "offline:h1", "pipeline:c1"].map(alert_type), ["services", "disk", "probe", "cert", "offline", "pipeline"]);
+
+        let now = Local::now();
+        let mut st = fleet(now.timestamp());
+        st.alerts.insert("host:h1:disk:/".into(), OpenAlert { id: "b".into(), severity: "warn".into(), message: "disk".into(), opened: "2026-11-04".into() });
+        st.alerts.insert("probe:p1:cert".into(), OpenAlert { id: "c".into(), severity: "warn".into(), message: "cert".into(), opened: "2026-11-03".into() });
+        let speeds = set(&[("crit", "2"), ("type:disk", "0.5"), ("type:cert", "0.5"), ("probe:p1", "never")]);
+        let cfg = Config { panels: vec![panel("alerts", &[], ""), panel("tiles", &[("host", "h1", ""), ("probe", "p1", "")], "")], speeds, ..Config::default() };
+        let wall = build(&st, "wall", &cfg, now);
+        let speed = |a: &Value| a["speed"].as_str().unwrap_or("").to_string();
+        assert_eq!(wall["panels"][0]["data"].as_array().unwrap().iter().map(speed).collect::<Vec<_>>(), ["", "0.5", "never"], "type, then the probe over its type");
+        assert_eq!(wall["panels"][1]["data"].as_array().unwrap().iter().map(speed).collect::<Vec<_>>(), ["", "never"]);
+        assert_eq!(wall["speeds"], json!({"crit": "2", "warn": null}));
+        assert!(!wall["speeds"].to_string().contains("p1"));
+        let status = build(&st, "status", &cfg, now).to_string();
+        assert!(!status.contains("speed\":\"") && !status.contains("never"), "{status}");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { ArrowDownTrayIcon, BookOpenIcon, DocumentIcon, LinkIcon, PaperClipIcon, PhotoIcon, PrinterIcon, ShareIcon, TrashIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
+import { createPortal } from "react-dom"
 import { Button, Copy, Empty, ErrorNote, IconButton, Modal, Panel, Select, Status, Table, Td, ask } from "../ui/components"
 import { type Col, CrudPage, RecordPage } from "../ui/crud"
 import { t } from "../ui/i18n"
@@ -7,6 +8,7 @@ import { api, download, fmt, openFile, upload, useApi, useFileUrl } from "../ui/
 import { Link, Logo, PageHeader, Section } from "../ui/shell"
 import { Markdown } from "../ui/markdown"
 import { splitTags, TagList } from "../ui/tags"
+import { appLink } from "./openinapp"
 
 /** A value quoted for a PocketBase filter. */
 export const pbq = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`
@@ -260,8 +262,14 @@ export interface Label { key: string; title: string; lines: string[]; url?: stri
 
 /** Labels laid out on a sheet; only the sheet prints. */
 export function LabelSheet({ labels, large }: { labels: Label[]; large?: boolean }) {
+  // Printed from a copy straight under <body>: the app's layout, scroll areas and dark
+  // background stay out of the page, so the labels print alone and start on page one.
+  return <>{sheet(labels, large)}{createPortal(<div className="print-root">{sheet(labels, large)}</div>, document.body)}</>
+}
+
+function sheet(labels: Label[], large?: boolean) {
   return (
-    <div className="print-sheet grid gap-2 bg-white p-2 text-black" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${large ? "90mm" : "62mm"}, 1fr))` }}>
+    <div className="grid gap-2 bg-white p-2 text-black" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${large ? "90mm" : "62mm"}, 1fr))` }}>
       {labels.map((l) => (
         <div key={l.key} className="flex break-inside-avoid items-center gap-3 rounded border border-black/30 p-2" style={{ minHeight: large ? "38mm" : "26mm" }}>
           {l.url && <FileImg path={`/api/qr?text=${encodeURIComponent(l.url)}`} style={{ width: large ? "32mm" : "21mm", height: large ? "32mm" : "21mm" }} />}
@@ -281,10 +289,14 @@ export function Labels() {
   const va = useApi("/api/c/virtual_assets?sort=name&perPage=500", { poll: false })
   const [picked, setPicked] = useState<Set<string>>(() => new Set(new URLSearchParams(location.search).getAll("id")))
   const [large, setLarge] = useState(false)
+  // nyx:// codes open the iPhone app straight from the Camera; https ones open the browser.
+  const [toApp, setToApp] = useState(() => localStorage.getItem("nyx.labels.app") === "1")
+  const pick = (on: boolean) => { setToApp(on); localStorage.setItem("nyx.labels.app", on ? "1" : "0") }
+  const target = (path: string) => (toApp && appLink(path, location.origin)) || location.origin + path
   const [query, setQuery] = useState("")
   const all = [
-    ...(hw.data?.items ?? []).map((h: any): Label => ({ key: h.id, title: h.name, lines: [[h.manufacturer, h.model].filter(Boolean).join(" "), h.serial && `S/N ${h.serial}`, h.mgmt_ip], url: `${location.origin}/hardware/${h.id}` })),
-    ...(va.data?.items ?? []).map((g: any): Label => ({ key: g.id, title: g.name, lines: [g.hostname, g.ip, g.parent && t("on {name}", { name: g.parent })], url: `${location.origin}/virtual/${g.id}` })),
+    ...(hw.data?.items ?? []).map((h: any): Label => ({ key: h.id, title: h.name, lines: [[h.manufacturer, h.model].filter(Boolean).join(" "), h.serial && `S/N ${h.serial}`, h.mgmt_ip], url: target(`/hardware/${h.id}`) })),
+    ...(va.data?.items ?? []).map((g: any): Label => ({ key: g.id, title: g.name, lines: [g.hostname, g.ip, g.parent && t("on {name}", { name: g.parent })], url: target(`/virtual/${g.id}`) })),
   ]
   const needle = query.trim().toLowerCase()
   const shown = all.filter((l) => !needle || [l.title, ...l.lines].some((x) => x?.toLowerCase().includes(needle)))
@@ -299,6 +311,7 @@ export function Labels() {
             <input aria-label={t("Search")} placeholder={t("Search…")} value={query} onChange={(e) => setQuery(e.target.value)} className="field h-9 rounded-control border border-line2 bg-raised px-3" />
             <div className="flex gap-2"><Button variant="ghost" onClick={() => setPicked(new Set(shown.map((l) => l.key)))}>{t("All shown")}</Button><Button variant="ghost" onClick={() => setPicked(new Set())}>{t("None")}</Button></div>
             <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={large} onChange={(e) => setLarge(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />{t("Large labels")}</label>
+            <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" checked={toApp} onChange={(e) => pick(e.target.checked)} className="mt-0.5 size-4 accent-[var(--color-accent)]" /><span>{t("Open in the Nyx iPhone app")}<span className="block text-xs text-fg3">{t("The iPhone Camera then opens the record in the app. Other phones cannot read these codes.")}</span></span></label>
           </div>
           <ul className="max-h-[60vh] overflow-y-auto border-t border-line">
             {shown.map((l) => <li key={l.key}><label className="flex cursor-pointer items-center gap-3 px-4 py-2 hover:bg-raised"><input type="checkbox" checked={picked.has(l.key)} onChange={() => toggle(l.key)} className="size-4 accent-[var(--color-accent)]" /><span className="min-w-0"><span className="block truncate">{l.title}</span><span className="block truncate text-xs text-fg3">{l.lines.filter(Boolean).join(" · ")}</span></span></label></li>)}

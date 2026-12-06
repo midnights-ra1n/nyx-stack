@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
 };
 use nyx_proto::sha256_hex;
-use nyx_srv::{auth::Session, random_hex, ApiError, ApiResult};
+use nyx_srv::{auth::Person, random_hex, ApiError, ApiResult};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -105,7 +105,7 @@ async fn power_days(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResul
 }
 
 /// Shown once; only the hash is kept.
-async fn new_token(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
+async fn new_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let token = random_hex(32);
     app.core.pb.set_setting("link_token_hash", &sha256_hex(token.as_bytes()).into()).await?;
     Ok(Json(json!({"token": token})))

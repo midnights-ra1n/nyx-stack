@@ -8,7 +8,7 @@ LICENSE ?= GPL-3.0-or-later
 RPMARCH = $(if $(filter arm64,$(ARCH)),aarch64,x86_64)
 NFPM := go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0
 
-.PHONY: test web bins notifier pocketbase packages clean
+.PHONY: test web desktop-ui bins notifier pocketbase packages clean
 test:
 	cargo test --workspace
 	cd notifier && go test -tags goolm ./...
@@ -21,6 +21,10 @@ test:
 
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm vite build --mode monitor && pnpm vite build --mode manager
+
+# The desktop app's home page: the web dashboard, into desktop/ui/home.
+desktop-ui:
+	cd web && pnpm install --frozen-lockfile && pnpm vite build --mode desktop
 
 # Run `make pocketbase` first: the servers and nyx-db embed it.
 bins:

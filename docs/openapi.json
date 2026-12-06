@@ -1,0 +1,3786 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Nyx API",
+    "version": "1.4.0",
+    "description": "The HTTP API of the Nyx monitor (port 8081) and manager (port 8082). Generated from docs/api.md: see it for the details, and docs/security.md for the tokens.\n\nAnswers are JSON; errors are `{\"error\": \"message\"}`. Not versioned yet: expect changes before 2.0."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8081",
+      "description": "Monitor"
+    },
+    {
+      "url": "http://localhost:8082",
+      "description": "Manager"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Both servers"
+    },
+    {
+      "name": "Monitor"
+    },
+    {
+      "name": "Manager"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "nyx_session_…",
+        "description": "Set by POST /api/auth/login. Its name ends with 8 characters that depend on the install."
+      },
+      "apiToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A personal API token (`nyx_…`) from Settings → Security. Read-only tokens may only GET; no token reaches the operations marked Browser."
+      },
+      "linkToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The monitor's link token, given to the manager."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Not signed in, or an invalid or expired token",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "A read-only token on a write, or a token where only a browser session goes",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Liveness",
+        "description": "Liveness\n\nAccess: Public.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/status": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Session state, signed-in email, whether HTTPS, passkeys and a shared database are on",
+        "description": "Session state, signed-in email, whether HTTPS, passkeys and a shared database are on\n\nAccess: Public.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/setup": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Create the first account, once",
+        "description": "Create the first account, once: {\"email\", \"password\", \"backup\"?}, where backup is a file from /api/backup to restore first\n\nAccess: Public.",
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Sign in, rate limited",
+        "description": "Sign in, rate limited\n\nAccess: Public.",
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Sign out",
+        "description": "Sign out\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/password": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Change the password",
+        "description": "Change the password: {\"current\", \"password\"}, rate limited\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/passkey/login/start": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Passkey sign-in",
+        "description": "Passkey sign-in\n\nAccess: Public.",
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/passkey/login/finish": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Passkey sign-in",
+        "description": "Passkey sign-in\n\nAccess: Public.",
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/passkey/register/start": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Add a passkey",
+        "description": "Add a passkey\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/passkey/register/finish": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Add a passkey",
+        "description": "Add a passkey\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/passkeys": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "List passkeys",
+        "description": "List passkeys\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Remove a passkey",
+        "description": "Remove a passkey\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/tokens": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Your API tokens",
+        "description": "Your API tokens: id, name, hint (first and last characters), scope, expires, last_used, created\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Create one",
+        "description": "Create one: {\"name\", \"scope\": \"read\"|\"write\", \"days\"}, days from 1 to 3650, or 0 for never. Returns it with token, shown this once\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Revoke a token",
+        "description": "Revoke a token\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "This API in OpenAPI 3.1",
+        "description": "This API in OpenAPI 3.1\n\nAccess: Public.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/c/{coll}": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "List or create records",
+        "description": "List or create records\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "coll",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "List or create records",
+        "description": "List or create records\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "coll",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/c/{coll}/{id}": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Read, change or delete a record",
+        "description": "Read, change or delete a record\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "coll",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Read, change or delete a record",
+        "description": "Read, change or delete a record\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "coll",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Read, change or delete a record",
+        "description": "Read, change or delete a record\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "coll",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/c/{coll}/{id}/history": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Changes of a record, newest first (hardware and virtual assets)",
+        "description": "Changes of a record, newest first (hardware and virtual assets)\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "coll",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/settings/{key}": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Read or write an allowed setting",
+        "description": "Read or write an allowed setting. The overview's tabs and cards are kept as {\"tabs\": [{\"id\", \"name\", \"icon\"}], \"widgets\": [{\"id\", \"type\", \"title\", \"tab\", \"chart\"}]}, under dashboard on the manager and monitor_dashboard on the monitor, since both can share one database\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Read or write an allowed setting",
+        "description": "Read or write an allowed setting. The overview's tabs and cards are kept as {\"tabs\": [{\"id\", \"name\", \"icon\"}], \"widgets\": [{\"id\", \"type\", \"title\", \"tab\", \"chart\"}]}, under dashboard on the manager and monitor_dashboard on the monitor, since both can share one database\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/notify/preview": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Render sample events",
+        "description": "Render sample events: {\"design\"} (a visual layout) or {\"title_tpl\", \"body_tpl\"}, with \"html\" and \"lang\" (en or fr). Returns the title, the head, cards and tail of the body, its plain text, the HTML email when html is set, and the title_tpl and body_tpl used\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/notify/translate": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Event and alert texts in a language",
+        "description": "Event and alert texts in a language: {\"lang\": \"fr\", \"texts\": [...]} (at most 200, of 2000 bytes each). Returns {\"texts\"} in the same order; a text no pattern fits comes back as it is\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/notify/test/{id}": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Send a test through a channel",
+        "description": "Send a test through a channel\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/system/version": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Version and install type",
+        "description": "Version and install type\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/system/check": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Ask GitHub for the latest release, on the chosen channel",
+        "description": "Ask GitHub for the latest release, on the chosen channel\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/system/update": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Request a package upgrade, once the database answers",
+        "description": "Request a package upgrade, once the database answers. Returns requested, the server time of the request\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "version, and the steps of the last upgrade",
+        "description": "version, and the steps of the last upgrade: time, state (run, ok, fail), text\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/backup": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Download a full backup, with the metrics history when asked",
+        "description": "Download a full backup, with the metrics history when asked\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/mcp/tokens": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Create an MCP token",
+        "description": "Create an MCP token\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "MCP endpoint",
+        "description": "MCP endpoint\n\nAccess: Token, HTTPS.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/mcp/{token}": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "MCP endpoint",
+        "description": "MCP endpoint\n\nAccess: Token, HTTPS.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "tags": [
+          "Monitor",
+          "Manager"
+        ],
+        "summary": "Monitor: Fleet summary · Manager: Inventory summary",
+        "description": "Monitor: Fleet summary\n\nAccess: Session.\n\nManager: Inventory summary\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hosts": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "List hosts, or add one",
+        "description": "List hosts, or add one. parent must be a physical or Proxmox host, and a name can only be used once. Each host carries its vpn tunnels\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "List hosts, or add one",
+        "description": "List hosts, or add one. parent must be a physical or Proxmox host, and a name can only be used once. Each host carries its vpn tunnels\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hosts/{id}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Host details, or delete it",
+        "description": "Host details, or delete it. Its LXC containers go with it, other children stay at the top level\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Host details, or delete it",
+        "description": "Host details, or delete it. Its LXC containers go with it, other children stay at the top level\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case",
+        "description": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case. {\"muted\": true} keeps the host out of alerts and notifications and closes its open alerts quietly, false brings it back. {\"tags\": [\"lab\", \"prod\"]} replaces its tags. {\"mcp_hidden\": true} leaves it out of the MCP server's answers. {\"alerting\": {\"checks\": [\"offline\", \"cpu\", \"disk\"], \"warn\": 85, \"crit\": 95, \"temp_warn\": 0, \"temp_crit\": 0, \"offline_min\": 10, \"ignore\": [\"/boot/efi\"]}} sets what it alerts on: checks among offline, cpu, mem, swap, disk, temp, smart, services, containers, vpn, updates and reboot (left out, the defaults: all but cpu, swap and reboot), thresholds at 0 keep the global ones, offline_min delays the offline alert and ignore names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hosts/{id}/install": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Generated install line and Ansible variables",
+        "description": "Generated install line and Ansible variables. ?url= sets the address the host reaches the monitor at, by default NYX_PUBLIC_URL\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hosts/{id}/command": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Queue a command for the agent",
+        "description": "Queue a command for the agent. {\"action\": \"service\", \"op\": \"start|stop|restart|logs|status|cat\", \"name\": \"nginx\"} acts on a systemd service; the agent refuses to stop itself\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/results": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The latest 200 command results of every host",
+        "description": "The latest 200 command results of every host\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hosts/{id}/logs/live": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Live log lines after ?after=<seq>, with the new seq and whether the agent is connected",
+        "description": "Live log lines after ?after=<seq>, with the new seq and whether the agent is connected. Each request keeps the live view running for 15 seconds\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/series": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "History of a host with ?host=: t, cpu, mem, disk (fullest), temp, rx, tx",
+        "description": "History of a host with ?host=: t, cpu, mem, disk (fullest), temp, rx, tx. With ?hosts=a,b,c, up to 24 hosts at once, keyed by id. Without either, the fleet average of CPU and memory. ?range=1h|24h|7d|30d|90d|180d|365d\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/map": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Nodes of the map",
+        "description": "Nodes of the map: name, state, type, parent, saved place, details and link. Places are the map_layout setting\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/containers": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Docker containers across hosts",
+        "description": "Docker containers across hosts\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/services": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "systemd services across hosts, each with host and host_id",
+        "description": "systemd services across hosts, each with host and host_id\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/storage": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Disks and SMART across hosts",
+        "description": "Disks and SMART across hosts\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/logs": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Recent log lines, ?host=&q=. A line reads <epoch> <<priority>> <service>: <message>",
+        "description": "Recent log lines, ?host=&q=. A line reads <epoch> <<priority>> <service>: <message>\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/probes": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Probes and latest results, with uptime_90d, muted and mcp_hidden",
+        "description": "Probes and latest results, with uptime_90d, muted and mcp_hidden. A probe record's muted keeps it out of alerts while it runs; mcp_hidden keeps it out of the MCP server's answers\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/probes/reload": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Apply probe changes now",
+        "description": "Apply probe changes now\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/pipelines": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Followed pipelines and the state of their latest run",
+        "description": "Followed pipelines and the state of their latest run\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/pipelines/refresh": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Ask the forges now (after adding or editing a pipeline)",
+        "description": "Ask the forges now (after adding or editing a pipeline)\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/probes/{id}/series": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Latency or SNMP history, ?metric=&range=",
+        "description": "Latency or SNMP history, ?metric=&range=\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/integrations/tempo": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "EDF Tempo days",
+        "description": "EDF Tempo days\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/integrations/tempo/calendar": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Send the season's Tempo days to the Nextcloud calendar",
+        "description": "Send the season's Tempo days to the Nextcloud calendar. Returns {\"sent\": n}\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/updates": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Pending packages of each host",
+        "description": "Pending packages of each host: [{\"id\", \"name\", \"packages\": [{\"name\", \"version\", \"security\"}]}]\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/integrations/power": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Plugs drawing now (name, watts, volts, amps, source), with problems for Meross plugs that could not be read",
+        "description": "Plugs drawing now (name, watts, volts, amps, source), with problems for Meross plugs that could not be read\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/integrations/power/push": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "{\"plugs\": [{\"name\", \"watts\", \"kwh\"?, \"volts\"?, \"amps\"?}]}: readings from Home Assistant",
+        "description": "{\"plugs\": [{\"name\", \"watts\", \"kwh\"?, \"volts\"?, \"amps\"?}]}: readings from Home Assistant. kwh is a counter that only grows. An empty list checks the token\n\nAccess: Home Assistant token.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/integrations/power/token": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Create the Home Assistant token, replacing the old one",
+        "description": "Create the Home Assistant token, replacing the old one\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/integrations/meross/login": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "{email, password}: signs in to Meross, keeps the account key and not the password",
+        "description": "{email, password}: signs in to Meross, keeps the account key and not the password\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/proxmox/test": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Checks the Proxmox credentials, returns {version}",
+        "description": "Checks the Proxmox credentials, returns {version}\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/nextdns": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "NextDNS queries of the last 1–365 days",
+        "description": "NextDNS queries of the last 1–365 days: {configured, days, total, blocked, times, series_total, series_blocked, top_blocked: [{domain, queries}]}, cached 5 minutes\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/proxmox/console": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "?console=lxc|kvm|shell&vmid=&node=&vmname=: redirects to the noVNC console, signed in when the domain is shared",
+        "description": "?console=lxc|kvm|shell&vmid=&node=&vmname=: redirects to the noVNC console, signed in when the domain is shared\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/pages": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "List pages, or create one",
+        "description": "List pages, or create one\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "List pages, or create one",
+        "description": "List pages, or create one\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/pages/{id}": {
+      "patch": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Change or delete a page",
+        "description": "Change or delete a page\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Change or delete a page",
+        "description": "Change or delete a page\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/pages/{id}/key": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Replace a wall's private link",
+        "description": "Replace a wall's private link\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/pages/preview": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Render an unsaved page",
+        "description": "Render an unsaved page\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/public/pages/{slug}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Filtered page data",
+        "description": "Filtered page data. A wall with a rotation also returns rotation: count and seconds\n\nAccess: Key.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/public/pages/{slug}/{step}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Page at that position of a wall's rotation, with the first wall's key",
+        "description": "Page at that position of a wall's rotation, with the first wall's key\n\nAccess: Key.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/status/{slug}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The status page itself, framable if the page allows it",
+        "description": "The status page itself, framable if the page allows it\n\nAccess: Public.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/link/token": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Create the manager link token",
+        "description": "Create the manager link token\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/metrics": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Whether /metrics is on, and its URL; turn it off",
+        "description": "Whether /metrics is on, and its URL; turn it off\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Whether /metrics is on, and its URL; turn it off",
+        "description": "Whether /metrics is on, and its URL; turn it off\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/metrics/token": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Create the metrics token, replacing the old one",
+        "description": "Create the metrics token, replacing the old one\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Prometheus metrics for Grafana",
+        "description": "Prometheus metrics for Grafana\n\nAccess: Metrics token.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/link/hosts": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Hosts for the manager",
+        "description": "Hosts for the manager\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/overview": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Fleet health for the manager's dashboard",
+        "description": "Fleet health for the manager's dashboard\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/tempo": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "EDF Tempo summary for the manager's dashboard, with the season's decided days in days",
+        "description": "EDF Tempo summary for the manager's dashboard, with the season's decided days in days\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/traffic": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Each host's and agent-less guest's state, rx and tx (bytes per second), with name, hostname, ip, kind and parent (a name",
+        "description": "Each host's and agent-less guest's state, rx and tx (bytes per second), with name, hostname, ip, kind and parent (a name), for the live network map\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/power_days": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Plugs' kWh per Tempo day over the last year",
+        "description": "Plugs' kWh per Tempo day over the last year: [{\"day\", \"hp\", \"hc\"}], off-peak from 22:00 to 06:00 Paris time\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/pipelines": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "CI/CD pipelines for the manager's dashboard",
+        "description": "CI/CD pipelines for the manager's dashboard\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/results/{id}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Result of a command",
+        "description": "Result of a command\n\nAccess: Link.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/install.sh": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Agent installer",
+        "description": "Agent installer\n\nAccess: Public.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/agent/v1/binary/{name}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Agent binary",
+        "description": "Agent binary. Signed for agents\n\nAccess: Public.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/hosts/update-all": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Upgrade every online host and its agent, or only {\"ids\": [...]}. Returns {\"started\": n}",
+        "description": "Upgrade every online host and its agent, or only {\"ids\": [...]}. Returns {\"started\": n}\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/agent/v1/report": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Metrics up, commands down",
+        "description": "Metrics up, commands down\n\nAccess: Agent.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/agent/v1/logs": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Live log lines, while the last report answer asked for them",
+        "description": "Live log lines, while the last report answer asked for them\n\nAccess: Agent.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/agent/v1/ws": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "WebSocket carrying the two calls above, framed as id (u32 BE) || 1 || u32 BE header length || {\"m\",\"p\",\"h\"} JSON || body",
+        "description": "WebSocket carrying the two calls above, framed as id (u32 BE) || 1 || u32 BE header length || {\"m\",\"p\",\"h\"} JSON || body both ways ({\"s\",\"h\"} in answers). Each call keeps its own signature headers\n\nAccess: Agent.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/ipam/report": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Usage and conflicts",
+        "description": "Usage and conflicts\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ipam/next/{subnet}": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Next free address",
+        "description": "Next free address\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "subnet",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ipam/simulate": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "A ping, {\"from\", \"destination\"}, each a machine name or an address",
+        "description": "A ping, {\"from\", \"destination\"}, each a machine name or an address. Returns status, summary, destination, and request and reply with their hops (device, ip, detail, level)\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ipam/topology": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "The recorded machines as a network",
+        "description": "The recorded machines as a network: segments with their hosts, routers with a link per segment, and machines outside every subnet\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/dns/check": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Resolves every A, AAAA and CNAME record",
+        "description": "Resolves every A, AAAA and CNAME record: [{id, resolved, problems}]\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/dns/sync": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "The last sync with NextDNS and the reverse proxies",
+        "description": "The last sync with NextDNS and the reverse proxies: {at, report: [{target, label, imported, updated, pushed, removed, errors}]}\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Runs that sync now and returns the same",
+        "description": "Runs that sync now and returns the same. It also runs every 5 minutes\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ipam/subnet/{id}": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Calculator figures, addresses, nested subnets, free ranges and addresses known elsewhere but not recorded",
+        "description": "Calculator figures, addresses, nested subnets, free ranges and addresses known elsewhere but not recorded\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ipam/scan/{id}": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Ping an IPv4 subnet of /22 or smaller once",
+        "description": "Ping an IPv4 subnet of /22 or smaller once. Stamps last_seen on recorded addresses that answer and returns alive\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ipam/calc": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Subnet calculator for any prefix",
+        "description": "Subnet calculator for any prefix\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/monitor/overview": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/monitor/tempo": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/monitor/pipelines": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/monitor/power_days": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/monitor/traffic": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/map/export/{format}": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "svg, drawio, mermaid, dot or json",
+        "description": "svg, drawio, mermaid, dot or json\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/map/import": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Add the inventory's devices and guests to the map, guests linked to what they run on",
+        "description": "Add the inventory's devices and guests to the map, guests linked to what they run on\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "List tasks, or create one",
+        "description": "List tasks, or create one\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "List tasks, or create one",
+        "description": "List tasks, or create one\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}": {
+      "patch": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Change or delete a task",
+        "description": "Change or delete a task. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Change or delete a task",
+        "description": "Change or delete a task. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/sync": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Sync Nextcloud now",
+        "description": "Sync Nextcloud now\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    }
+  }
+}

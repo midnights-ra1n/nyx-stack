@@ -74,8 +74,15 @@ for HTML mail. A URL that already sets one of these keeps it, and gets the plain
 
 **Visual** builds the message with the mouse:
 
-- **Title**: your text, the worst severity icon and the number of events.
-- **Each event**: the event type icon before the title, and the details under it.
+- **Title**: your text, then the event's own title when there is only one, and otherwise
+  the count by severity ("2 critical, 1 warning, 3 resolved") or the number of events.
+  The worst severity's emoji leads it.
+- **Emoji of each severity**: 🔴 critical, 🟠 warning, 🔵 information and 🟢 resolved by
+  default; type any emoji instead, such as 🚨 for critical. Left empty, the dot stays.
+- **Each event**: the severity emoji before it, the event type icon before the title, and
+  the details under it: what the alert means or what to do (the thresholds crossed, the
+  last report of a silent host, how long a resolved problem lasted, the command that
+  shows a failed service's logs).
 - **Small print, in this order**: the host (only when the title does not already name
   it), the event type, the date and time, the severity. Empty parts are skipped, with
   no stray separator.
@@ -107,7 +114,8 @@ taken from Markdown and Discord:
 
 | Line | Meaning |
 | --- | --- |
-| `::: crit` (or `warn`, `info`, `ok`) | Opens a card in that colour |
+| `::: crit` (or `warn`, `info`, `ok`) | Opens a card in that colour, led by its dot |
+| `::: crit 🚨` | The same, led by your emoji; `::: crit -` shows none |
 | `:::` alone | Closes the card; what follows is free text |
 | `**title**`, first in a card | The card's title |
 | `-# text` | Small print |
@@ -119,7 +127,8 @@ with cards becomes the styled mail, and one without is taken as your own HTML.
 | Variable | Meaning |
 | --- | --- |
 | `count`, `crit`, `warn` | Number of events, of critical ones, of warnings |
-| `icon` | Emoji of the worst severity in the message |
+| `icon`, `worst` | Emoji of the worst severity in the message, and that severity |
+| `summary` | The count by severity, as "2 critical, 1 resolved" |
 | `hosts` | The hosts named, sorted |
 | `lang` | `en` or `fr`, the channel's language |
 | `events` | The list, each with the fields below |

@@ -31,9 +31,31 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Authenticated user id. Extracting it is what protects a route.
+/// Authenticated user id, and how: extracting it is what protects a route. A browser
+/// session or an [API token](tokens), whose scope the extractor already enforced.
 #[derive(Clone)]
-pub struct Session(pub String);
+pub struct Session(pub String, pub Via);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Via {
+    Cookie,
+    Token,
+}
+
+/// A person signed in with a browser, not an API token. For what hands out secrets or
+/// credentials: tokens, keys, backups, the password and passkeys.
+pub struct Person(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for Person {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        match Session::from_request_parts(parts, state).await? {
+            Session(uid, Via::Cookie) => Ok(Person(uid)),
+            Session(_, Via::Token) => Err(ApiError::new(StatusCode::FORBIDDEN, "an API token cannot do this: sign in to the web interface")),
+        }
+    }
+}
 
 fn encode(secret: &str, uid: &str, exp: u64) -> String {
     format!("{uid}.{exp}.{}", sign(secret, exp, uid.as_bytes()))
@@ -61,9 +83,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Session {
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
         let core = parts.extensions.get::<Arc<Core>>().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "core missing"))?;
+        if let Some(token) = crate::tokens::bearer(&parts.headers) {
+            return crate::tokens::check(core, token, &parts.method).await.map(|uid| Session(uid, Via::Token));
+        }
         cookie_value(&parts.headers, &cookie_name(&core.secret))
             .and_then(|v| decode(&core.secret, v, now()))
-            .map(Session)
+            .map(|uid| Session(uid, Via::Cookie))
             .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "login required"))
     }
 }
@@ -194,7 +219,7 @@ struct PasswordChange {
 
 /// shortcut: sessions are stateless, so other browsers stay signed in until their
 /// cookie expires. Upgrade to a per-user session epoch if that ever matters.
-async fn change_password(session: Session, State(core): State<Arc<Core>>, Json(b): Json<PasswordChange>) -> ApiResult<Json<Value>> {
+async fn change_password(session: Person, State(core): State<Arc<Core>>, Json(b): Json<PasswordChange>) -> ApiResult<Json<Value>> {
     if b.password.len() < 10 {
         return Err(ApiError::bad_request("password must be at least 10 characters"));
     }
@@ -246,7 +271,7 @@ async fn user_passkeys(core: &Core, uid: &str) -> anyhow::Result<Vec<(String, Pa
     Ok(rows.into_iter().filter_map(|r| Some((r["id"].as_str()?.to_string(), serde_json::from_value(r["data"].clone()).ok()?))).collect())
 }
 
-async fn register_start(session: Session, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
+async fn register_start(session: Person, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
     let w = webauthn(&core)?;
     let user = core.pb.get("users", &session.0).await?;
     let email = user["email"].as_str().unwrap_or_default();
@@ -266,19 +291,19 @@ struct RegisterFinish {
     credential: RegisterPublicKeyCredential,
 }
 
-async fn register_finish(session: Session, State(core): State<Arc<Core>>, Json(b): Json<RegisterFinish>) -> ApiResult<Json<Value>> {
+async fn register_finish(session: Person, State(core): State<Arc<Core>>, Json(b): Json<RegisterFinish>) -> ApiResult<Json<Value>> {
     let (state, _) = core.passkey_flows.lock().unwrap().register.remove(&session.0).ok_or_else(|| ApiError::bad_request("no registration in progress"))?;
     let key = webauthn(&core)?.finish_passkey_registration(&b.credential, &state).map_err(|e| ApiError::bad_request(e.to_string()))?;
     core.pb.create("passkeys", &json!({"user": session.0, "name": b.name, "data": key})).await?;
     Ok(Json(Value::Null))
 }
 
-async fn list_passkeys(session: Session, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
+async fn list_passkeys(session: Person, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
     let rows = core.pb.list("passkeys", &format!("user = {}", crate::pb_quote(&session.0)), "created").await?;
     Ok(Json(json!(rows.iter().map(|r| json!({"id": r["id"], "name": r["name"], "created": r["created"]})).collect::<Vec<_>>())))
 }
 
-async fn delete_passkey(session: Session, State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn delete_passkey(session: Person, State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let row = core.pb.get("passkeys", &id).await.map_err(|_| ApiError::not_found())?;
     if row["user"] != session.0 {
         return Err(ApiError::not_found());
@@ -349,6 +374,7 @@ pub fn router() -> Router<Arc<Core>> {
         .route("/api/auth/passkey/register/finish", post(register_finish))
         .route("/api/auth/passkeys", get(list_passkeys))
         .route("/api/auth/passkeys/{id}", delete(delete_passkey))
+        .merge(crate::tokens::router())
 }
 
 #[cfg(test)]

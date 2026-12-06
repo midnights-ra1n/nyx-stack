@@ -21,6 +21,12 @@ Use `pnpm dev:manager` and `-p nyx-manager` for the manager, on port 8082.
 
 ### A simulated homelab
 
+`sh dev/lab.sh start` does all of this in one go, on this computer only (127.0.0.1):
+PocketBase on 8090, the monitor on 8081 and the manager on 8082, sharing one database, the
+simulated agents below and the manager's sample records. Its data and logs are in
+`dev/.lab/`, ignored by git. `stop`, `status` and `reset` (which erases the data) do what
+they say. It needs a PocketBase binary in `dev/.lab/pocketbase` or the `PATH`.
+
 With a monitor running, and the manager if you want it linked, this creates about twenty
 hosts, two Proxmox servers with their guests among them, and sends signed reports for
 them as agents would:

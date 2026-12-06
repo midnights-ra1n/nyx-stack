@@ -7,12 +7,12 @@ enum HostFilter: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .all: return "Tous"
-        case .physical: return "Physiques"
-        case .proxmox: return "Proxmox"
-        case .vm: return "VM"
-        case .ct: return "Conteneurs"
-        case .vps: return "VPS"
+        case .all: return String(localized: "Tous")
+        case .physical: return String(localized: "Physiques")
+        case .proxmox: return String(localized: "Proxmox")
+        case .vm: return String(localized: "VM")
+        case .ct: return String(localized: "Conteneurs")
+        case .vps: return String(localized: "VPS")
         }
     }
 
@@ -33,9 +33,9 @@ enum HostSort: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .name: return "Nom"
-        case .state: return "État"
-        case .cpu: return "CPU"
+        case .name: return String(localized: "Nom")
+        case .state: return String(localized: "État")
+        case .cpu: return String(localized: "CPU")
         }
     }
 }
@@ -106,16 +106,21 @@ struct HostsView: View {
     private var attention: Int { store.hosts.filter { $0.level == .warn || $0.level == .crit }.count }
     private var offline: Int { store.hosts.filter { $0.level == .off }.count }
 
+    @State private var showMap = false
+
     var body: some View {
         @Bindable var store = store
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
+                    if store.signedOut.contains(.monitor) {
+                        LinkServerRow(role: .monitor)
+                    }
                     summary
                     chips
                     list
                     if flatSearch && rows.isEmpty {
-                        EmptyNote(icon: "magnifyingglass", text: "Aucun hôte ne correspond.")
+                        EmptyNote(icon: "magnifyingglass", text: String(localized: "Aucun hôte ne correspond."))
                             .padding(.horizontal, 4)
                     }
                 }
@@ -127,7 +132,7 @@ struct HostsView: View {
             .background(NyxBackdrop())
             .navigationTitle("Hôtes")
             .nyxTitle(inline: false)
-            .nyxSearchable(text: $query, prompt: "Nom, adresse, tag")
+            .nyxSearchable(text: $query, prompt: String(localized: "Nom, adresse, tag"))
             .refreshable { await store.refresh() }
             .toolbar {
                 ToolbarItem(placement: .nyxTrailing) {
@@ -150,26 +155,38 @@ struct HostsView: View {
                         }
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 13, weight: .semibold))
+                            .scaledFont(size: 13, weight: .semibold)
                     }
                     .accessibilityLabel("Trier et replier")
+                }
+                // With the manager alongside, the map has no tab of its own.
+                if store.showsManager {
+                    ToolbarItem(placement: .nyxTrailing) {
+                        Button { showMap = true } label: {
+                            Image(systemName: "point.3.connected.trianglepath.dotted")
+                        }
+                        .accessibilityLabel("Carte du réseau")
+                    }
                 }
                 SettingsToolbar(isPresented: $store.showSettings)
             }
             .navigationDestination(for: String.self) { id in
                 HostDetailView(hostID: id)
             }
+            .fullScreenCover(isPresented: $showMap) {
+                MapView(onClose: { showMap = false })
+            }
         }
     }
 
     private var summary: some View {
-        GlassPanel(padding: 16, radius: 24) {
+        Card() {
             HStack(spacing: 0) {
-                summaryCell(value: "\(online)", label: "en ligne", color: NyxColor.ok, icon: "checkmark.circle.fill")
+                summaryCell(value: "\(online)", label: String(localized: "en ligne"), color: NyxColor.ok, icon: "checkmark.circle.fill")
                 divider
-                summaryCell(value: "\(attention)", label: "à surveiller", color: NyxColor.warn, icon: "exclamationmark.triangle.fill")
+                summaryCell(value: "\(attention)", label: String(localized: "à surveiller"), color: NyxColor.warn, icon: "exclamationmark.triangle.fill")
                 divider
-                summaryCell(value: "\(offline)", label: "hors ligne", color: NyxColor.crit, icon: "xmark.circle.fill")
+                summaryCell(value: "\(offline)", label: String(localized: "hors ligne"), color: NyxColor.crit, icon: "xmark.circle.fill")
             }
         }
     }
@@ -182,15 +199,15 @@ struct HostsView: View {
         VStack(spacing: 3) {
             HStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 9))
+                    .scaledFont(size: 9)
                     .foregroundStyle(color)
                 Text(value)
-                    .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 21, weight: .semibold, design: .rounded)
                     .foregroundStyle(NyxColor.fg)
                     .monospacedDigit()
             }
             Text(label)
-                .font(.system(size: 9.5))
+                .scaledFont(size: 9.5)
                 .foregroundStyle(NyxColor.fg3)
         }
         .frame(maxWidth: .infinity)
@@ -205,7 +222,7 @@ struct HostsView: View {
                         withAnimation(.snappy(duration: 0.24)) { filter = option }
                     } label: {
                         Text(option.label)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .scaledFont(size: 11.5, weight: .semibold)
                             .foregroundStyle(selected ? NyxColor.accentInk : NyxColor.fg2)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -221,14 +238,14 @@ struct HostsView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 2)
             .padding(.vertical, 2)
         }
         .scrollIndicators(.hidden)
+        .nyxBleed()
     }
 
     private var list: some View {
-        GlassPanel(padding: 0, radius: 26) {
+        Card(padding: 0) {
             VStack(spacing: 0) {
                 ForEach(rows) { row in
                     HostTreeRow(
@@ -255,7 +272,7 @@ struct HostsView: View {
                     }
                 }
                 if rows.isEmpty {
-                    EmptyNote(icon: "server.rack", text: store.isDemo ? "Aucun hôte." : "Ajoutez un hôte depuis l'interface web.")
+                    EmptyNote(icon: "server.rack", text: store.isDemo ? String(localized: "Aucun hôte.") : String(localized: "Ajoutez un hôte depuis l'interface web."))
                         .padding(18)
                 }
             }
@@ -276,7 +293,7 @@ private struct HostTreeRow: View {
             if hasChildren {
                 Button(action: toggle) {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
+                        .scaledFont(size: 10, weight: .bold)
                         .foregroundStyle(NyxColor.fg3)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                         .frame(width: 26, height: 44)
@@ -295,12 +312,12 @@ private struct HostTreeRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(host.name)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .scaledFont(size: 13.5, weight: .semibold)
                                 .foregroundStyle(NyxColor.fg)
                                 .lineLimit(1)
                             if hasChildren {
                                 Text("\(childCount)")
-                                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 9, weight: .semibold, design: .rounded)
                                     .foregroundStyle(NyxColor.fg3)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
@@ -308,23 +325,23 @@ private struct HostTreeRow: View {
                             }
                             if host.muted {
                                 Image(systemName: "bell.slash.fill")
-                                    .font(.system(size: 8))
+                                    .scaledFont(size: 8)
                                     .foregroundStyle(NyxColor.fg3)
                             }
                             if host.agentOutdated {
                                 Image(systemName: "arrow.triangle.2.circlepath")
-                                    .font(.system(size: 8))
+                                    .scaledFont(size: 8)
                                     .foregroundStyle(NyxColor.warn)
                             }
                         }
                         HStack(spacing: 5) {
                             Text(host.ip.isEmpty ? HostGlyph.label(host.displayKind) : host.ip)
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .scaledFont(size: 10.5, design: .monospaced)
                                 .foregroundStyle(NyxColor.fg3)
                                 .lineLimit(1)
                             if host.vmid > 0 {
-                                Text(host.displayKind == "ct" ? "CT \(host.vmid)" : "VM \(host.vmid)")
-                                    .font(.system(size: 9, design: .monospaced))
+                                Text(host.displayKind == "ct" ? String(localized: "CT \(host.vmid)") : String(localized: "VM \(host.vmid)"))
+                                    .scaledFont(size: 9, design: .monospaced)
                                     .foregroundStyle(NyxColor.fg3.opacity(0.8))
                             }
                         }
@@ -333,17 +350,17 @@ private struct HostTreeRow: View {
                     VStack(alignment: .trailing, spacing: 4) {
                         HStack(spacing: 4) {
                             Text("C")
-                                .font(.system(size: 8, weight: .bold))
+                                .scaledFont(size: 8, weight: .bold)
                                 .foregroundStyle(NyxColor.fg3)
                             Text(Fmt.pct(host.cpu))
-                                .font(.system(size: 10, design: .monospaced))
+                                .scaledFont(size: 10, design: .monospaced)
                                 .foregroundStyle(NyxColor.fg2)
                                 .frame(width: 38, alignment: .trailing)
                             Text("M")
-                                .font(.system(size: 8, weight: .bold))
+                                .scaledFont(size: 8, weight: .bold)
                                 .foregroundStyle(NyxColor.fg3)
                             Text(Fmt.pct(host.mem))
-                                .font(.system(size: 10, design: .monospaced))
+                                .scaledFont(size: 10, design: .monospaced)
                                 .foregroundStyle(NyxColor.fg2)
                                 .frame(width: 38, alignment: .trailing)
                         }

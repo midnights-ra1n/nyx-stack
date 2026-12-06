@@ -203,8 +203,10 @@ The manager has tags too, on hardware, virtual assets, tasks and deployments: se
 ## Updates
 
 **Updates** starts with one sentence that says where the fleet stands, the most urgent
-first: security fixes, then pending packages, then restarts, then old agents, or
-**Everything is up to date**. Under it, when the daily check runs and whether agents update
+first: security fixes, then restarts, then pending packages, then old agents, or
+**Everything is up to date**. Only security fixes (red) and restarts (amber) are problems:
+other updates and old agents show as information, in blue, here, in the hosts summary and
+in the Apple app, so they never look like a warning. Under it, when the daily check runs and whether agents update
 themselves, with a link to change both (**Settings, Monitoring, Daily maintenance**). The
 menu shows how many hosts have updates.
 

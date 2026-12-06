@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { addPanel, bottom, COLS, nextScroll, type PanelCfg, place, slugify, template, themeVars } from "./model"
+import { addPanel, blinkParts, bottom, burstFits, COLS, flashOf, nextScroll, phase, type PanelCfg, place, slugify, template, themeVars } from "./model"
 
 const p = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h, type: "text", title: "", items: [], metric: "", text: "", uptime: false }) as PanelCfg
 const clash = (a: PanelCfg, b: PanelCfg) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
@@ -76,4 +76,29 @@ describe("nextScroll", () => {
   it("jumps to the first item that was cut off", () => expect(nextScroll(100, 300, 900, 280)).toBe(380))
   it("moves a full view when nothing can be aligned", () => expect(nextScroll(0, 300, 900, 0)).toBe(300))
   it("goes back to the top after the last page", () => expect(nextScroll(600, 300, 900, 0)).toBe(0))
+})
+
+describe("flashing", () => {
+  it("cuts text into plain, blinking and alarm parts", () => {
+    expect(blinkParts("UPS [alarm]on battery[/alarm], [blink]check[/blink] it")).toEqual([
+      { kind: "", text: "UPS " }, { kind: "alarm", text: "on battery" }, { kind: "", text: ", " }, { kind: "blink", text: "check" }, { kind: "", text: " it" },
+    ])
+    expect(blinkParts("[blink]open")).toEqual([{ kind: "", text: "[blink]open" }])
+    expect(blinkParts("[blink]a[/alarm]")).toEqual([{ kind: "", text: "[blink]a[/alarm]" }])
+  })
+  it("lights an alarm on the clock, at its rate and in bursts", () => {
+    expect([0, 499, 500, 999, 1000].map((ms) => phase("1", ms).lit)).toEqual([true, true, false, false, true])
+    expect(phase("1", 200).next).toBe(300)
+    expect([0, 250, 500].map((ms) => phase("2", ms).lit)).toEqual([true, false, true])
+    // 3 flashes at 1 a second, then still until the next 5 seconds.
+    expect([0, 2400, 2600, 3000, 4999, 5000].map((ms) => phase("1@5", ms).lit)).toEqual([true, true, false, false, false, true])
+    expect(phase("1@5", 3000).next).toBe(2000)
+    expect(phase("1@5", 15_200).lit).toBe(true)
+    expect([phase("steady", 7), phase("never", 7)]).toEqual([{ lit: true, next: Infinity }, { lit: false, next: Infinity }])
+    expect([burstFits("1", 5), burstFits("0.5", 5), burstFits("0.5", 10), burstFits("never", 60)]).toEqual([true, false, true, false])
+  })
+  it("flashes critical and warning levels only", () => {
+    expect([flashOf("crit"), flashOf("warn"), flashOf("ok"), flashOf(undefined)]).toEqual(["flash-crit", "flash-warn", "", ""])
+  })
+  it("fits a 7-inch screen in few rows", () => expect(bottom(template("wall", "x", "small").panels)).toBe(14))
 })

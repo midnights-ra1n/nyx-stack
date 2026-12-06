@@ -1,0 +1,50 @@
+@font-face { font-family: Ubuntu; font-weight: 500; src: url("fonts/ubuntu-latin-500-normal.woff2") format("woff2"); }
+
+:root { --bar: #141a22; --ink: #edf1f6; --hover: #ffffff14; --press: #ffffff24; color-scheme: dark; }
+:root.light { --ink: #1b232d; --hover: #0000000f; --press: #0000001f; color-scheme: light; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  display: flex; align-items: center; gap: 8px; padding-left: 12px;
+  background: var(--bar); color: var(--ink);
+  font: 500 12.5px/1 Ubuntu, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none; user-select: none; cursor: default;
+}
+img { -webkit-user-drag: none; flex: none; }
+.title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .9; }
+.grow { flex: 1; align-self: stretch; }
+:root.blurred .title, :root.blurred .mark, :root.blurred .buttons { opacity: .5; }
+
+/* Windows and Linux: the buttons of Windows 11, full height, at the right. */
+.buttons { display: flex; align-self: stretch; }
+.buttons button {
+  width: 46px; border: 0; padding: 0; background: transparent; color: var(--ink);
+  display: grid; place-items: center; transition: background .1s;
+}
+.buttons button:hover { background: var(--hover); }
+.buttons button:active { background: var(--press); }
+.buttons button:focus-visible { outline: 2px solid #e38b4f; outline-offset: -2px; }
+.buttons .close:hover { background: #c42b1c; color: #fff; }
+.buttons .close:active { background: #c42b1ccc; color: #fff; }
+.buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
+.buttons .two, .maximized .buttons .one { display: none; }
+.maximized .buttons .two { display: inline; }
+
+/* macOS: its own buttons sit at the left; the title is centred, as in a native window. */
+.mac body { padding-left: 0; justify-content: center; }
+.mac .buttons, .mac .grow { display: none; }
+.mac .mark { margin-left: 0; }
+
+/* The sidebar's switch: first on the left, after the traffic lights on macOS. */
+.side-toggle {
+  flex: none; width: 28px; height: 24px; margin-left: -4px; padding: 0; border: 0; border-radius: 6px;
+  display: grid; place-items: center; background: transparent; color: var(--ink); opacity: .75;
+}
+.side-toggle[hidden] { display: none; }
+.side-toggle:hover { background: var(--hover); opacity: 1; }
+.side-toggle:focus-visible { outline: 2px solid #e38b4f; outline-offset: 0; }
+.side-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+.mac .side-toggle { position: absolute; left: 80px; top: 7px; margin: 0; }
+
+@media (prefers-reduced-motion: reduce) { .buttons button { transition: none; } }

@@ -1,4 +1,4 @@
-import { ArrowPathIcon, CheckBadgeIcon, ChevronRightIcon, MagnifyingGlassIcon, ShieldExclamationIcon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, ArrowUpCircleIcon, CheckBadgeIcon, ChevronRightIcon, MagnifyingGlassIcon, ShieldExclamationIcon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, IconButton, Mono, Panel, Progress, SearchInput, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
 import { DistroIcon, osName } from "../ui/brand-icons"
@@ -11,7 +11,8 @@ import { FleetUpdates, HostIcon, hostType, noAgent, useUpdatePolling } from "./h
 /** Hosts an update can reach: online, with an agent of their own. */
 export const reachable = (h: any) => h.status !== "off" && !!h.agent_version
 
-/** What needs doing first: security fixes, then a restart, then plain updates, then an old agent. */
+/** What needs doing first: security fixes, then a restart, then plain updates, then an old agent.
+ *  Only security fixes and restarts are problems: other updates are information. */
 export function updateRank(h: any) {
   return h.security ? 0 : h.reboot_required ? 1 : h.updates ? 2 : h.agent_outdated ? 3 : 4
 }
@@ -22,9 +23,9 @@ const todo = (h: any) => h.updates > 0 || !!h.reboot_required || !!h.agent_outda
 export const FILTERS: { id: string; label: string; level?: Level; keep: (h: any) => boolean }[] = [
   { id: "todo", label: "To do", keep: todo },
   { id: "security", label: "Security fixes", level: "crit", keep: (h) => h.security > 0 },
-  { id: "packages", label: "Packages", level: "warn", keep: (h) => h.updates > 0 },
+  { id: "packages", label: "Packages", level: "info", keep: (h) => h.updates > 0 },
   { id: "restart", label: "To restart", level: "warn", keep: (h) => !!h.reboot_required },
-  { id: "agent", label: "Old agents", level: "warn", keep: (h) => !!h.agent_outdated },
+  { id: "agent", label: "Old agents", level: "info", keep: (h) => !!h.agent_outdated },
   { id: "current", label: "Up to date", level: "ok", keep: (h) => !todo(h) },
   { id: "all", label: "All", keep: () => true },
 ]
@@ -53,13 +54,13 @@ export function headline(hosts: any[]): { level: Level; text: string } {
   const count = (f: (h: any) => boolean) => hosts.filter(f).length
   const [security, packages, restart, agents] = [sum((h) => h.security), sum((h) => h.updates), count((h) => !!h.reboot_required), count((h) => !!h.agent_outdated)]
   if (security) return { level: "crit", text: t(security === 1 ? "1 security fix on {h} hosts" : "{n} security fixes on {h} hosts", { n: security, h: count((h) => h.security > 0) }) }
-  if (packages) return { level: "warn", text: t(packages === 1 ? "1 package waiting on {h} hosts" : "{n} packages waiting on {h} hosts", { n: packages, h: count((h) => h.updates > 0) }) }
   if (restart) return { level: "warn", text: t(restart === 1 ? "1 host to restart" : "{n} hosts to restart", { n: restart }) }
-  if (agents) return { level: "warn", text: t(agents === 1 ? "1 agent out of date" : "{n} agents out of date", { n: agents }) }
+  if (packages) return { level: "info", text: t(packages === 1 ? "1 package waiting on {h} hosts" : "{n} packages waiting on {h} hosts", { n: packages, h: count((h) => h.updates > 0) }) }
+  if (agents) return { level: "info", text: t(agents === 1 ? "1 agent out of date" : "{n} agents out of date", { n: agents }) }
   return { level: "ok", text: t("Everything is up to date") }
 }
 
-const HEAD_ICON: Record<string, typeof CheckBadgeIcon> = { crit: ShieldExclamationIcon, warn: WrenchScrewdriverIcon, ok: CheckBadgeIcon }
+const HEAD_ICON: Record<string, typeof CheckBadgeIcon> = { crit: ShieldExclamationIcon, warn: WrenchScrewdriverIcon, info: ArrowUpCircleIcon, ok: CheckBadgeIcon }
 
 function PackageList({ packages, query }: { packages: Pkg[]; query: string }) {
   const q = query.trim().toLowerCase()

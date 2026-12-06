@@ -63,62 +63,19 @@ enum NyxLevel: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .ok: return "En ligne"
-        case .warn: return "Attention"
-        case .crit: return "Critique"
-        case .info: return "Info"
-        case .off: return "Hors ligne"
+        case .ok: return String(localized: "En ligne")
+        case .warn: return String(localized: "Attention")
+        case .crit: return String(localized: "Critique")
+        case .info: return String(localized: "Info")
+        case .off: return String(localized: "Hors ligne")
         }
     }
 }
 
-/// A faint dot grid over the gradient: the "graph paper" of the sketch views.
-struct NyxGrid: View {
-    var spacing: CGFloat = 28
-    var opacity: Double = 0.20
-
-    var body: some View {
-        Canvas { context, size in
-            var path = Path()
-            var x: CGFloat = 0
-            while x <= size.width {
-                var y: CGFloat = 0
-                while y <= size.height {
-                    path.addEllipse(in: CGRect(x: x, y: y, width: 1.1, height: 1.1))
-                    y += spacing
-                }
-                x += spacing
-            }
-            context.fill(path, with: .color(.white.opacity(opacity)))
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// The app's backdrop: deep slate, two soft glows, and a hint of paper.
+/// The app's backdrop: the plain surface of the web interface, no grid and no glow.
 struct NyxBackdrop: View {
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [NyxColor.bgDeep, NyxColor.bg, Color(hex: 0x101823)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            RadialGradient(
-                colors: [NyxColor.accent.opacity(0.16), .clear],
-                center: UnitPoint(x: 0.92, y: -0.05),
-                startRadius: 0,
-                endRadius: 430
-            )
-            RadialGradient(
-                colors: [NyxColor.info.opacity(0.09), .clear],
-                center: UnitPoint(x: -0.1, y: 0.9),
-                startRadius: 0,
-                endRadius: 520
-            )
-            NyxGrid()
-        }
-        .ignoresSafeArea()
+        NyxColor.bg.ignoresSafeArea()
     }
 }
 
@@ -137,7 +94,7 @@ enum Fmt {
 
     static func bytes(_ value: Double?) -> String {
         guard let value else { return "—" }
-        let units = ["o", "Kio", "Mio", "Gio", "Tio", "Pio"]
+        let units = ["o", String(localized: "Kio"), String(localized: "Mio"), String(localized: "Gio"), String(localized: "Tio"), "Pio"]
         var v = max(0, value)
         var i = 0
         while v >= 1024 && i < units.count - 1 { v /= 1024; i += 1 }
@@ -146,25 +103,25 @@ enum Fmt {
 
     static func bps(_ value: Double?) -> String {
         guard let value else { return "—" }
-        let units = ["o", "Kio", "Mio", "Gio"]
+        let units = ["o", String(localized: "Kio"), String(localized: "Mio"), "Gio"]
         var v = max(0, value)
         var i = 0
         while v >= 1024 && i < units.count - 1 { v /= 1024; i += 1 }
-        return "\(number(v, digits: v >= 100 || i == 0 ? 0 : 1)) \(units[i])/s"
+        return String(localized: "\(number(v, digits: v >= 100 || i == 0 ? 0 : 1)) \(units[i])/s")
     }
 
     static func temperature(_ value: Double?) -> String {
         guard let value else { return "—" }
-        return "\(number(value, digits: 0)) °C"
+        return String(localized: "\(number(value, digits: 0)) °C")
     }
 
     static func uptime(_ seconds: Double?) -> String {
         guard let seconds, seconds > 0 else { return "—" }
         let total = Int(seconds)
         let d = total / 86_400, h = (total % 86_400) / 3_600, m = (total % 3_600) / 60
-        if d > 0 { return "\(d) j \(h) h" }
-        if h > 0 { return "\(h) h \(m) min" }
-        return "\(m) min"
+        if d > 0 { return String(localized: "\(d) j \(h) h") }
+        if h > 0 { return String(localized: "\(h) h \(m) min") }
+        return String(localized: "\(m) min")
     }
 
     static func percentOfCapacity(_ used: Double, _ total: Double) -> Double {
@@ -181,8 +138,10 @@ enum Fmt {
     static func date(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
         if let d = pbDate.date(from: raw.replacingOccurrences(of: ".000Z", with: ".000+0000")) { return d }
-        return ISO8601DateFormatter().date(from: raw)
+        return iso.date(from: raw)
     }
+
+    private static let iso = ISO8601DateFormatter()
 
     static func ago(_ raw: String?) -> String {
         guard let date = date(raw) else { return "—" }
@@ -191,10 +150,10 @@ enum Fmt {
 
     static func ago(seconds: Double) -> String {
         let s = max(0, seconds)
-        if s < 60 { return "à l'instant" }
-        if s < 3_600 { return "il y a \(Int(s / 60)) min" }
-        if s < 86_400 { return "il y a \(Int(s / 3_600)) h" }
-        return "il y a \(Int(s / 86_400)) j"
+        if s < 60 { return String(localized: "à l'instant") }
+        if s < 3_600 { return String(localized: "il y a \(Int(s / 60)) min") }
+        if s < 86_400 { return String(localized: "il y a \(Int(s / 3_600)) h") }
+        return String(localized: "il y a \(Int(s / 86_400)) j")
     }
 
     static func day(_ raw: String?) -> String {

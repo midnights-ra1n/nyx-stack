@@ -1,10 +1,10 @@
 import { ArrowDownIcon, ArrowTopRightOnSquareIcon, ArrowUpIcon, Cog6ToothIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline"
 import { useEffect, useRef, useState } from "react"
-import { Button, Check, Copy, Empty, ErrorNote, IconButton, Input, Modal, Panel, Select, Status, Table, Tabs, Td, TextArea, ask } from "../../ui/components"
+import { Button, Check, type Choice, Copy, Dropdown, Empty, ErrorNote, IconButton, Input, Modal, Panel, Select, Status, Table, Tabs, Td, TextArea, ask } from "../../ui/components"
 import { api, useApi, useMedia } from "../../ui/lib"
 import { relayKey } from "../../ui/relay"
 import { Link, navigate, PageHeader, Section } from "../../ui/shell"
-import { addPanel, type Box, type Item, type PageConfig, PANEL_TYPES, type PanelCfg, place, slugify, template, themeVars } from "./model"
+import { addPanel, BURSTS, burstFits, FLASH_PARTS, LEVEL_SPEEDS, parseSpeed, RATES, type Box, type Item, type PageConfig, PANEL_TYPES, type PanelCfg, place, slugify, template, themeVars } from "./model"
 import { PIPELINE_VIEWS } from "../../ui/pipelines"
 import { DashPanel } from "./panels"
 import { PERIODS as NEXTDNS_PERIODS } from "../../ui/nextdns"
@@ -16,7 +16,7 @@ const MAX_LOGO = 256 * 1024
 // carries the relay key when this page came that way. Status pages are public.
 const pageUrl = (p: any) => `${location.origin}/${p.kind}/${p.slug}${p.kind === "wall" ? `#key=${p.access_key}${relayKey() ? `&relay=${relayKey()}` : ""}` : ""}`
 const KINDS = [{ value: "status", label: "Public status page" }, { value: "wall", label: "Wall display" }]
-const STARTS = [{ value: "standard", label: "The usual panels" }, { value: "map", label: "A live map of the homelab" }]
+const STARTS = [{ value: "standard", label: "The usual panels" }, { value: "map", label: "A live map of the homelab" }, { value: "small", label: "A small 7-inch screen" }]
 
 const HOST_METRICS = [["cpu", "CPU"], ["mem", "Memory"], ["swap", "Swap"], ["disk", "Fullest disk"], ["temp", "Temperature"], ["rx", "Network in"], ["tx", "Network out"]]
 const PROBE_METRICS = [["latency", "Latency"], ["cert_days", "Certificate days left"]]
@@ -39,7 +39,7 @@ function NewPage({ onDone }: { onDone: () => void }) {
       <form className="flex flex-col gap-4" onSubmit={save}>
         <Input label="Name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Select label="Type" value={f.kind} options={KINDS} onChange={(e) => setF({ ...f, kind: e.target.value })} />
-        <Select label="Start from" value={f.start} options={STARTS} onChange={(e) => setF({ ...f, start: e.target.value })} />
+        <Select label="Start from" value={f.start} options={f.kind === "wall" ? STARTS : STARTS.slice(0, 2)} onChange={(e) => setF({ ...f, start: e.target.value })} />
         <Input label="Address" required value={slug} className="font-mono" onChange={(e) => setF({ ...f, slug: e.target.value })} hint={`${location.origin}/${f.kind}/${slug}`} />
         <p className="text-fg2">{t(f.kind === "wall" ? "Fills the screen, or scrolls if you choose so in Appearance. Opens with a private link, no sign-in needed." : "Anyone with the address can read it once published. It shows only what you pick.")}</p>
         <ErrorNote>{error}</ErrorNote>
@@ -134,7 +134,7 @@ function PanelForm({ panel, wall, onSave, onClose }: { panel: PanelCfg; wall: bo
         {p.type === "nextdns" && <Select label="Period" value={p.metric || "7"} onChange={(e) => set({ metric: e.target.value })} options={NEXTDNS_PERIODS} hint={wall ? undefined : "The most blocked domains only show on walls."} />}
         {p.type === "services" && <Check label="Show 90 days of uptime" checked={p.uptime} onChange={(e) => set({ uptime: e.target.checked })} />}
         {p.type === "map" && !wall && <div className="col-span-full"><Check label="Show every host and probe, including new ones" hint="Their real names become public." checked={everything} onChange={(e) => set({ metric: e.target.checked ? "all" : "", items: [] })} /></div>}
-        {p.type === "text" && <div className="col-span-full"><TextArea label="Text" rows={5} value={p.text} onChange={(e) => set({ text: e.target.value })} /></div>}
+        {p.type === "text" && <div className="col-span-full"><TextArea label="Text" rows={5} value={p.text} onChange={(e) => set({ text: e.target.value })} hint="On a wall, [blink]text[/blink] blinks and [alarm]text[/alarm] flashes red." /></div>}
         {usesItems && <ItemPicker items={p.items} groups={p.type === "services" || p.type === "tiles"} onChange={(items) => set({ items })}
           hint={p.type === "incidents" ? "Outages and slowdowns of the last 90 days, with when and for how long, never what the alert said. Leave everything unticked to cover what the other panels show." : wall ? "Leave everything unticked to show all hosts and probes." : "Only what you tick is public. Give it another name to hide the real one."} />}
         <div className="col-span-full grid grid-cols-4 gap-3">{num("x", "Column")}{num("y", "Row")}{num("w", "Width")}{num("h", "Height")}</div>
@@ -181,6 +181,87 @@ function EditGrid({ page, panels, onChange, onEdit }: { page: any; panels: Panel
   )
 }
 
+const RATE_LABELS: Record<string, string> = {
+  never: "Never flashes", steady: "Lit, without flashing", "0.25": "Every 4 seconds", "0.5": "Every 2 seconds",
+  "1": "Once a second", "1.5": "1.5 times a second", "2": "Twice a second", "2.5": "2.5 times a second",
+}
+const RATE_OPTIONS = Object.entries(RATE_LABELS).map(([value, label]) => ({ value, label }))
+// As the monitor names them in alert keys: see `alert_type` in pages.rs.
+const ALERT_KINDS = [["offline", "Not responding"], ["cpu", "CPU"], ["mem", "Memory"], ["swap", "Swap"], ["disk", "Disk space"], ["temp", "Temperature"], ["smart", "Disk health (SMART)"], ["services", "Failed services"], ["containers", "Containers"], ["vpn", "VPN tunnels down"], ["updates", "Updates available"], ["reboot", "Restart required"], ["probe", "Probe down"], ["cert", "Certificate expiring"], ["snmp", "SNMP reading"], ["pipeline", "Pipeline failed"]]
+
+/** How fast something flashes, then whether all the time or in bursts. */
+function SpeedPick({ name, value, onChange }: { name: string; value: string; onChange: (v: string) => void }) {
+  const { rate, every } = parseSpeed(value)
+  const join = (r: string, e: number) => (burstFits(r, e) ? `${r}@${e}` : r)
+  const rhythms = [{ value: "0", label: t("Continuously"), raw: true }, ...BURSTS.filter((e) => burstFits(rate, e)).map((e) => ({ value: String(e), label: t("3 flashes every {n} seconds", { n: e }), raw: true }))]
+  return (
+    <div className="flex gap-2 max-sm:flex-col">
+      <div className="w-52 max-sm:w-full"><Dropdown label={t("Speed for {name}", { name })} value={rate} onChange={(r) => onChange(join(r, every))} options={RATE_OPTIONS} /></div>
+      {RATES.includes(rate) && <div className="w-60 max-sm:w-full"><Dropdown label={t("Rhythm for {name}", { name })} value={String(every)} onChange={(e) => onChange(join(rate, Number(e)))} options={rhythms} /></div>}
+    </div>
+  )
+}
+
+/** What flashes on a wall and how: by level, then by kind of alert, host or probe, the most
+ *  precise winning, and which elements may flash at all. */
+function Flashing({ c, set }: { c: PageConfig; set: (o: Partial<PageConfig>) => void }) {
+  const hosts = useApi<any[]>("/api/hosts", { poll: false }).data ?? []
+  const probes = useApi<any[]>("/api/probes", { poll: false }).data ?? []
+  const speeds = c.speeds ?? {}
+  const skip = c.flash_skip ?? []
+  const put = (k: string, v: string) => {
+    const next = { ...speeds }
+    if (v && v !== LEVEL_SPEEDS[k]) next[k] = v
+    else delete next[k]
+    set({ speeds: next })
+  }
+  const named: Choice[] = [
+    ...ALERT_KINDS.map(([k, label]) => ({ value: `type:${k}`, label, group: "Kinds of alert" })),
+    ...hosts.map((h) => ({ value: `host:${h.id}`, label: h.name, raw: true, group: "Hosts" })),
+    ...probes.map((p) => ({ value: `probe:${p.id}`, label: p.name, raw: true, group: "Probes" })),
+  ]
+  const rows: (Choice & { fixed?: boolean })[] = [
+    { value: "crit", label: "Critical states", group: "Level", fixed: true },
+    { value: "warn", label: "Warnings", group: "Level", fixed: true },
+    ...named.filter((o) => speeds[o.value]),
+  ]
+  return (
+    <Panel title={t("Flashing")} help="Like a defibrillator, what needs you now flashes on the wall. Every alarm of the screen follows one clock, so they flash together. Pausing the wall stops it; a screen set to reduce motion shows alarms lit instead.">
+      <div className="flex flex-col gap-4">
+        <section className="flex flex-col gap-1">
+          <h3 className="text-[13px] font-medium text-fg2">{t("Who flashes, how fast and how often")}</h3>
+          <p className="text-[13px] text-fg3">{t("A kind of alert can have its own speed, and a host or a probe one above it. Never flashes keeps it still; in bursts, it flashes 3 times then waits.")}</p>
+          <ul className="flex flex-col gap-1">
+            {rows.map((o) => {
+              const name = o.raw ? o.label : t(o.label)
+              return (
+                <li key={o.value} className="flex min-h-11 items-center gap-3 border-b border-line py-1 last:border-0 max-sm:flex-wrap">
+                  <span className="min-w-0 flex-1 truncate">{name} <span className="text-[13px] text-fg3">{t(o.group ?? "")}</span></span>
+                  <SpeedPick name={name} value={speeds[o.value] || LEVEL_SPEEDS[o.value] || "1"} onChange={(v) => put(o.value, v)} />
+                  {o.fixed ? <span className="w-10" /> : <IconButton label="Remove" icon={TrashIcon} onClick={() => put(o.value, "")} />}
+                </li>
+              )
+            })}
+          </ul>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-72 flex-1"><Select label="Add a speed for" value="" onChange={(e) => e.target.value && put(e.target.value, "2")} options={[{ value: "", label: "Choose a kind of alert, host or probe…" }, ...named.filter((o) => !speeds[o.value])]} /></div>
+            <Button onClick={() => set({ speeds: { ...speeds, crit: "2", warn: "0.5" } })}>{t("Like a medical monitor")}</Button>
+          </div>
+          <p className="text-[13px] text-fg3">{t("A medical monitor (IEC 60601-1-8) flashes high-priority alarms 1.4 to 2.8 times a second and medium ones 0.4 to 0.8 times: critical states twice a second, warnings every 2 seconds.")}</p>
+        </section>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-[13px] font-medium text-fg2">{t("What may flash")}</legend>
+          <div className="grid grid-cols-2 gap-x-4 max-sm:grid-cols-1">
+            {FLASH_PARTS.map(([part, label]) => (
+              <Check key={part} label={label} checked={!skip.includes(part)} onChange={(e) => set({ flash_skip: e.target.checked ? skip.filter((p) => p !== part) : [...skip, part] })} />
+            ))}
+          </div>
+        </fieldset>
+      </div>
+    </Panel>
+  )
+}
+
 function Appearance({ c, set, wall }: { c: PageConfig; set: (o: Partial<PageConfig>) => void; wall: boolean }) {
   const [error, setError] = useState("")
   const upload = (file?: File) => {
@@ -208,7 +289,7 @@ function Appearance({ c, set, wall }: { c: PageConfig; set: (o: Partial<PageConf
           {c.logo && <><img src={c.logo} alt={t("Current logo")} className="h-10" /><Button variant="ghost" onClick={() => set({ logo: "" })}>{t("Remove")}</Button></>}
         </div>
         <Select label="Notice style" value={c.notice_level} onChange={(e) => set({ notice_level: e.target.value })} options={[{ value: "", label: "Information" }, { value: "warn", label: "Warning" }, { value: "crit", label: "Critical" }]} />
-        <div className="col-span-full"><TextArea label="Notice" rows={2} value={c.notice} onChange={(e) => set({ notice: e.target.value })} hint="Shown at the top, for maintenance or an ongoing incident." /></div>
+        <div className="col-span-full"><TextArea label="Notice" rows={2} value={c.notice} onChange={(e) => set({ notice: e.target.value })} hint="Shown at the top, for maintenance or an ongoing incident. On a wall, [blink]text[/blink] blinks and [alarm]text[/alarm] flashes red." /></div>
         <div className="col-span-full"><Input label="Footer" value={c.footer} onChange={(e) => set({ footer: e.target.value })} /></div>
         <ErrorNote>{error}</ErrorNote>
       </div>
@@ -345,6 +426,7 @@ export function PageEditor({ id }: { id: string }) {
         </>} />
       <Section>
         {tab === "appearance" && <Appearance c={cfg} set={set} wall={page.kind === "wall"} />}
+        {tab === "appearance" && page.kind === "wall" && <Flashing c={cfg} set={set} />}
         {tab === "sharing" && <Sharing page={page} onChange={setPage} c={cfg} set={set} />}
         {tab === "rotation" && <Rotation c={cfg} set={set} others={(pages ?? []).filter((p) => p.id !== id)} onCreated={reloadPages} />}
         {tab === "layout" && <>

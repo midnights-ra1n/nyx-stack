@@ -10,10 +10,10 @@ enum NyxAPIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .badURL: return "Adresse invalide. Exemple : http://192.168.1.10:8081"
-        case .unauthorized: return "Session expirée. Reconnectez-vous."
-        case let .http(code, message): return message.isEmpty ? "Erreur HTTP \(code)" : message
+        case .unauthorized: return String(localized: "Session expirée. Reconnectez-vous.")
+        case let .http(code, message): return message.isEmpty ? String(localized: "Erreur HTTP \(code)") : message
         case let .network(message): return message
-        case let .decoding(message): return "Réponse inattendue du serveur : \(message)"
+        case .decoding: return String(localized: "Réponse inattendue du serveur. Vérifiez que l'adresse est celle d'un monitoring ou d'un manager Nyx à jour.")
         }
     }
 }
@@ -69,7 +69,7 @@ struct NyxClient {
         } catch {
             throw NyxAPIError.network(error.localizedDescription)
         }
-        guard let http = response as? HTTPURLResponse else { throw NyxAPIError.network("Réponse illisible.") }
+        guard let http = response as? HTTPURLResponse else { throw NyxAPIError.network(String(localized: "Réponse illisible.")) }
         if http.statusCode == 401 { throw NyxAPIError.unauthorized }
         if !(200..<300).contains(http.statusCode) {
             let message = (try? JSONDecoder().decode([String: String].self, from: data))?["error"] ?? ""
@@ -81,7 +81,11 @@ struct NyxClient {
     func get<T: Decodable>(_ path: String) async throws -> T {
         let data = try await perform(try prepare(path, method: "GET", body: nil))
         do { return try Self.decoder.decode(T.self, from: data) }
-        catch { throw NyxAPIError.decoding(String(describing: error)) }
+        catch {
+            // The detail is for whoever debugs it, not for the screen.
+            print("decode \(path): \(error)")
+            throw NyxAPIError.decoding(String(describing: error))
+        }
     }
 
     @discardableResult
@@ -120,5 +124,50 @@ struct NyxClient {
         let storage = HTTPCookieStorage.shared
         let cookies = base.map { storage.cookies(for: $0) ?? [] } ?? storage.cookies ?? []
         cookies.forEach(storage.deleteCookie)
+    }
+}
+
+/// The two servers of Nyx. They share the sign-in API, so the app tells them apart by what
+/// they serve, and files an address where it belongs whatever field it was typed in.
+enum ServerRole: String, CaseIterable {
+    case monitor, manager
+
+    var label: String { self == .monitor ? "monitoring" : "manager" }
+    var other: ServerRole { self == .monitor ? .manager : .monitor }
+}
+
+extension NyxClient {
+    /// Which server this is, from its `/api/overview` (a session is needed).
+    func role() async -> ServerRole? {
+        guard let data = try? await send("/api/overview", method: "GET"),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return Self.role(ofOverview: json)
+    }
+
+    static func role(ofOverview json: [String: Any]) -> ServerRole? {
+        if json["hosts_online"] != nil { return .monitor }
+        if json["categories"] != nil { return .manager }
+        return nil
+    }
+
+    /// The monitor this manager is linked to (its Settings, Link). A link through the
+    /// Cloudflare relay is left out: the app does not open sealed calls.
+    func linkedMonitor() async -> String? {
+        guard let data = try? await send("/api/settings/link", method: "GET"),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return Self.monitorAddress(ofLink: json)
+    }
+
+    static func monitorAddress(ofLink json: [String: Any]) -> String? {
+        let url = (json["url"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let relayKey = (json["relay_key"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        return url.isEmpty || !relayKey.isEmpty ? nil : url
+    }
+
+    /// The other server on the default ports of one machine: 8081 is the monitor, 8082 the manager.
+    static func sibling(of raw: String) -> String? {
+        guard var parts = URLComponents(string: raw), let port = parts.port, port == 8081 || port == 8082 else { return nil }
+        parts.port = port == 8081 ? 8082 : 8081
+        return parts.string
     }
 }

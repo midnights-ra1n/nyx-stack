@@ -90,6 +90,51 @@ export function McpSettings() {
   )
 }
 
+/** Personal API tokens, for scripts and other apps (docs/api.md). */
+export function ApiTokenSettings() {
+  const { data: status } = useApi("/api/auth/status", { poll: false })
+  const tokens = useApi<any[]>("/api/tokens", { poll: false })
+  const [name, setName] = useState("")
+  const [scope, setScope] = useState("read")
+  const [days, setDays] = useState("90")
+  const [created, setCreated] = useState<string>()
+  const [error, setError] = useState("")
+  const add = async () => {
+    setError("")
+    try { setCreated((await api("/api/tokens", { body: { name, scope, days: Number(days) } })).token); setName(""); tokens.reload() } catch (e) { setError((e as Error).message) }
+  }
+  const revoke = async (id: string) => { await api(`/api/tokens/${id}`, { method: "DELETE" }); tokens.reload() }
+  return (
+    <Panel title={t("API tokens")}>
+      <div className="flex flex-col gap-4">
+        <p className="text-fg2">{t("For scripts and other apps: send")} <Mono>{"Authorization: Bearer <token>"}</Mono> {t("to this server's API. A token acts as your account, but never reaches settings, backups, keys or other tokens. The API is described at")} <Mono>{`${status?.public_url ?? ""}/api/openapi.json`}</Mono>.</p>
+        {status && !status.https && <p className="text-[13px] text-warn">{t("This server is on plain HTTP: anyone on the network can read a token in transit. Use HTTPS before giving one to another app.")}</p>}
+        {tokens.data?.map((tok) => (
+          <div key={tok.id} className="flex items-center justify-between gap-3">
+            <span className="min-w-0">{tok.name} <Mono>{tok.hint}</Mono>
+              <span className="text-[13px] text-fg3"> · {tok.scope === "write" ? t("Read and write") : t("Read only")} · {tok.expires ? t("expires {date}", { date: fmt.date(tok.expires) }) : t("never expires")} · {tok.last_used ? t("used {ago}", { ago: fmt.ago(tok.last_used) }) : t("never used")}</span>
+            </span>
+            <IconButton label="Revoke token" icon={TrashIcon} onClick={() => revoke(tok.id)} />
+          </div>
+        ))}
+        <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
+          <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Home Assistant, a script…")} maxLength={80} />
+          <Select label="Access" value={scope} onChange={(e) => setScope(e.target.value)} options={[{ value: "read", label: t("Read only") }, { value: "write", label: t("Read and write") }]} />
+          <Select label="Expires" value={days} onChange={(e) => setDays(e.target.value)} options={[{ value: "30", label: t("In 30 days") }, { value: "90", label: t("In 90 days") }, { value: "365", label: t("In a year") }, { value: "0", label: t("Never") }]} />
+          <Button onClick={add} disabled={!name.trim()}>{t("Create token")}</Button>
+        </div>
+        {created && (
+          <div className="flex flex-col gap-2">
+            <p className="text-fg2">{t("Copy this token now, it will not be shown again.")}</p>
+            <Copy text={created} />
+          </div>
+        )}
+        <ErrorNote>{error}</ErrorNote>
+      </div>
+    </Panel>
+  )
+}
+
 /** Small JSON-backed settings form. */
 export function SettingForm({ title, setting, fields, needs, children }: { title: string; setting: string; fields: { key: string; label: string; type?: string; hint?: string }[]; needs?: string[]; children?: ReactNode }) {
   const { data, reload } = useApi(`/api/settings/${setting}`, { poll: false })

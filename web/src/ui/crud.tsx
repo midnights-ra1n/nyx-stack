@@ -1,6 +1,6 @@
-import { ArrowUpTrayIcon, CheckIcon, PencilSquareIcon, PlusIcon, TrashIcon, ViewColumnsIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowUpTrayIcon, CheckIcon, ChevronRightIcon, PencilSquareIcon, PlusIcon, TrashIcon, ViewColumnsIcon, XMarkIcon } from "@heroicons/react/24/outline"
 import { type ReactNode, useEffect, useId, useRef, useState } from "react"
-import { Button, Check, Dropdown, Empty, ErrorNote, type Icon, IconButton, Input, Panel, Select, Table, Td, TextArea, Variable, ask, SearchInput } from "./components"
+import { Button, Check, Dropdown, Empty, ErrorNote, type Icon, IconButton, Input, Panel, Select, Table, Td, TextArea, Variable, ask, SearchInput, tell } from "./components"
 import { t, lang } from "./i18n"
 import { api, fmt, sortRows, useApi, useStored } from "./lib"
 import { Link, navigate, PageHeader, Section } from "./shell"
@@ -39,6 +39,8 @@ export interface Col {
   input?: (value: string, set: (v: string) => void) => ReactNode
   /** Shown under the field, from the values being typed: a consequence of the choice. */
   after?: (form: any) => ReactNode
+  /** A select changed right in the list, without opening the record. */
+  inline?: boolean
 }
 
 const toInput = (c: Col, v: any) => (c.type === "date" ? (v ? String(v).slice(0, 10) : "") : v ?? "")
@@ -447,7 +449,69 @@ export function columnChoices(cols: Col[]) {
   return [...by.values()]
 }
 
-const cell = (c: Col, row: any) => c.render ? c.render(row) : c.type === "tags" ? <TagList tags={row[c.key]} /> : c.type === "date" ? fmt.date(row[c.key]) : c.type === "bool" ? t(row[c.key] ? "Yes" : "No") : row[c.key] || row[c.key] === 0 ? row[c.key] : "—"
+const cell = (c: Col, row: any) => c.render ? c.render(row) : c.type === "tags" ? <TagList tags={row[c.key]} /> : c.type === "date" ? fmt.date(row[c.key]) : c.type === "bool" ? t(row[c.key] ? "Yes" : "No")
+  : !row[c.key] && row[c.key] !== 0 ? "—" : c.choices ? c.choices.find((o) => o.value === row[c.key])?.label ?? "—" : c.type === "select" ? t(row[c.key]) : row[c.key]
+
+/** The button that unfolds a row onto its details. */
+export function Unfold({ open, name, onClick }: { open: boolean; name: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-expanded={open} aria-label={t("Details of {name}", { name })} onClick={onClick} className="grid size-7 shrink-0 place-items-center rounded-control text-fg3 hover:bg-raised hover:text-fg max-sm:size-9">
+      <ChevronRightIcon className={`size-4 ${open ? "rotate-90" : ""}`} aria-hidden />
+    </button>
+  )
+}
+
+/** A heading row of a grouped table, that folds the rows under it. */
+export function GroupRow({ label, n, span, folded, onFold, extra }: { label: string; n: number; span: number; folded: boolean; onFold: () => void; extra?: ReactNode }) {
+  return (
+    <tr className="bg-bg">
+      <Td colSpan={span}>
+        <button type="button" aria-expanded={!folded} onClick={onFold} className="flex min-h-9 w-full items-center gap-2 text-left text-[13px] font-medium text-fg2 hover:text-fg">
+          <ChevronRightIcon className={`size-4 shrink-0 text-fg3 ${folded ? "" : "rotate-90"}`} aria-hidden />{label}<span className="font-normal text-fg3">· {n}</span>{extra}
+        </button>
+      </Td>
+    </tr>
+  )
+}
+
+/** What unfolding a row shows: every field of the record that holds a value, except those already in columns. */
+export function RowDetails({ cols, row, skip = [], children }: { cols: Col[]; row: any; skip?: string[]; children?: ReactNode }) {
+  const keys = new Set(skip)
+  const fields = cols.filter((c) => {
+    // PocketBase stores an unset number as 0: it reads as empty here.
+    const keep = !c.listOnly && !c.input && !keys.has(c.key) && !!String(row[c.key] ?? "").trim() && row[c.key] !== 0 && (!c.when || c.when.in.includes(row[c.when.key]))
+    keys.add(c.key)
+    return keep
+  })
+  return (
+    <div className="flex flex-col gap-3 py-2">
+      {fields.length ? (
+        <dl className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-x-6 gap-y-3 text-[13px]">
+          {fields.map((c) => (
+            <div key={c.key} className={c.type === "area" ? "col-span-full" : "min-w-0"}>
+              <dt className="text-fg3">{t(c.label)}</dt>
+              <dd className={`mt-0.5 text-fg ${c.mono ? "font-mono" : ""} ${c.type === "area" ? "whitespace-pre-wrap" : "truncate"}`}>{cell(c, row)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : <p className="text-[13px] text-fg3">{t("Nothing more is recorded.")}</p>}
+      {children}
+    </div>
+  )
+}
+
+/** A select field changed from the list: shows the cell as it reads, opens the choices on a click. */
+export function InlineSelect({ col, row, collection, onDone }: { col: Col; row: any; collection: string; onDone: () => void }) {
+  const options = col.choices ?? (col.options ?? []).map((o) => ({ value: o, label: o }))
+  const save = (v: string) => api(`/api/c/${collection}/${row.id}`, { method: "PATCH", body: { [col.key]: v } }).then(onDone, (e) => tell((e as Error).message))
+  return (
+    <Dropdown label={t("{field} of {name}", { field: t(col.label), name: recordName(row, "") })} value={row[col.key] ?? ""} options={options} onChange={save}
+      lead={cell(col, row)} textClass="hidden" className="-ml-1 flex h-7 max-w-full items-center gap-1 rounded-control px-1 text-left hover:bg-raised max-sm:h-9" />
+  )
+}
+
+/** A click on a row opens it, unless it lands on something of its own: a link, a button, a field or an open list. */
+export const ownClick = (e: React.MouseEvent) => !!(e.target as HTMLElement).closest("a, button, input, label, [role=listbox], [popover]")
 
 /** List, add, edit and delete records of one collection. With `path`, a record opens on a page of its own rather than in the list. */
 export function CrudPage({ title, heading = title, variables, singular, collection, cols, sort = "name", crumbs, extra, onChanged, defaults, path, facet, importable, actions }: { title: string; heading?: string; variables?: ReactNode; singular: string; collection: string; cols: Col[]; sort?: string; crumbs?: { label: string; to?: string }[]; extra?: ReactNode; onChanged?: () => void; defaults?: any; path?: string; facet?: string; importable?: boolean; actions?: ReactNode }) {
@@ -458,6 +522,7 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
   const [query, setQuery] = useState("")
   const [picked, setPicked] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
   const [importing, setImporting] = useState(false)
   const choices = columnChoices(cols)
   // The first column names the record and always stays.
@@ -473,7 +538,8 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
   const sortBy = (key: string) => setOrder({ key, desc: order.key === key && !order.desc })
   const done = () => { setEdit(undefined); setSelected(new Set()); reload(); onChanged?.() }
   const open = (row: any | null) => (path ? navigate(`${path}/${row ? row.id : "new"}`) : setEdit(row))
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const flip = (set: typeof setSelected) => (id: string) => set((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const toggle = flip(setSelected), unfold = flip(setUnfolded)
   const remove = async (row: any) => {
     if (!await ask(t("Delete {name}?", { name: recordName(row, t("this record")) }), { action: "Delete", danger: true })) return
     await api(`/api/c/${collection}/${row.id}`, { method: "DELETE" })
@@ -514,20 +580,24 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
           {all.length === 0 && data ? <div className="px-4 pb-4"><Empty>{t("Nothing here yet.")}</Empty></div> : rows.length === 0 && data ? <div className="px-4 pb-4"><Empty>{t("Nothing matches.")}</Empty></div> : (
             <Table head={[<input key="all" type="checkbox" aria-label={t("Select all shown")} className="size-4 accent-accent" checked={chosen.length > 0 && chosen.length === rows.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < rows.length }} onChange={(e) => setSelected(new Set(e.target.checked ? rows.map((r) => r.id) : []))} />, ...shown.map((c) => t(c.label)), ""]}
               sort={sortCol >= 0 ? { col: sortCol + 1, desc: order.desc } : undefined} onSort={(i) => i > 0 && i <= shown.length && sortBy(shown[i - 1].key)}>
-              {rows.map((row: any) => (
-                <tr key={row.id} className={`${path ? "cursor-pointer hover:bg-raised" : ""} ${selected.has(row.id) ? "bg-accent-soft/40" : ""}`} onClick={path ? (e) => { if (!(e.target as HTMLElement).closest("a, button, input, label")) open(row) } : undefined}>
-                  <Td className="w-10"><input type="checkbox" aria-label={t("Select {name}", { name: recordName(row, singular) })} className="size-4 accent-accent" checked={selected.has(row.id)} onChange={() => toggle(row.id)} /></Td>
+              {rows.flatMap((row: any) => [
+                <tr key={row.id} className={`${path ? "cursor-pointer hover:bg-raised" : ""} ${selected.has(row.id) ? "bg-accent-soft/40" : ""}`} onClick={path ? (e) => { if (!ownClick(e)) open(row) } : undefined}>
+                  <Td className="w-16 whitespace-nowrap"><span className="flex items-center gap-1">
+                    <input type="checkbox" aria-label={t("Select {name}", { name: recordName(row, singular) })} className="size-4 accent-accent" checked={selected.has(row.id)} onChange={() => toggle(row.id)} />
+                    <Unfold open={unfolded.has(row.id)} name={recordName(row, singular)} onClick={() => unfold(row.id)} />
+                  </span></Td>
                   {shown.map((c, i) => (
                     <Td key={c.key} mono={c.mono} className={i === 0 ? "font-medium" : "text-fg2"}>
-                      {i === 0 && path ? <Link to={`${path}/${row.id}`} className="hover:text-accent">{cell(c, row)}</Link> : cell(c, row)}
+                      {i === 0 && path ? <Link to={`${path}/${row.id}`} className="hover:text-accent">{cell(c, row)}</Link> : c.inline ? <InlineSelect col={c} row={row} collection={collection} onDone={done} /> : cell(c, row)}
                     </Td>
                   ))}
                   <Td className="w-24 whitespace-nowrap text-right">
                     <IconButton label="Edit" icon={PencilSquareIcon} onClick={() => open(row)} />
                     <IconButton label="Delete" icon={TrashIcon} onClick={() => remove(row)} />
                   </Td>
-                </tr>
-              ))}
+                </tr>,
+                unfolded.has(row.id) && <tr key={`${row.id}:more`}><Td colSpan={shown.length + 2} className="bg-bg/60 pl-14"><RowDetails cols={cols} row={row} skip={shown.map((c) => c.key)} /></Td></tr>,
+              ])}
             </Table>
           )}
         </Panel>

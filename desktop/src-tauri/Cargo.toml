@@ -1,0 +1,43 @@
+[package]
+name = "nyx-desktop"
+version = "1.4.0"
+edition = "2021"
+description = "Nyx desktop app: the monitor and the manager in one window, with native notifications"
+repository = "https://github.com/midnights-ra1n/nyx-stack"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Its own workspace: the GUI dependencies stay out of every server build.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.12", features = ["tray-icon", "image-png", "unstable"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-updater = "2"
+semver = "1"
+# Native notifications that report a click, on all three systems.
+notify-rust = "4.19"
+sys-locale = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Server passwords, in the system keychain (src/account.rs).
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+# The same client and trust store as the agent: a homelab CA in the system store is honoured.
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "json"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The main window's frame: its shadow without the system title bar (src/chrome.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"

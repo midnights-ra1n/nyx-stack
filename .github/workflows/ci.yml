@@ -19,4 +19,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: make web
       - run: cd web && pnpm exec tsc --noEmit
+      - run: node dev/openapi.mjs --check
       - run: make test
+
+  # The desktop app has its own workspace and needs the GTK and WebKit headers on Linux.
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd desktop/src-tauri && cargo test
+      - run: python3 desktop/manifest.py --self-test

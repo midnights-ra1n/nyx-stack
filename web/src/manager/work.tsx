@@ -1,13 +1,14 @@
 import { ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, Dropdown, IconButton, Input, Panel, Progress, SearchInput, Select, Stat, Status, Table, Tabs, Td, TextArea, Variable, ask } from "../ui/components"
-import { type Col, Editor, EditorGroup, RecordForm, useSteps } from "../ui/crud"
+import { type Col, Editor, EditorGroup, GroupRow, ownClick, RecordForm, RowDetails, Unfold, useSteps } from "../ui/crud"
 import { t } from "../ui/i18n"
 import { api, fmt, isOverdue, type Level, sortRows, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader, Section } from "../ui/shell"
 import { splitTags, TagInput, TagList, tagOptions } from "../ui/tags"
 import { type Item, joinChecklist, splitChecklist } from "./progress"
 import { Impact } from "./records"
+import { Markdown } from "../ui/markdown"
 
 export interface WorkState { id: string; label: string; level: Level }
 export type Kind = "task" | "intervention" | "deployment" | "decision"
@@ -273,7 +274,9 @@ function AddButton({ kind, onAdd }: { kind: Kind | ""; onAdd: (k: Kind) => void 
 
 const VIEWS = [{ id: "table", label: "Table" }, { id: "board", label: "Board" }]
 const SHOW = [{ value: "open", label: "To do" }, { value: "closed", label: "Finished" }, { value: "all", label: "All" }]
-const TITLE = 0, TARGET = 1, STATE = 2, DUE = 3, TAGS = 4
+const GROUP_BY = [{ value: "", label: "None" }, { value: "kind", label: "Kind" }, { value: "state", label: "State" }, { value: "target", label: "Target" }, { value: "due", label: "Due" }]
+const HEAD = ["", "Title", "Target", "State", "Due", "Who", "Tags", ""]
+const TITLE = 1, TARGET = 2, STATE = 3, DUE = 4, WHO = 5, TAGS = 6
 
 /** Every kind of work, as one list. */
 function useWork() {
@@ -289,20 +292,88 @@ function useWork() {
   }
 }
 
-/** The figures above the work: what is left, what is late, what comes this week and what got done. */
-function Summary({ items }: { items: WorkItem[] }) {
+/** The figures above the work, each also a filter: what is left, late, due this week, and got done. */
+const FOCUS: Record<string, (w: WorkItem, today: number) => boolean> = {
+  todo: (w) => w.open && !w.readOnly,
+  late: (w) => w.open && !w.readOnly && isOverdue(w.due),
+  week: (w, today) => w.open && !w.readOnly && dayOf(w.due) >= today && dayOf(w.due) < today + 7 * DAY,
+  done: (w, today) => !w.open && !w.readOnly && dayOf(closedOn(w)) >= today - 30 * DAY,
+}
+function Summary({ items, focus, onFocus }: { items: WorkItem[]; focus?: string; onFocus?: (f: string) => void }) {
   const today = new Date().setHours(0, 0, 0, 0)
-  const pending = items.filter((w) => w.open && !w.readOnly)
-  const late = pending.filter((w) => isOverdue(w.due)).length
-  const week = pending.filter((w) => dayOf(w.due) >= today && dayOf(w.due) < today + 7 * DAY).length
-  const done = items.filter((w) => !w.open && !w.readOnly && dayOf(closedOn(w)) >= today - 30 * DAY).length
-  const tile = "rounded-panel border border-line bg-surface px-4 py-3"
+  const n = (f: string) => items.filter((w) => FOCUS[f](w, today)).length
+  const [late, week, done] = [n("late"), n("week"), n("done")]
+  const tiles: [string, string, number, Level | undefined][] = [["todo", "To do", n("todo"), undefined], ["late", "Late", late, late ? "crit" : "ok"], ["week", "Due within 7 days", week, week ? "warn" : undefined], ["done", "Finished in 30 days", done, done ? "ok" : undefined]]
   return (
     <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
-      <div className={tile}><Stat label="To do" value={pending.length} /></div>
-      <div className={tile}><Stat label="Late" value={late} level={late ? "crit" : "ok"} /></div>
-      <div className={tile}><Stat label="Due within 7 days" value={week} level={week ? "warn" : undefined} /></div>
-      <div className={tile}><Stat label="Finished in 30 days" value={done} level={done ? "ok" : undefined} /></div>
+      {tiles.map(([id, label, value, level]) => onFocus
+        ? <button key={id} type="button" aria-pressed={focus === id} onClick={() => onFocus(focus === id ? "" : id)} className={`rounded-panel border px-4 py-3 text-left ${focus === id ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line2"}`}><Stat label={label} value={value} level={level} /></button>
+        : <div key={id} className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label={label} value={value} level={level} /></div>)}
+    </div>
+  )
+}
+
+/** The period a due date falls in, as on the Planning page. */
+export function periodOf(w: WorkItem, today = new Date().setHours(0, 0, 0, 0)) {
+  const d = dayOf(w.due)
+  if (Number.isNaN(d)) return "No date"
+  if (d < today) return w.open ? "Late" : "Earlier"
+  return d < today + DAY ? "Today" : d < today + 8 * DAY ? "Next 7 days" : d < today + 31 * DAY ? "Next 30 days" : "Later"
+}
+const PERIODS = ["Late", "Today", "Next 7 days", "Next 30 days", "Later", "Earlier", "No date"]
+export const stateLabel = (w: WorkItem) => (w.readOnly ? "Event" : KINDS[w.kind].states.find((s) => s.id === w.state)?.label ?? w.state)
+
+/** Work under headings: by kind, state, target or due period, in a steady order. Untranslated labels. */
+export function groupWork(items: WorkItem[], by: string, today?: number): [string, WorkItem[]][] {
+  const key = (w: WorkItem) => (by === "kind" ? KINDS[w.kind].label : by === "state" ? stateLabel(w) : by === "target" ? w.target || "No target" : periodOf(w, today))
+  const order = by === "kind" ? Object.values(KINDS).map((k) => k.label)
+    : by === "state" ? [...new Set([...Object.values(KINDS).flatMap((k) => k.states.map((s) => s.label)), "Event"])]
+    : by === "due" ? PERIODS
+    : [...new Set(items.map(key))].sort((a, b) => Number(a === "No target") - Number(b === "No target") || a.localeCompare(b, undefined, { numeric: true }))
+  return order.map((g) => [g, items.filter((w) => key(w) === g)] as [string, WorkItem[]]).filter(([, rows]) => rows.length)
+}
+
+/** What a work item holds beyond its row: its notes, its checklist to tick, and its dates. */
+function WorkDetails({ w, onSaved }: { w: WorkItem; onSaved: () => void }) {
+  const [error, setError] = useState("")
+  const source = w.kind === "task" ? w.row.description : w.kind === "intervention" ? w.row.checklist : ""
+  const { notes, items } = splitChecklist(source)
+  const text = w.kind === "task" ? notes : w.row.notes
+  const tick = async (i: number) => {
+    const next = items.map((x, j) => (j === i ? { ...x, done: !x.done } : x))
+    const body = w.kind === "task" ? { ...w.row, description: joinChecklist(notes, next) } : { checklist: joinChecklist("", next) }
+    try { await api(pathOf(w), { method: "PATCH", body }); setError(""); onSaved() } catch (e) { setError((e as Error).message) }
+  }
+  const cols: Col[] = w.kind === "task" ? [] : w.kind === "intervention" ? interventionCols([]) : w.kind === "deployment" ? DEPLOYMENT_COLS : DECISION_COLS
+  return (
+    <RowDetails cols={[...cols, { key: "created", label: "Created", type: "date" }, { key: "updated", label: "Updated", type: "date" }]} row={w.row}
+      skip={["title", "name", "asset", "target", "scope", "status", "scheduled_at", "tags", "notes", "checklist"]}>
+      {items.length > 0 && !w.readOnly && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-[13px] text-fg3">{t("Checklist")}</legend>
+          {items.map((it, i) => (
+            <label key={i} className="flex min-h-8 items-center gap-2"><input type="checkbox" checked={it.done} onChange={() => tick(i)} className="size-4 shrink-0 accent-[var(--color-accent)]" /><span className={it.done ? "text-fg3 line-through" : ""}>{it.text}</span></label>
+          ))}
+        </fieldset>
+      )}
+      {text?.trim() && <div className="max-w-3xl text-[13px]"><Markdown source={text} /></div>}
+      <ErrorNote>{error}</ErrorNote>
+    </RowDetails>
+  )
+}
+
+/** Many items at once: moved to a state when all are of one kind, finished, or deleted. */
+function WorkBulk({ items, onRun, onClear }: { items: WorkItem[]; onRun: (f: () => Promise<unknown>) => void; onClear: () => void }) {
+  const kinds = [...new Set(items.map((w) => w.kind))]
+  const all = (f: (w: WorkItem) => Promise<unknown>) => onRun(() => Promise.all(items.map(f)))
+  const remove = async () => { if (await ask(t("Delete {n} items?", { n: items.length }), { action: "Delete", danger: true })) all((w) => api(pathOf(w), { method: "DELETE" })) }
+  return (
+    <div role="region" aria-label={t("Change the selected items")} className="flex flex-wrap items-center gap-3 rounded-panel border border-accent/40 bg-surface p-3">
+      <span className="font-medium">{t("{n} selected", { n: items.length })}</span>
+      {kinds.length === 1 && <div className="w-48"><Dropdown label="Move to" value="" onChange={(s) => all((w) => moveTo(w, s))} options={[{ value: "", label: "Move to…", disabled: true }, ...KINDS[kinds[0]].states.map((s) => ({ value: s.id, label: s.label }))]} /></div>}
+      <Button onClick={() => all((w) => moveTo(w, KINDS[w.kind].closed[0]))}><CheckCircleIcon className="size-5" aria-hidden />{t("Mark finished")}</Button>
+      <Button variant="danger" onClick={remove}><TrashIcon className="size-5" aria-hidden />{t("Delete")}</Button>
+      <Button variant="ghost" onClick={onClear}>{t("Clear selection")}</Button>
     </div>
   )
 }
@@ -316,24 +387,36 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
   const { all, reload, loading, error } = useWork()
   const [show, setShow] = useStored("nyx.work.show", "open")
   const [view, setView] = useStored("nyx.work.view", "table")
-  const [order, setOrder] = useStored("nyx.work.sort", { col: DUE, desc: false })
+  const [order, setOrder] = useStored("nyx.work.sort.v2", { col: DUE, desc: false })
+  const [group, setGroup] = useStored("nyx.work.group", "")
+  const [folded, setFolded] = useStored<string[]>("nyx.work.folded", [])
+  const [focus, setFocus] = useState("")
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
   const [tag, setTag] = useState("")
   const [query, setQuery] = useState("")
   const [quick, setQuick] = useState("")
   const [note, setNote] = useState("")
   const [edit, setEdit] = useState<{ kind: Kind; row: any | null }>()
-  const run = async (f: () => Promise<unknown>) => { try { await f(); setNote(""); reload() } catch (e) { setNote((e as Error).message) } }
+  const run = async (f: () => Promise<unknown>) => { try { await f(); setNote(""); setSelected(new Set()); reload() } catch (e) { setNote((e as Error).message); reload() } }
+  const keyOf = (w: WorkItem) => `${w.kind}${w.id}`
+  const flip = (set: typeof setSelected, k: string) => set((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
 
   const mine = all.filter((w) => !kind || w.kind === kind)
   const needle = query.trim().toLowerCase()
   const matching = mine.filter((w) => (!tag || w.tags.includes(tag)) && (!needle || [w.title, w.target, w.from, ...w.tags].some((v) => v?.toLowerCase().includes(needle))))
   // The board shows every state in its columns; the table only what is asked.
-  const shown = matching.filter((w) => show === "all" || (show === "open") === w.open)
+  const today = new Date().setHours(0, 0, 0, 0)
+  // A summary tile picked overrides the To do / Finished choice: it says itself which it shows.
+  const shown = matching.filter((w) => focus ? FOCUS[focus](w, today) : show === "all" || (show === "open") === w.open)
   const tags = [...new Set(mine.flatMap((w) => w.tags))].sort()
   const pending = all.filter((w) => w.open && !w.readOnly)
   const late = pending.filter((w) => isOverdue(w.due)).length
   const count = (k: Kind | "") => pending.filter((w) => !k || w.kind === k).length
-  const value = (w: WorkItem) => (order.col === TITLE ? w.title : order.col === TARGET ? w.target : order.col === STATE ? KINDS[w.kind].states.findIndex((s) => s.id === w.state) : order.col === TAGS ? w.tags.join() : w.due)
+  const value = (w: WorkItem) => (order.col === TITLE ? w.title : order.col === TARGET ? w.target : order.col === STATE ? KINDS[w.kind].states.findIndex((s) => s.id === w.state) : order.col === TAGS ? w.tags.join() : order.col === WHO ? w.row.owner : w.due)
+  const sorted = sortRows(shown, value, order.desc)
+  const chosen = sorted.filter((w) => selected.has(keyOf(w)))
+  const editable = sorted.filter((w) => !w.readOnly)
   const quickKind = KINDS[kind || "task"]
 
   const open = (w: WorkItem) => !w.readOnly && setEdit({ kind: w.kind, row: w.row })
@@ -353,15 +436,17 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
       </>} />
       {edit && <WorkForm key={`${edit.kind}${edit.row?.id ?? "new"}`} kind={edit.kind} row={edit.row} onDone={() => { setEdit(undefined); reload() }} />}
       <Section>
-        <Summary items={mine} />
+        <Summary items={mine} focus={focus} onFocus={setFocus} />
         <div className="flex flex-wrap items-center gap-3">
           <Tabs tabs={[{ id: "", label: `${t("All")} ${count("")}` }, ...(Object.keys(KINDS) as Kind[]).map((k) => ({ id: k, label: `${t(KINDS[k].label)} ${count(k)}` }))]} value={kind} onChange={(k) => navigate(k ? KINDS[k as Kind].path : "/work")} />
           <SearchInput placeholder={t("Title, device or tag")} value={query} onChange={(e) => setQuery(e.target.value)} />
-          {!(kind && view === "board") && <Variable label="Show" value={show} onChange={setShow} options={SHOW} />}
+          {!(kind && view === "board") && !focus && <Variable label="Show" value={show} onChange={setShow} options={SHOW} />}
+          {!(kind && view === "board") && <Variable label="Group by" value={group} onChange={setGroup} options={GROUP_BY} />}
           {tags.length > 0 && <Variable label="Tag" value={tag} onChange={setTag} options={tagOptions(tags)} />}
           {kind && <div className="ml-auto max-sm:ml-0"><Tabs tabs={VIEWS} value={view} onChange={setView} /></div>}
         </div>
         <ErrorNote>{error}</ErrorNote>
+        {chosen.length > 0 && !(kind && view === "board") && <WorkBulk items={chosen} onRun={run} onClear={() => setSelected(new Set())} />}
         {kind && view === "board" ? <Kanban items={matching.filter((w) => !w.readOnly)} states={KINDS[kind].states} onMove={(w, s) => run(() => moveTo(w, s))} onOpen={open} onPick={setTag} /> : (
           <Panel title={t(kind ? KINDS[kind].label : "Everything to do")} flush loading={loading}>
             <form onSubmit={add} className="flex gap-2 px-4 pb-3">
@@ -369,11 +454,18 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
               <Button type="submit" disabled={!quick.trim()}>{t("Add")}</Button>
             </form>
             {!loading && shown.length === 0 ? <div className="px-4 pb-4"><Empty>{mine.length ? t("Nothing matches.") : t(kind === "decision" ? "No decision yet. Write down the choices that shape the homelab, such as a file system or a VLAN plan, and why." : "Nothing to do. Add a task, plan an intervention on a device or a deployment, or link Nextcloud in Settings to sync your tasks.")}</Empty></div> : (
-              <Table head={["Title", "Target", "State", "Due", "Tags", ""]} sort={order} onSort={(col) => col <= TAGS && setOrder({ col, desc: order.col === col && !order.desc })}>
-                {sortRows(shown, value, order.desc).map((w) => {
-                  const I = KINDS[w.kind].icon
-                  return (
-                    <tr key={`${w.kind}${w.id}`}>
+              <Table head={[<input key="all" type="checkbox" aria-label={t("Select all shown")} className="size-4 accent-accent" checked={chosen.length > 0 && chosen.length === editable.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < editable.length }} onChange={(e) => setSelected(new Set(e.target.checked ? editable.map(keyOf) : []))} />, ...HEAD.slice(1)]}
+                sort={order} onSort={(col) => col >= TITLE && col <= TAGS && setOrder({ col, desc: order.col === col && !order.desc })}>
+                {(group ? groupWork(sorted, group) : [["", sorted] as [string, WorkItem[]]]).flatMap(([name, rows]) => [
+                  name ? <GroupRow key={`g:${name}`} label={t(name)} n={rows.length} span={HEAD.length} folded={folded.includes(`${group}:${name}`)} onFold={() => setFolded(folded.includes(`${group}:${name}`) ? folded.filter((f) => f !== `${group}:${name}`) : [...folded, `${group}:${name}`])} /> : null,
+                  ...(name && folded.includes(`${group}:${name}`) ? [] : rows.flatMap((w) => {
+                  const I = KINDS[w.kind].icon, k = keyOf(w), late = w.open && isOverdue(w.due)
+                  return [
+                    <tr key={k} className={`${w.readOnly ? "" : "cursor-pointer hover:bg-raised"} ${selected.has(k) ? "bg-accent-soft/40" : ""}`} onClick={(e) => { if (!ownClick(e)) open(w) }}>
+                      <Td className={`w-16 whitespace-nowrap ${late ? "shadow-[inset_3px_0_0_var(--color-crit)]" : ""}`}><span className="flex items-center gap-1">
+                        <input type="checkbox" aria-label={t("Select {name}", { name: w.title })} className="size-4 accent-accent" disabled={w.readOnly} checked={selected.has(k)} onChange={() => flip(setSelected, k)} />
+                        <Unfold open={unfolded.has(k)} name={w.title} onClick={() => flip(setUnfolded, k)} />
+                      </span></Td>
                       <Td className={w.open ? "font-medium" : "text-fg3"}>
                         <span className="flex items-center gap-2">
                           {!kind && <I className="size-4 shrink-0 text-fg3" aria-label={t(KINDS[w.kind].label)} />}
@@ -385,6 +477,7 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
                       <Td className="text-fg2">{w.target ? <Link to={`/search?q=${encodeURIComponent(w.target)}`} className="hover:text-accent">{w.target}</Link> : "—"}</Td>
                       <Td>{w.readOnly ? <span className="text-fg3">{t("Event")}</span> : <StateSelect item={w} onMove={(s) => run(() => moveTo(w, s))} />}</Td>
                       <Td className="text-[13px]"><Due item={w} /></Td>
+                      <Td className="text-fg2">{w.row.owner || "—"}</Td>
                       <Td><TagList tags={w.tags} onPick={setTag} /></Td>
                       <Td className="w-24 whitespace-nowrap text-right">
                         {!w.readOnly && <>
@@ -392,9 +485,10 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
                           <IconButton label="Delete" icon={TrashIcon} onClick={() => remove(w)} />
                         </>}
                       </Td>
-                    </tr>
-                  )
-                })}
+                    </tr>,
+                    unfolded.has(k) && <tr key={`${k}:more`}><Td colSpan={HEAD.length} className="bg-bg/60 pl-14"><WorkDetails w={w} onSaved={reload} /></Td></tr>,
+                  ]
+                }))])}
               </Table>
             )}
           </Panel>

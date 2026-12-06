@@ -7,8 +7,15 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
+type Init = { method?: string; headers?: Record<string, string>; body?: string | Bytes }
+let transport: ((path: string, init: Init) => Promise<Response>) | undefined
+/** Sends this page's requests another way: the desktop app's home reads its servers through the app. */
+export const setTransport = (t: typeof transport) => { transport = t }
+/** Where each server's API starts, for a page that reads both. Empty on a server's own pages. */
+export const servers = { monitor: "", manager: "" }
+
 /** `fetch`, or the sealed one when this page came through the Cloudflare relay. */
-const send = (path: string, init: { method?: string; headers?: Record<string, string>; body?: string | Bytes } = {}) => (relayKey() ? relayFetch(path, init) : fetch(path, init as RequestInit))
+const send = (path: string, init: Init = {}) => (transport ? transport(path, init) : relayKey() ? relayFetch(path, init) : fetch(path, init as RequestInit))
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   const res = await send(path, {

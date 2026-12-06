@@ -14,3 +14,6 @@ notifier/notifier
 dev/.sim-hosts.json
 __pycache__/
 .pytest_cache/
+dev/.lab/
+# Built from web/src/desktop by `make desktop-ui`
+desktop/ui/home/

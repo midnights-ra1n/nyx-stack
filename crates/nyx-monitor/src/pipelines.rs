@@ -155,9 +155,9 @@ fn alerts(st: &crate::state::State) -> Vec<Wanted> {
             let key = format!("pipeline:{}", p.def.id);
             let branch = if p.def.branch.is_empty() { String::new() } else { format!(" on {}", p.def.branch) };
             match p.finished {
-                Some("crit") => Some(Wanted { key, kind: "pipeline", severity: "crit", message: format!("Pipeline {} failed{branch}", p.def.name), host: p.def.repo.clone() }),
+                Some("crit") => Some(Wanted { key, kind: "pipeline", severity: "crit", message: format!("Pipeline {} failed{branch}", p.def.name), detail: String::new(), host: p.def.repo.clone() }),
                 // Not known yet after a restart or while the forge is down: keep what is open.
-                None => st.alerts.get(&key).map(|a| Wanted { key, kind: "pipeline", severity: "crit", message: a.message.clone(), host: p.def.repo.clone() }),
+                None => st.alerts.get(&key).map(|a| Wanted { key, kind: "pipeline", severity: "crit", message: a.message.clone(), detail: String::new(), host: p.def.repo.clone() }),
                 _ => None,
             }
         })

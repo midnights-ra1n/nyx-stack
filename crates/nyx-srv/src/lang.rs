@@ -4,10 +4,32 @@
 
 /// English pattern, French text. Most specific first: the first match wins.
 const FR: &[(&str, &str)] = &[
+    ("Back to normal: {msg}", "Rétabli : {msg}"),
     ("Resolved: {msg}", "Résolu : {msg}"),
+    // What happened, under the title.
+    ("Lasted {d}.", "A duré {d}."),
+    ("{n} days", "{n} jours"),
+    ("less than a minute", "moins d'une minute"),
+    ("Warning from {p}%, critical from {c}%.", "Attention à partir de {p} %, critique à partir de {c} %."),
+    ("Warning from {t} °C, critical from {c} °C.", "Attention à partir de {t} °C, critique à partir de {c} °C."),
+    ("No report from its agent since {time}.", "Aucun rapport de son agent depuis {time}."),
+    ("A kernel or system library update waits for a restart.", "Une mise à jour du noyau ou d'une bibliothèque système attend un redémarrage."),
+    ("Its logs: journalctl -u {name}", "Ses journaux : journalctl -u {name}"),
+    ("Its logs: docker logs {name}", "Ses journaux : docker logs {name}"),
+    ("Back up its data and plan to replace it.", "Sauvegardez ses données et prévoyez son remplacement."),
+    ("The disk is wearing out: keep an eye on it.", "Le disque s'use : surveillez-le."),
+    ("The tunnel carries no traffic.", "Le tunnel ne fait plus passer de trafic."),
+    ("Renew it before it expires.", "Renouvelez-le avant son expiration."),
+    ("Target: {target}", "Cible : {target}"),
+    ("Due on {date}.", "Échéance le {date}."),
+    ("Planned for {date}.", "Prévu le {date}."),
+    ("To decide by {date}.", "À décider avant le {date}."),
+    ("Ends on {date}.", "Se termine le {date}."),
+    ("Ended on {date}.", "Terminé le {date}."),
     ("{host} is not responding", "{host} ne répond plus"),
     ("{host}: {n} updates available", "{host} : {n} mises à jour disponibles"),
     ("{n} security updates", "{n} mises à jour de sécurité"),
+    ("No security update among them.", "Aucune mise à jour de sécurité parmi elles."),
     ("{host}: memory at {p}%", "{host} : mémoire à {p} %"),
     ("{host}: CPU at {p}% for 5 minutes", "{host} : CPU à {p} % depuis 5 minutes"),
     ("{host}: swap at {p}%", "{host} : swap à {p} %"),
@@ -21,7 +43,9 @@ const FR: &[(&str, &str)] = &[
     ("{host}: service {name} failed ({result})", "{host} : le service {name} a échoué ({result})"),
     ("{name}: certificate expires in {days} days", "{name} : le certificat expire dans {days} jours"),
     ("{name} is down: {msg}", "{name} est hors service : {msg}"),
+    ("{host}: temperature at {t} °C", "{host} : température à {t} °C"),
     ("{host}: {t} °C", "{host} : {t} °C"),
+    ("{host}: {mount} {p}% full", "{host} : {mount} rempli à {p} %"),
     ("{host}: {mount} at {p}%", "{host} : {mount} à {p} %"),
     ("{n} bad sectors", "{n} secteurs défectueux"),
     ("{n}% life left", "{n} % de vie restante"),
@@ -45,11 +69,12 @@ const FR: &[(&str, &str)] = &[
     // Loose shapes last: they would take the ones above.
     ("{name}: {label} is {value}", "{name} : {label} = {value}"),
     // SMART: the device, then the agent's reason.
+    ("{host}: disk {device}, {reason}", "{host} : disque {device}, {reason}"),
     ("{host}: {device} {reason}", "{host} : {device} {reason}"),
 ];
 
 /// Parts that are text of their own, translated in turn. Every other part is a name.
-const NESTED: [&str; 4] = ["msg", "reason", "what", "color"];
+const NESTED: [&str; 5] = ["msg", "reason", "what", "color", "d"];
 /// Parts that are numbers, so that "{n} bad sectors" does not take a whole title.
 const NUMBERS: [&str; 4] = ["n", "p", "t", "days"];
 
@@ -130,6 +155,17 @@ mod tests {
         assert_eq!(tr("fr", "EDF Tempo tomorrow: 🔴 Red"), "EDF Tempo demain : 🔴 Rouge");
         // A host called like a word of the table keeps its name.
         assert_eq!(tr("fr", "Blue is not responding"), "Blue ne répond plus");
+    }
+
+    #[test]
+    fn titles_and_descriptions_of_alerts() {
+        assert_eq!(tr("fr", "Back to normal: nas: /srv/data 91% full"), "Rétabli : nas : /srv/data rempli à 91 %");
+        assert_eq!(tr("fr", "Lasted 3 days."), "A duré 3 jours.");
+        assert_eq!(tr("fr", "Lasted 2 h 05 min."), "A duré 2 h 05 min.");
+        assert_eq!(tr("fr", "nas-01: disk /dev/sdb, 8 bad sectors"), "nas-01 : disque /dev/sdb, 8 secteurs défectueux");
+        assert_eq!(tr("fr", "pve: temperature at 84 °C"), "pve : température à 84 °C");
+        assert_eq!(tr("fr", "Warning from 80%, critical from 95%."), "Attention à partir de 80 %, critique à partir de 95 %.");
+        assert_eq!(tr("fr", "No report from its agent since 14:02."), "Aucun rapport de son agent depuis 14:02.");
     }
 
     #[test]

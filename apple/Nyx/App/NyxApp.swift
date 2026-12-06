@@ -11,6 +11,5 @@ struct NyxApp: App {
                 .preferredColorScheme(.dark)
                 .tint(NyxColor.accent)
         }
-        .nyxDesktopWindow()
     }
 }

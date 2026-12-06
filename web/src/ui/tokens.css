@@ -7,6 +7,11 @@
 
 @source "../";
 
+/* Short screens, such as a 7-inch panel of 800 × 480 or 1024 × 600 on a wall. */
+@custom-variant short (@media (max-height: 640px));
+/* Inside the Nyx desktop app, which brings its own sidebar (desktop/src-tauri/src/main.rs). */
+@custom-variant desktop (.nyx-desktop &);
+
 @theme static {
   /* Slate surfaces with a hint of blue. Nyx keeps the logo's orange as accent. */
   --color-bg: #141a22;
@@ -102,6 +107,34 @@ select.field {
 .dash > * { grid-column: calc(var(--x) + 1) / span var(--w); grid-row: calc(var(--y) + 1) / span var(--h); min-width: 0; min-height: 0; }
 .fit { container-type: size; }
 
+/* Alarms flash as on a defibrillator: hard on and off, the same way everywhere. A wall that
+   is not paused sets `flashing`, with `flash-c` and `flash-w` for the levels that flash. One
+   clock in viewer.tsx drives every alarm, so they flash together: it sets `--on-crit`,
+   `--on-warn`, `--on-blink` and the property of each speed of its own to 1 while lit.
+   Lit, an alarm shows its colour behind dark text; off, its colour on its soft background:
+   both read at 4.5:1 or more in every theme. Text in [blink] does the same with the colour it
+   sits in. An element with `data-speed` has a speed of its own, set on it as `--on`. */
+.flashing { --c: var(--color-fg); --s: transparent; }
+.flash-crit { --c: var(--color-crit); --s: var(--color-crit-soft); --on: var(--on-crit, 0); }
+.flash-warn { --c: var(--color-warn); --s: var(--color-warn-soft); --on: var(--on-warn, 0); }
+.blink { --on: var(--on-blink, 0); }
+.flash-c .flash-crit:not([data-speed]), .flash-w .flash-warn:not([data-speed]),
+.flashing :is(.flash-crit, .flash-warn)[data-speed]:not([data-speed="never"]), .flashing .blink {
+  background: color-mix(in srgb, var(--c) calc(var(--on) * 100%), var(--s));
+  color: color-mix(in srgb, var(--color-bg) calc(var(--on) * 100%), var(--c));
+  transition: none;
+}
+/* A big number flashes its digits only: off, in its colour as the state tiles' text; lit, in the main text colour. */
+:is(.flash-c .flash-crit:not([data-speed]), .flash-w .flash-warn:not([data-speed])).flash-text {
+  background: none;
+  color: color-mix(in srgb, var(--color-fg) calc(var(--on) * 100%), var(--c));
+}
+/* Inside an alarm, text and dots take its colour, or they would vanish on it when lit. */
+:is(.flash-c .flash-crit:not([data-speed]), .flash-w .flash-warn:not([data-speed]),
+  .flashing :is(.flash-crit, .flash-warn)[data-speed]:not([data-speed="never"]), .flashing .blink)
+  :not(.flash-crit, .flash-warn, .blink) { color: inherit !important; transition: none; }
+@media (max-height: 640px) { .dash { gap: 4px; } }
+
 @media (max-width: 639px) {
   .dash { display: flex; flex-direction: column; height: auto !important; }
   .dash > * { order: var(--o); height: calc(var(--h) * 44px); }
@@ -142,10 +175,13 @@ select.field {
 .map-ping { transform-box: fill-box; transform-origin: center; animation: nyx-ping 1.6s ease-out infinite; }
 .map-breathe { transform-box: fill-box; transform-origin: center; animation: nyx-breathe 3.2s ease-in-out infinite; }
 
-/* Printing a sheet of labels prints the sheet alone, at the top of the page. */
+/* Printing a sheet of labels prints its copy under <body> alone, from the top of page one.
+   No page margin: browsers then leave out their header and footer (title, address, date). */
+.print-root { display: none; }
 @media print {
-  body:has(.print-sheet) * { visibility: hidden; }
-  .print-sheet, .print-sheet * { visibility: visible; }
-  .print-sheet { position: absolute; inset: 0 auto auto 0; width: 100%; }
-  @page { margin: 8mm; }
+  body:has(> .print-root) > :not(.print-root) { display: none !important; }
+  html:has(.print-root), body:has(> .print-root) { height: auto !important; overflow: visible !important; background: #fff !important; }
+  .print-root { display: block; padding: 8mm; }
+  .print-root > div { padding: 0; }
+  @page { margin: 0; }
 }

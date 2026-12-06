@@ -64,7 +64,7 @@ contains the texts, theme, panels and the `embed` option. Each item a panel list
 | `subscriptions` | Licences, subscriptions, domains, VPS, certificates: `name`, `kind`, `vendor`, `asset`, `license_key` (never sent through MCP, shares or the JSON export), `seats`, `cost`, `period` (`monthly`, `yearly` or `once`), `starts_at`, `expires_at`, `auto_renew`, `tags`, `notes`, `reminded_at` |
 | `relations` | A link between two records, by name: `source`, `kind` (`depends_on`, `runs_on`, `powered_by`, `uses`, `backs_up` or `connected_to`), `target`, `note` |
 | `backups` | `asset`, `target`, `tool`, `schedule`, `retention`, `last_backup_at`, `last_test_at` (last restore test), `reminded_at`, `notes` |
-| `dns_records` | `name`, `type`, `value`, `zone`, `ttl`, `source` (the server that holds it), `note` |
+| `dns_records` | `name`, `type`, `value`, `zone`, `ttl`, `source` (the server that holds it), `proxy` (`npm`, `caddy` or `zoraxy`) and `backend` (the service it forwards to), `note` |
 | `runbooks` | `title`, `assets` (the record names it applies to, comma separated), `tags`, `body` (Markdown) |
 | `shares` | Read-only links: `token_hash` (SHA-256 of the token, never returned), `coll` (`hardware`, `virtual_assets` or `map`), `record`, `label`, `expires_at` |
 | `map_nodes`, `map_links` | Network map. A link's `kind` is `ethernet`, `fiber`, `wifi`, `vlan`, `vpn` or `virtual`; empty reads as Ethernet |

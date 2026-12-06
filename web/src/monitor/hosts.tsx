@@ -588,6 +588,7 @@ export function Hosts() {
   const problems = list.filter((h) => h.status === "warn" || h.status === "crit").length
   const updatable = list.filter((h) => h.status !== "off" && h.agent_version).length
   const updates = list.reduce((n, h) => n + (h.updates || 0), 0)
+  const security = list.reduce((n, h) => n + (h.security || 0), 0)
   const restart = list.filter((h) => h.reboot_required).length
   const guests = list.reduce((n, h) => n + buildTree([h], (x) => x.guests ?? [], new Set()).filter((r) => r.guest).length, 0)
   const types = [...new Set(list.map((h) => hostType(h, list)))]
@@ -605,7 +606,7 @@ export function Hosts() {
         <div className="grid grid-cols-4 divide-x divide-line max-md:grid-cols-2 max-md:[&>*:nth-child(3)]:border-l-0">
           {kpi("Online", `${online} / ${list.length}`, online === list.length ? "ok" : "warn")}
           {kpi("Need attention", problems, problems ? "warn" : "ok")}
-          {kpi("Pending updates", updates, updates ? "warn" : "ok", restart ? t("{n} to restart", { n: restart }) : undefined)}
+          {kpi("Pending updates", updates, security ? "warn" : updates ? "info" : "ok", restart ? t("{n} to restart", { n: restart }) : undefined)}
           {kpi("Agent-less guests", guests)}
         </div>
         {tags.length > 0 && <div className="border-t border-line px-4 pb-3"><TagHealth hosts={list} tags={tags} value={tag} onPick={setTag} /></div>}

@@ -1,24 +1,35 @@
 import { ChevronRightIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
-import { useEffect, useRef, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { BarGauge, ChartHover, Empty, Status } from "../../ui/components"
 import { fmt, type Level, levelBg, levelSoft, levelText } from "../../ui/lib"
 import { LiveMap } from "../map"
 import { PipelineView } from "../../ui/pipelines"
 import { TempoTiles } from "../../ui/tempo"
-import { nextScroll, uptimeBar } from "./model"
+import { blinkParts, flashOf, nextScroll, speedVar, uptimeBar } from "./model"
 import { t, tn, lang } from "../../ui/i18n"
 
 const OVERALL: Record<string, string> = {
   ok: "All systems operational", warn: "Degraded performance", crit: "Service disruption", off: "No services selected",
 }
+/** Elements of the wall that never flash, from its settings. */
+export const FlashSkip = createContext<string[]>([])
+/** The flashing class of this element at a level, unless the wall keeps it still. */
+export function useFlash(part: string) {
+  const skip = useContext(FlashSkip).includes(part)
+  return (level?: string) => (skip ? "" : flashOf(level))
+}
+/** A tile or alert with a speed of its own follows that speed's clock instead of its level's. */
+const ownSpeed = (speed?: string) => (speed ? { "data-speed": speed, style: { "--on": `var(${speedVar(speed)}, 0)` } as React.CSSProperties } : {})
+
 const COLORS = ["var(--color-s1)", "var(--color-s2)", "var(--color-s3)", "var(--color-s4)", "var(--color-ok)", "var(--color-warn)"]
 const dayName = (generated: number, back: number) => new Date((generated - back * 86400) * 1000).toLocaleDateString(lang)
 
 function Overall({ state }: { state: Level }) {
+  const flash = useFlash("overall")
   return (
-    <div className={`fit flex h-full items-center justify-center ${levelSoft[state]}`}>
+    <div className={`fit flex h-full items-center justify-center ${levelSoft[state]} ${flash(state)}`}>
       <div className={`flex items-center gap-3 px-4 font-medium ${levelText[state]}`} style={{ fontSize: "clamp(16px, min(45cqh, 4.5cqw), 72px)" }}>
-        <span className={`size-[0.6em] shrink-0 rounded-full ${levelBg[state]}`} aria-hidden />
+        <span className="size-[0.6em] shrink-0 rounded-full bg-current" aria-hidden />
         {t(OVERALL[state])}
       </div>
     </div>
@@ -84,6 +95,7 @@ function Services({ rows, generated }: { rows: any[]; generated: number }) {
 }
 
 function Tiles({ rows }: { rows: any[] }) {
+  const flash = useFlash("tiles")
   if (!rows?.length) return <Empty>{t("Nothing selected.")}</Empty>
   const groups = byGroup(rows)
   return (
@@ -91,9 +103,9 @@ function Tiles({ rows }: { rows: any[] }) {
       {groups.map((g) => (
         <section key={g.group} aria-label={g.group || undefined} className="flex flex-1 flex-col gap-2">
           {g.group && <h3 className="flex items-center gap-2 text-[13px] font-medium text-fg2"><span className={`size-2 rounded-full ${levelBg[worstOf(g.rows)]}`} aria-hidden />{g.group}</h3>}
-          <ul className="grid flex-1 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
+          <ul className="grid flex-1 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2 short:grid-cols-[repeat(auto-fill,minmax(110px,1fr))] short:gap-1">
             {g.rows.map((r, i) => (
-              <li key={i} className={`flex min-h-16 flex-col justify-center rounded-box px-3 py-2 ${levelSoft[r.state as Level]}`}>
+              <li key={i} className={`flex min-h-16 flex-col justify-center rounded-box px-3 py-2 short:min-h-11 short:px-2 short:py-1 ${levelSoft[r.state as Level]} ${flash(r.state)}`} {...ownSpeed(r.speed)}>
                 <span className="truncate font-medium" title={r.label}>{r.label}</span>
                 <Status cell level={r.state} />
               </li>
@@ -112,6 +124,7 @@ function Incidents({ rows, generated }: { rows: any[] | null; generated: number 
   if (!rows?.length) return <div className="flex h-full items-center justify-center text-ok">{t("No incidents in the last 90 days.")}</div>
   const days = byGroup(rows.map((r) => ({ ...r, group: new Date(r.start * 1000).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) })))
   const time = (s: number) => new Date(s * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })
+  const flash = useFlash("incidents")
   return (
     <div className="flex flex-col gap-4">
       {days.map((d) => (
@@ -125,7 +138,7 @@ function Incidents({ rows, generated }: { rows: any[] | null; generated: number 
                   <span className="block font-medium">{r.label} <span className={levelText[r.level as Level]}>{r.end == null ? t(r.what === "down" ? "is down" : "is degraded") : t(r.what === "down" ? "was down" : "was degraded")}</span></span>
                   <span className="text-xs text-fg2">
                     {r.end == null
-                      ? <>{t("Since {time}", { time: time(r.start) })} · <span className={levelText[r.level as Level]}>{t("Ongoing")}</span> · {span(generated - r.start)}</>
+                      ? <>{t("Since {time}", { time: time(r.start) })} · <span className={`rounded px-1 ${levelText[r.level as Level]} ${flash(r.level)}`}>{t("Ongoing")}</span> · {span(generated - r.start)}</>
                       : <>{time(r.start)} – {time(r.end)} · {t("Resolved after {d}", { d: span(r.end - r.start) })}</>}
                   </span>
                 </span>
@@ -151,11 +164,12 @@ function Spark({ values, level }: { values: number[]; level: Level }) {
 }
 
 function BigNumber({ data }: { data: any }) {
+  const flash = useFlash("numbers")
   if (data == null) return <div className="flex h-full items-center justify-center text-fg3">{t("No data")}</div>
   const value = Number.isInteger(data.value) ? data.value : fmt.num(Number(data.value), data.value >= 100 ? 0 : 1)
   return (
     <div className="fit relative flex h-full items-center justify-center">
-      <div className={`relative z-10 font-medium whitespace-nowrap ${levelText[data.level as Level]}`} style={{ fontSize: "clamp(22px, min(52cqh, 24cqw), 160px)", lineHeight: 1 }}>
+      <div className={`relative z-10 font-medium whitespace-nowrap ${levelText[data.level as Level]} ${flash(data.level)} flash-text`} style={{ fontSize: "clamp(22px, min(52cqh, 24cqw), 160px)", lineHeight: 1 }}>
         {value}<span className="ml-1 text-[0.45em] text-fg2">{data.unit}</span>
       </div>
       <Spark values={data.spark ?? []} level={data.level} />
@@ -239,17 +253,24 @@ function Chart({ data }: { data: any }) {
 }
 
 function Alerts({ rows }: { rows: any[] | null }) {
+  const flash = useFlash("alerts")
   if (!rows?.length) return <div className="flex h-full items-center justify-center text-ok">{t("No open alerts")}</div>
   return (
     <ul className="flex flex-col gap-2">
       {rows.map((a, i) => (
-        <li key={i} className={`flex gap-2 rounded-box px-3 py-2 ${levelSoft[a.severity as Level] ?? levelSoft.warn}`}>
+        <li key={i} className={`flex gap-2 rounded-box px-3 py-2 short:py-1 ${levelSoft[a.severity as Level] ?? levelSoft.warn} ${flash(a.severity ?? "warn")}`} {...ownSpeed(a.speed)}>
           <ExclamationTriangleIcon className={`mt-0.5 size-4 shrink-0 ${levelText[a.severity as Level] ?? levelText.warn}`} aria-hidden />
           <span className="min-w-0"><span className="block">{tn(a.message)}</span><span className="text-xs text-fg3">{t("Since {date}", { date: fmt.date(a.since) })}</span></span>
         </li>
       ))}
     </ul>
   )
+}
+
+/** Text with its `[blink]` and `[alarm]` parts flashing on a wall. */
+export function Marked({ text }: { text: string }) {
+  const still = useContext(FlashSkip).includes("text")
+  return <>{blinkParts(text).map((x, i) => x.kind === "" ? x.text : <span key={i} className={x.kind === "blink" ? (still ? "" : "blink") : `${still ? "" : "flash-crit"} rounded px-1 font-medium text-crit`}>{x.text}</span>)}</>
 }
 
 function Clock() {
@@ -274,7 +295,7 @@ function Body({ p, overall, generated, paged }: { p: any; overall: Level; genera
     case "timeseries": return <Chart data={p.data} />
     case "alerts": return <Alerts rows={p.data} />
     case "incidents": return <Incidents rows={p.data} generated={generated} />
-    case "text": return <p className="whitespace-pre-wrap">{p.text}</p>
+    case "text": return <p className="whitespace-pre-wrap"><Marked text={p.text} /></p>
     case "clock": return <Clock />
     case "pipelines": return <PipelineView rows={p.data} view={p.metric || "list"} />
     case "nextdns": return <NextDns data={p.data} />
@@ -314,8 +335,8 @@ export function DashPanel({ p, overall, generated, paged, paused }: { p: any; ov
   if (p.type === "tempo") return p.data ? <TempoTiles tempo={p.data} className="h-full auto-rows-fr" /> : <div className="flex h-full items-center justify-center rounded-panel border border-line bg-surface text-fg3">{t("No EDF Tempo data")}</div>
   return (
     <section className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-panel border border-line bg-surface" aria-label={p.title || p.type}>
-      {p.title && <h2 className="flex h-8 shrink-0 items-center truncate px-3 text-[13px] font-medium text-fg2">{p.title}</h2>}
-      <div ref={ref} className={`min-h-0 flex-1 ${paged ? "overflow-hidden" : "overflow-auto"} ${EDGE_TO_EDGE.includes(p.type) ? "" : p.title ? "px-3 pb-2" : "p-2"}`}><Body p={p} overall={overall} generated={generated} paged={paged} /></div>
+      {p.title && <h2 className="flex h-8 shrink-0 items-center truncate px-3 text-[13px] font-medium text-fg2 short:h-6 short:px-2 short:text-xs">{p.title}</h2>}
+      <div ref={ref} className={`min-h-0 flex-1 ${paged ? "overflow-hidden" : "overflow-auto"} ${EDGE_TO_EDGE.includes(p.type) ? "" : p.title ? "px-3 pb-2 short:px-2 short:pb-1" : "p-2 short:p-1"}`}><Body p={p} overall={overall} generated={generated} paged={paged} /></div>
       {label && <span className="absolute right-3 top-1.5 rounded-control bg-raised px-2 text-xs text-fg2">{label}</span>}
     </section>
   )

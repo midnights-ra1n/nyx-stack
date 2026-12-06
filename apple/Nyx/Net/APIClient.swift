@@ -172,11 +172,11 @@ struct SmartDisk: Decodable, Identifiable, Hashable {
 
     var healthLabel: String {
         switch level {
-        case .ok: return "Sain"
-        case .warn: return "À surveiller"
-        case .crit: return "Critique"
-        case .off: return "Inconnu"
-        case .info: return "Info"
+        case .ok: return String(localized: "Sain")
+        case .warn: return String(localized: "À surveiller")
+        case .crit: return String(localized: "Critique")
+        case .off: return String(localized: "Inconnu")
+        case .info: return String(localized: "Info")
         }
     }
 }
@@ -280,11 +280,11 @@ struct Probe: Decodable, Identifiable, Hashable {
 
     var typeLabel: String {
         switch type {
-        case "ping": return "ICMP"
-        case "http", "https": return "Web"
-        case "dns": return "DNS"
-        case "cert": return "TLS"
-        case "snmp": return "SNMP"
+        case "ping": return String(localized: "ICMP")
+        case "http", "https": return String(localized: "Web")
+        case "dns": return String(localized: "DNS")
+        case "cert": return String(localized: "TLS")
+        case "snmp": return String(localized: "SNMP")
         default: return type.uppercased()
         }
     }
@@ -498,7 +498,7 @@ struct Deployment: Decodable, Identifiable, Hashable {
         created = try container.decodeIfPresent(String.self, forKey: .created) ?? ""
     }
 
-    var displayName: String { name.isEmpty ? (title.isEmpty ? "Déploiement" : title) : name }
+    var displayName: String { name.isEmpty ? (title.isEmpty ? String(localized: "Déploiement") : title) : name }
     var level: NyxLevel {
         switch status {
         case "running", "doing": return .info

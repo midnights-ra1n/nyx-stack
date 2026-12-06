@@ -11,6 +11,9 @@ describe("text built by the server, in French", () => {
     expect(tn("nas-01: /dev/sdb 8 bad sectors")).toBe("nas-01 : /dev/sdb 8 secteurs défectueux")
     expect(tn("Resolved: web: container nginx keeps restarting")).toBe("Résolu : web : le conteneur nginx redémarre en boucle")
     expect(tn("nas: /srv/data at 87%")).toBe("nas : /srv/data à 87 %")
+    expect(tn("Back to normal: nas: /srv/data 91% full")).toBe("Rétabli : nas : /srv/data rempli à 91 %")
+    expect(tn("nas-01: disk /dev/sdb, 8 bad sectors")).toBe("nas-01 : disque /dev/sdb, 8 secteurs défectueux")
+    expect(tn("Lasted 3 days.")).toBe("A duré 3 jours.")
     expect(tn("SMART /dev/sdb: 8 bad sectors")).toBe("SMART /dev/sdb : 8 secteurs défectueux")
   })
   it("keeps names, and text no key fits, as they are", () => {

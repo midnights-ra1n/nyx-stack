@@ -1,12 +1,15 @@
 // Rows of the inventory that dashboard charts read.
 import type { Dataset, Field, Row } from "../ui/chart/data"
-import { sharedGet } from "../ui/lib"
+import { servers, sharedGet } from "../ui/lib"
+
+/** A GET on the manager, wherever this page is. */
+const get = <T,>(path: string) => sharedGet<T>(servers.manager + path)
 
 /** Every record of a collection, page after page. */
 async function all(coll: string, sort = ""): Promise<Row[]> {
   const out: Row[] = []
   for (let page = 1; page <= 20; page++) {
-    const res = await sharedGet<{ items: Row[]; totalPages: number }>(`/api/c/${coll}?perPage=500&page=${page}${sort ? `&sort=${sort}` : ""}`)
+    const res = await get<{ items: Row[]; totalPages: number }>(`/api/c/${coll}?perPage=500&page=${page}${sort ? `&sort=${sort}` : ""}`)
     out.push(...res.items)
     if (page >= (res.totalPages || 1)) break
   }
@@ -61,12 +64,12 @@ export const DATASETS: Dataset[] = [
     link: (r) => `/ipam/subnet/${r.id}`,
     fields: [text("name", "Name"), text("cidr", "Network"), text("section", "Section"), text("location", "Place"), text("vrf", "VRF"), num("vlan", "VLAN"),
       num("capacity", "Addresses"), num("used", "In use"), num("pct", "Used", "pct"), num("threshold", "Threshold", "pct")],
-    load: async () => (await sharedGet<{ subnets: Row[] }>("/api/overview")).subnets.map((s) => ({ ...s, capacity: Number(s.capacity) || 0 })),
+    load: async () => (await get<{ subnets: Row[] }>("/api/overview")).subnets.map((s) => ({ ...s, capacity: Number(s.capacity) || 0 })),
   },
   {
     id: "tasks", label: "Tasks", hint: "Tasks, synced with Nextcloud when it is set up.", name: "title",
     fields: [text("title", "Title"), text("status", "State"), { key: "done", label: "Done", kind: "bool" }, date("due", "Due"), tags, created, date("updated", "Updated")],
-    load: () => sharedGet<Row[]>("/api/tasks"),
+    load: () => get<Row[]>("/api/tasks"),
   },
   {
     id: "interventions", label: "Interventions", hint: "Work on devices: type, state, when it was planned and done.", name: "title",

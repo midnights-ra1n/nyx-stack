@@ -63,7 +63,7 @@ struct WidgetSnapshot: Codable {
                 HostLine(id: "web", name: "web-01", cpu: 28, mem: 34, level: "warn", guest: true),
             ],
             alertLines: [
-                AlertLine(id: "a", message: "Température élevée sur pve-01", level: "warn", host: "pve-01"),
+                AlertLine(id: "a", message: String(localized: "Température élevée sur pve-01"), level: "warn", host: "pve-01"),
             ]
         )
     }

@@ -36,11 +36,23 @@ the category, and offers the manufacturers, models and locations already in use.
 
 It opens on the **table**, with a tile per category on top, a search, filters, the
 columns you choose and bulk edits. **Tree** shows the whole inventory as one table,
-grouped by [place](#places), by category or not at all: each device is followed by the
+grouped by [place](#places), by category, by status or not at all: each device is followed by the
 virtual assets whose **Runs on** names it, indented, and those by what runs inside them,
 such as the Docker services of a VM. Virtual assets that run on nothing of the inventory
 come last, under **Not on a device**. The search keeps a device when it or one of its
-guests matches. The choice between table and tree is remembered on this device.
+guests matches, and also looks in CPUs and firmware. The choice between table and tree is
+remembered on this device.
+
+The tree is meant to be worked in, not only read:
+
+- A tile per status on top counts the devices and, clicked, keeps only that status.
+- Click a group heading to fold it; it also counts the devices of the group that are
+  spare, broken or retired. Folded groups are remembered on this device.
+- Click a column header to sort the devices of each group on it; guests stay under their host.
+- The chevron before a name unfolds the row onto every other field recorded: specifications,
+  serial number, purchase, warranty, notes. **Unfold every row** opens them all at once.
+- Change the status from the row itself; click anywhere else on the row to open the device.
+- Click a tag to search for it.
 
 ### Components
 
@@ -100,7 +112,9 @@ details included; the first one, the name, always stays. The choice is remembere
 this device, per list. Tick rows, or the box in the header for every row shown, to act
 on them together: **Set** one field to one value on all of them (status, location,
 supplier…), or **Delete** them. Fields unique to a record, such as the name or the serial
-number, cannot be set in bulk. Lists of the monitor work the same way.
+number, cannot be set in bulk. Lists of the monitor work the same way. The chevron
+beside the box unfolds a row onto the fields that are not shown as columns, and a status
+(of hardware, components or VPN links) changes right from its cell.
 
 Each device has a page of its own, `/hardware/<id>`, opened by clicking its row, with
 tabs on the left as in GLPI:
@@ -291,6 +305,14 @@ history, which counts what was measured.
 page in Nyx, and its name, model, serial number and address. Pick the records, choose
 small or large labels, then **Print**: only the sheet prints. **Label** on a record's page
 opens this page with that record picked. QR codes are made by the manager itself.
+
+On an iPhone with the [Nyx app](../apple/README.md#labels-and-qr-codes), the app's QR button
+opens the record directly; a scan with the Camera app opens the page, which offers to hand
+the record to the app. Tick **Open in the Nyx iPhone app** before printing to have the Camera
+app open the app itself: the codes then hold a `nyx://` link, which other phones cannot read.
+
+Only the labels print, from the top of the first page, without the browser's header and
+footer.
 
 ## Shared links
 
@@ -684,6 +706,35 @@ value, zone and the server that holds them (Pi-hole, AdGuard Home, Unbound, the 
   resolver and lists those that do not resolve, resolve to another address, point to an
   address the IPAM lacks, or to one the IPAM gives to another machine.
 
+### NextDNS and reverse proxies
+
+The DNS records can be kept in step, both ways, with the rewrites of a NextDNS profile and
+with the hosts of a reverse proxy: Nginx Proxy Manager, Caddy or Zoraxy. Set them up in
+**Settings**, **Integrations**. The sync runs every 5 minutes, after each change on the
+**DNS** page, and with **Sync now**.
+
+- **NextDNS**: tick **Sync the local DNS entries with the rewrites** under NextDNS. Every
+  A, AAAA and CNAME record whose **Kept in** is NextDNS is a rewrite of the profile, and
+  every rewrite is a record here.
+- **A reverse proxy**: give its address and account. A record with a **Reverse proxy**
+  and a **Backend** (`http://10.0.0.20:8080`) is a host of that proxy, forwarding to the
+  backend, and each host of the proxy is a record here. The records it brings point to
+  the **Address its names point to** and are kept in its **DNS server for its names**:
+  say NextDNS, and a host added in the proxy gets its local DNS entry in the same pass.
+
+Each side keeps what it changed. Nyx remembers what both sides held at the last sync, so a
+record changed here goes to the other side, a rewrite or host changed there comes here,
+and a deletion on one side is made on the other. When both sides changed the same name,
+Nyx wins. When a name is on both sides the first time, the other side wins, so linking a
+proxy never overwrites it. A side that suddenly lists nothing deletes nothing here.
+
+| Side | How Nyx reaches it | What to know |
+| --- | --- | --- |
+| NextDNS | Its API, with the API key | A changed rewrite is deleted and made again, as NextDNS cannot edit one |
+| Nginx Proxy Manager | Its API, with an email and password | New hosts have no certificate: add one in its interface. Prefer a user with only the proxy hosts permission |
+| Caddy | Its admin API, which has no password | It answers localhost only by default: set `admin 0.0.0.0:2019` with `origins` naming the manager, and keep the port on a trusted network. Changes go to the running configuration: with a Caddyfile, start Caddy with `--resume` or the next reload undoes them. New routes go first in the server listening on :443, or the one named in the settings |
+| Zoraxy | Its web API, signed in as a user, with its CSRF token | A host whose name is an alias of a rule changes the whole rule |
+
 ## Cabling
 
 **Cabling** lists every cable once, from the ports of the devices: both ends, its label,
@@ -708,11 +759,21 @@ own entry in the sidebar; the tabs on top switch between them and count what is 
 do in each. Above the table, four figures sum up the page: what is to do, what is late,
 what is due within 7 days and what was finished in the last 30 days.
 
+- The four figures are filters too: click **Late**, for example, to list only what is
+  late, and click it again to go back. A row late gets a red mark on its left edge.
 - The table lists the title, its target (the device of an intervention, where a
-  deployment goes), the state, the due date and the tags. Click a header to sort on it.
-  On **All**, an icon before the title tells the kind.
+  deployment goes), the state, the due date, who does it and the tags. Click a header to
+  sort on it. On **All**, an icon before the title tells the kind.
 - **Show** keeps what is **To do** (the default), what is **Finished**, or all of it.
   The search looks in titles, targets and tags; click a tag to show only that tag.
+- **Group by** puts the rows under headings: by kind, state, target, or due period (late,
+  today, next 7 days, next 30 days, later, earlier, no date). Click a heading to fold it.
+- The chevron before a row unfolds it: its notes or report, its other fields and dates,
+  and its checklist, whose steps tick right there, for tasks (synced to Nextcloud as
+  usual) and interventions.
+- Tick rows to act on them together: **Move to** a state when they are all of one kind,
+  **Mark finished** (done, succeeded or accepted), or **Delete**. Calendar events cannot
+  be ticked.
 - Change the state from the menu on each row, which also works from the keyboard and on
   a phone. A past due date on something still open shows as late.
 - Type a title in the field above the table and press Enter to add one at once, of the

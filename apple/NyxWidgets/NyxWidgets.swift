@@ -213,12 +213,7 @@ struct NyxWidgetView: View {
                 EmptyWidget()
             }
         }
-        .containerBackground(for: .widget) {
-            ZStack {
-                LinearGradient(colors: [Palette.bg, Color(hex: 0x151C26)], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [Palette.accent.opacity(0.10), .clear], center: .topTrailing, startRadius: 0, endRadius: 220)
-            }
-        }
+        .containerBackground(Palette.bg, for: .widget)
     }
 
     // MARK: Small
@@ -266,17 +261,17 @@ struct NyxWidgetView: View {
         VStack(alignment: .leading, spacing: 10) {
             Header(updated: s.updated)
             HStack(spacing: 0) {
-                Figure(label: "Hôtes", value: "\(s.hostsOnline)/\(s.hostsTotal)")
+                Figure(label: String(localized: "Hôtes"), value: "\(s.hostsOnline)/\(s.hostsTotal)")
                 divider
-                Figure(label: "Alertes", value: "\(s.alerts)", color: s.alertsCrit > 0 ? Palette.crit : s.alerts > 0 ? Palette.warn : Palette.ok)
+                Figure(label: String(localized: "Alertes"), value: "\(s.alerts)", color: s.alertsCrit > 0 ? Palette.crit : s.alerts > 0 ? Palette.warn : Palette.ok)
                 divider
-                Figure(label: "Conteneurs", value: "\(s.containersRunning)/\(s.containersTotal)")
+                Figure(label: String(localized: "Conteneurs"), value: "\(s.containersRunning)/\(s.containersTotal)")
                 divider
-                Figure(label: "Sondes HS", value: "\(s.probesDown)", color: s.probesDown > 0 ? Palette.crit : Palette.ok)
+                Figure(label: String(localized: "Sondes HS"), value: "\(s.probesDown)", color: s.probesDown > 0 ? Palette.crit : Palette.ok)
             }
             HStack(spacing: 10) {
-                load("CPU", s.cpu, Palette.accent)
-                load("RAM", s.mem, Color(hex: 0x87D7F7))
+                load(String(localized: "CPU"), s.cpu, Palette.accent)
+                load(String(localized: "RAM"), s.mem, Color(hex: 0x87D7F7))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -307,15 +302,15 @@ struct NyxWidgetView: View {
         VStack(alignment: .leading, spacing: 12) {
             Header(updated: s.updated)
             HStack(spacing: 0) {
-                Figure(label: "Hôtes en ligne", value: "\(s.hostsOnline)/\(s.hostsTotal)")
+                Figure(label: String(localized: "Hôtes en ligne"), value: "\(s.hostsOnline)/\(s.hostsTotal)")
                 divider
-                Figure(label: "Alertes", value: "\(s.alerts)", color: s.alertsCrit > 0 ? Palette.crit : s.alerts > 0 ? Palette.warn : Palette.ok)
+                Figure(label: String(localized: "Alertes"), value: "\(s.alerts)", color: s.alertsCrit > 0 ? Palette.crit : s.alerts > 0 ? Palette.warn : Palette.ok)
                 divider
-                Figure(label: "Conteneurs", value: "\(s.containersRunning)/\(s.containersTotal)")
+                Figure(label: String(localized: "Conteneurs"), value: "\(s.containersRunning)/\(s.containersTotal)")
                 divider
-                Figure(label: "CPU", value: "\(Int(s.cpu.rounded())) %")
+                Figure(label: String(localized: "CPU"), value: "\(Int(s.cpu.rounded())) %")
                 divider
-                Figure(label: "RAM", value: "\(Int(s.mem.rounded())) %")
+                Figure(label: String(localized: "RAM"), value: "\(Int(s.mem.rounded())) %")
             }
             switch entry.aspect {
             case .alerts: alertList(s)
@@ -328,7 +323,7 @@ struct NyxWidgetView: View {
 
     private func hostList(_ s: WidgetSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(entry.aspect == .hosts ? "LES PLUS CHARGÉS" : "CHARGE DES HÔTES")
+            Text(entry.aspect == .hosts ? String(localized: "LES PLUS CHARGÉS") : String(localized: "CHARGE DES HÔTES"))
                 .font(.system(size: 8.5, weight: .semibold))
                 .tracking(0.7)
                 .foregroundStyle(Palette.fg3)

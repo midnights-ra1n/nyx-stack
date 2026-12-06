@@ -5,7 +5,7 @@
 use crate::state::App;
 use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
 use nyx_proto::sha256_hex;
-use nyx_srv::{auth::Session, random_hex, ApiError, ApiResult};
+use nyx_srv::{auth::Person, random_hex, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -120,7 +120,7 @@ async fn push(State(app): State<Arc<App>>, headers: HeaderMap, Json(b): Json<Pus
 }
 
 /// Shown once; only the hash is kept. Creating one replaces the previous one.
-async fn new_token(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
+async fn new_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let token = random_hex(32);
     app.core.pb.set_setting(TOKEN_SETTING, &sha256_hex(token.as_bytes()).into()).await?;
     Ok(Json(json!({"token": token})))

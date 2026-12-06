@@ -14,6 +14,7 @@ pub mod pb;
 pub mod proxmox;
 pub mod relay;
 pub mod system;
+pub mod tokens;
 pub mod web;
 
 pub use pb::{pb_date, pb_quote, Pb};

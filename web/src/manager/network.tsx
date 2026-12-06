@@ -1,13 +1,14 @@
-import { ArrowDownTrayIcon, CheckCircleIcon, PrinterIcon } from "@heroicons/react/24/outline"
+import { ArrowDownTrayIcon, ArrowPathIcon, CheckCircleIcon, PrinterIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, Panel, Select, Status, Table, Td, TextArea } from "../ui/components"
 import { type Col, CrudPage, RecordForm } from "../ui/crud"
 import { t, tn } from "../ui/i18n"
-import { api, sortRows, useApi } from "../ui/lib"
+import { api, fmt, sortRows, useApi } from "../ui/lib"
 import { Link, PageHeader, Section } from "../ui/shell"
 import { LabelSheet } from "./records"
 
 const TYPES = ["A", "AAAA", "CNAME", "PTR", "TXT", "MX", "SRV", "NS"]
+export const PROXIES = [{ value: "npm", label: "Nginx Proxy Manager" }, { value: "caddy", label: "Caddy" }, { value: "zoraxy", label: "Zoraxy" }]
 
 const DNS_COLS: Col[] = [
   { key: "name", label: "Name", required: true, mono: true, hint: "The full name, such as nas.home.lan." },
@@ -15,6 +16,8 @@ const DNS_COLS: Col[] = [
   { key: "value", label: "Value", mono: true, hint: "An address for A and AAAA, a name for CNAME." },
   { key: "zone", label: "Zone", suggest: true, hint: "Such as home.lan." },
   { key: "source", label: "Kept in", suggest: ["Pi-hole", "AdGuard Home", "NextDNS", "Unbound", "dnsmasq", "OPNsense", "pfSense", "Bind", "Technitium", "Cloudflare", "Router"], hint: "The server that answers for it." },
+  { key: "proxy", label: "Reverse proxy", type: "select", section: "Reverse proxy", choices: PROXIES, hint: "Nyx keeps a host of that proxy for this name, and the record follows the changes made in the proxy." },
+  { key: "backend", label: "Backend", mono: true, when: { key: "proxy", in: PROXIES.map((p) => p.value) }, hint: "The service the proxy forwards to, such as http://10.0.0.20:8080." },
   { key: "ttl", label: "TTL", type: "number", formOnly: true },
   { key: "note", label: "Note", formOnly: true },
 ]
@@ -88,12 +91,43 @@ function DnsCheck({ records }: { records: any[] }) {
   )
 }
 
+type SyncRow = { target: string; label: string; imported?: number; updated?: number; pushed?: number; removed?: number; errors: string[] }
+
+/** The last two-way sync with NextDNS and the reverse proxies, and a button to run one. */
+function DnsSync({ last, onSynced }: { last?: { at?: string; report?: SyncRow[] }; onSynced: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const run = async () => { setBusy(true); try { await api("/api/dns/sync", { method: "POST" }); setError(""); onSynced() } catch (e) { setError((e as Error).message) } setBusy(false) }
+  const rows = last?.report ?? []
+  return (
+    <Panel title={t("Sync")} help="Records kept in NextDNS follow its rewrites, and records with a reverse proxy follow its hosts, both ways, every 5 minutes and after each change here. Set them up in Settings, Integrations.">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={run} disabled={busy}><ArrowPathIcon className={`size-5 ${busy ? "animate-spin" : ""}`} aria-hidden />{t(busy ? "Syncing…" : "Sync now")}</Button>
+          {last?.at && <span className="text-fg2">{t("Last sync {time}", { time: fmt.ago(last.at) })}</span>}
+        </div>
+        <ErrorNote>{error}</ErrorNote>
+        {last && !rows.length && <p className="text-fg2">{t("Nothing to sync: set up NextDNS rewrites or a reverse proxy in Settings, Integrations.")}</p>}
+        {rows.length > 0 && <ul className="flex flex-col gap-1.5">{rows.map((r) => (
+          <li key={r.target} className="flex flex-col gap-0.5">
+            <span className="flex items-baseline gap-2"><Status cell level={r.errors.length ? "warn" : "ok"} label="" /><span className="font-medium">{r.label}</span>
+              <span className="text-fg2">{t("{imported} imported · {updated} updated · {pushed} sent · {removed} removed", { imported: r.imported ?? 0, updated: r.updated ?? 0, pushed: r.pushed ?? 0, removed: r.removed ?? 0 })}</span></span>
+            {r.errors.map((e, i) => <span key={i} className="pl-5 text-[13px] text-warn">{tn(e)}</span>)}
+          </li>))}</ul>}
+      </div>
+    </Panel>
+  )
+}
+
 /** The local DNS records, where they are kept, and whether they agree with reality and the IPAM. */
 export function Dns() {
   const { data, reload } = useApi("/api/c/dns_records?perPage=500", { poll: false })
+  const sync = useApi("/api/dns/sync", { poll: false })
   const rows: any[] = data?.items ?? []
-  return <CrudPage title={t("DNS records")} heading={t("DNS")} singular="DNS record" collection="dns_records" cols={DNS_COLS} defaults={{ type: "A" }} facet="type" importable onChanged={reload}
-    extra={<div className="grid items-start gap-4 xl:grid-cols-2"><DnsCheck records={rows} /><HostsImport onDone={reload} /></div>} />
+  // A change here reaches NextDNS and the proxies at once, not at the next round.
+  const changed = () => { reload(); api("/api/dns/sync", { method: "POST" }).then(sync.reload, sync.reload) }
+  return <CrudPage title={t("DNS records")} heading={t("DNS")} singular="DNS record" collection="dns_records" cols={DNS_COLS} defaults={{ type: "A" }} facet="type" importable onChanged={changed}
+    extra={<div className="grid items-start gap-4 xl:grid-cols-2"><DnsSync last={sync.data} onSynced={() => { sync.reload(); reload() }} /><DnsCheck records={rows} /><HostsImport onDone={changed} /></div>} />
 }
 
 export const CABLE_COLORS: Record<string, string> = { Blue: "#2563eb", Yellow: "#eab308", Green: "#16a34a", Red: "#dc2626", Orange: "#ea580c", Purple: "#9333ea", Grey: "#6b7280", White: "#f3f4f6", Black: "#111827", Pink: "#db2777" }

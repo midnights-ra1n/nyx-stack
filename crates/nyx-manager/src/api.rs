@@ -9,12 +9,12 @@ use axum::{
     Json, Router,
 };
 use chrono::{Duration, Utc};
-use nyx_srv::{auth::Session, mcp, notify, pb_date, pb_quote, ApiError, ApiResult};
+use nyx_srv::{auth::{Person, Session}, mcp, notify, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 8] = ["link", "nextcloud", "proxmox", "nextdns", "updates", "reminders", "dashboard", "costs"];
+const SETTINGS: [&str; 11] = ["link", "nextcloud", "proxmox", "nextdns", "updates", "reminders", "dashboard", "costs", "proxy_npm", "proxy_caddy", "proxy_zoraxy"];
 
 /// Days from the `reminders` setting, kept above zero so a blank field keeps the default.
 async fn lead_days(app: &App, key: &str, default: i64) -> anyhow::Result<i64> {
@@ -263,14 +263,14 @@ async fn sync_now(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Val
     Ok(Json(Value::Null))
 }
 
-async fn get_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
     if !SETTINGS.contains(&key.as_str()) {
         return Err(ApiError::not_found());
     }
     Ok(Json(app.core.pb.setting(&key).await?.unwrap_or(json!({}))))
 }
 
-async fn put_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<String>, Json(v): Json<Value>) -> ApiResult<Json<Value>> {
+async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<String>, Json(v): Json<Value>) -> ApiResult<Json<Value>> {
     if !SETTINGS.contains(&key.as_str()) {
         return Err(ApiError::not_found());
     }
@@ -289,21 +289,26 @@ async fn put_setting(_: Session, State(app): State<Arc<App>>, Path(key): Path<St
 
 const OPEN_INTERVENTION: &str = "status != 'done' && status != 'cancelled'";
 
+/// "Due on 2026-12-07.": the day of a PocketBase date, in a sentence lang.rs translates.
+pub fn on_day(label: &str, date: &Value) -> String {
+    date.as_str().and_then(|d| d.get(..10)).map(|d| format!("{label} {d}.")).unwrap_or_default()
+}
+
 /// One reminder ahead of time, for tasks, interventions and planned deployments.
 pub async fn reminders(app: &App) -> anyhow::Result<()> {
     let pb = &app.core.pb;
     let now = pb_date(Utc::now());
     let soon = pb_quote(&pb_date(Utc::now() + Duration::days(lead_days(app, "task_days", 1).await?)));
     for t in pb.list("tasks", &format!("done = false && due != '' && due <= {soon} && reminded_at = ''"), "").await? {
-        notify::emit(&app.core, "task", "info", &format!("Task due: {}", t["title"].as_str().unwrap_or_default()), t["due"].as_str().unwrap_or_default(), "").await;
+        notify::emit(&app.core, "task", "info", &format!("Task due: {}", t["title"].as_str().unwrap_or_default()), &on_day("Due on", &t["due"]), "").await;
         pb.update("tasks", t["id"].as_str().unwrap_or_default(), &json!({"reminded_at": now})).await?;
     }
     for d in pb.list("deployments", &format!("status = 'planned' && scheduled_at != '' && scheduled_at <= {soon} && reminded_at = ''"), "").await? {
-        notify::emit(&app.core, "task", "info", &format!("Deployment planned: {}", d["name"].as_str().unwrap_or_default()), d["scheduled_at"].as_str().unwrap_or_default(), d["target"].as_str().unwrap_or_default()).await;
+        notify::emit(&app.core, "task", "info", &format!("Deployment planned: {}", d["name"].as_str().unwrap_or_default()), &on_day("Planned for", &d["scheduled_at"]), d["target"].as_str().unwrap_or_default()).await;
         pb.update("deployments", d["id"].as_str().unwrap_or_default(), &json!({"reminded_at": now})).await?;
     }
     for i in pb.list("interventions", &format!("{OPEN_INTERVENTION} && scheduled_at != '' && scheduled_at <= {soon} && reminded_at = ''"), "").await? {
-        notify::emit(&app.core, "task", "info", &format!("Intervention planned: {}", i["title"].as_str().unwrap_or_default()), i["scheduled_at"].as_str().unwrap_or_default(), i["asset"].as_str().unwrap_or_default()).await;
+        notify::emit(&app.core, "task", "info", &format!("Intervention planned: {}", i["title"].as_str().unwrap_or_default()), &on_day("Planned for", &i["scheduled_at"]), i["asset"].as_str().unwrap_or_default()).await;
         pb.update("interventions", i["id"].as_str().unwrap_or_default(), &json!({"reminded_at": now})).await?;
     }
     Ok(())

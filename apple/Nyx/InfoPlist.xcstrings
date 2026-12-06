@@ -1,0 +1,38 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyx lit les QR codes des étiquettes du manager pour ouvrir leur fiche."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyx reads the QR codes of the manager's labels to open their record."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyx rejoint votre monitoring auto-hébergé sur le réseau local."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nyx joins your self-hosted monitor on the local network."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -1,8 +1,9 @@
 import { QrCodeIcon, ArrowsRightLeftIcon, Bars4Icon, BoltIcon, CircleStackIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, PencilSquareIcon, PlusIcon, PowerIcon, PrinterIcon, RectangleStackIcon, ServerIcon, ShieldCheckIcon, SignalIcon, TrashIcon, ViewColumnsIcon, WifiIcon } from "@heroicons/react/24/outline"
 import { useEffect, useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, IconButton, Input, Mono, Panel, SearchInput, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
+import { TagList } from "../ui/tags"
 import { t } from "../ui/i18n"
-import { type Col, CrudPage, nextNames, RecordForm, RecordPage } from "../ui/crud"
+import { type Col, CrudPage, Facets, GroupRow, InlineSelect, nextNames, ownClick, RecordForm, RecordPage, RowDetails, Unfold } from "../ui/crud"
 import { api, fmt, type Level, levelText, sortRows, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader, Section } from "../ui/shell"
 import { spot } from "./racks"
@@ -52,7 +53,7 @@ export const HARDWARE: Col[] = [
   { key: "serial", label: "Serial number", mono: true },
   ...SPECS,
   { key: "location", label: "Location", suggest: PLACES, section: "Where it is" },
-  { key: "status", label: "Status", type: "select", options: Object.keys(STATUS_LEVEL), render: (h) => h.status ? <Status cell level={STATUS_LEVEL[h.status] ?? "off"} label={h.status} /> : "—" },
+  { key: "status", label: "Status", type: "select", inline: true, options: Object.keys(STATUS_LEVEL), render: (h) => h.status ? <Status cell level={STATUS_LEVEL[h.status] ?? "off"} label={h.status} /> : "—" },
   { key: "tags", label: "Tags", type: "tags", hint: "Free labels such as lab, prod or rack-A, to group and filter." },
   { key: "notes", label: "Notes", type: "area", formOnly: true, section: "Notes" },
   // GLPI's financial information.
@@ -83,75 +84,120 @@ function useHardwareCols() {
 
 const VIRTUAL_LABELS: Record<string, string> = { vm: "Virtual machine", container: "Container", docker: "Docker" }
 
+// Columns of the inventory tree, and how each sorts the devices of a group.
+const TREE_HEAD = ["Name", "Type", "Model or resources", "Address", "Status", "Warranty", "Tags"]
+const TREE_SORT: ((h: any) => unknown)[] = [
+  (h) => h.name, (h) => t(h.category || "Other"), (h) => [h.manufacturer, h.model].filter(Boolean).join(" "), (h) => h.mgmt_ip,
+  (h) => Object.keys(STATUS_LEVEL).indexOf(h.status), (h) => h.warranty_until || "9999", (h) => String(h.tags ?? ""),
+]
+// Shown as columns, so left out of the unfolded details.
+const TREE_SHOWN = ["name", "category", "manufacturer", "model", "mgmt_ip", "status", "warranty_until", "tags", "rack", "rack_u"]
+
 /**
- * The inventory as one table, grouped by place or category: each device is followed by what
- * runs on it, and that by what runs inside, as their Runs on field says.
+ * The inventory as one table, grouped by place, category or status: each device is followed by
+ * what runs on it, and that by what runs inside, as their Runs on field says. Groups fold, rows
+ * unfold onto every detail recorded, and the status changes right in the list.
  */
 function InventoryTree({ toggle }: { toggle: React.ReactNode }) {
   const hw = useApi("/api/c/hardware?sort=name&perPage=500", { poll: false })
   const racks = useApi("/api/c/racks?sort=name&perPage=200", { poll: false })
   const va = useApi("/api/c/virtual_assets?sort=name&perPage=500", { poll: false })
   const [query, setQuery] = useState("")
+  const [status, setStatus] = useState("")
   const [group, setGroup] = useStored("nyx.inventory.group", "place")
+  const [order, setOrder] = useStored("nyx.inventory.sort", { col: 0, desc: false })
+  const [folded, setFolded] = useStored<string[]>("nyx.inventory.folded", [])
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
+  const { cols } = useHardwareCols()
   const all: any[] = hw.data?.items ?? []
   const virtual: any[] = va.data?.items ?? []
   const places: any[] = racks.data?.items ?? []
   const placeOf = (h: any) => places.find((p) => p.id === h.rack && h.rack_u > 0)
   const needle = query.trim().toLowerCase()
-  const hit = (r: any) => !needle || [r.name, r.model, r.manufacturer, r.serial, r.location, r.ip, r.mgmt_ip, r.tags].some((v) => String(v ?? "").toLowerCase().includes(needle))
+  const hit = (r: any) => !needle || [r.name, r.model, r.manufacturer, r.serial, r.location, r.ip, r.mgmt_ip, r.hostname, r.cpu, r.firmware, r.tags].some((v) => String(v ?? "").toLowerCase().includes(needle))
   // shortcut: a guest naming itself as its own parent would loop; depth stops at 3, enough for host, VM, Docker.
   const inside = (name: string, depth = 0): any[] => (depth > 2 ? [] : virtual.filter((g) => same(g.parent, name)))
   const matches = (r: any, depth = 0): boolean => hit(r) || inside(r.name, depth).some((g) => matches(g, depth + 1))
-  const shown = all.filter((h) => matches(h))
-  const loose = virtual.filter((g) => !g.parent || ![...all, ...virtual].some((r) => same(g.parent, r.name))).filter((g) => matches(g, 1))
+  const shown = sortRows(all.filter((h) => (!status || h.status === status) && matches(h)), TREE_SORT[order.col] ?? TREE_SORT[0], order.desc)
+  const loose = status ? [] : virtual.filter((g) => !g.parent || ![...all, ...virtual].some((r) => same(g.parent, r.name))).filter((g) => matches(g, 1))
   const groups: [string, any[]][] = group === "place"
     ? [...places.map((p) => [p.name, shown.filter((h) => placeOf(h) === p)] as [string, any[]]), [t("Not placed"), shown.filter((h) => !placeOf(h))]]
     : group === "category" ? Object.keys(CATEGORIES).map((c) => [t(c), shown.filter((h) => (h.category || "Other") === c)] as [string, any[]])
+    : group === "status" ? [...Object.keys(STATUS_LEVEL).map((s) => [t(s), shown.filter((h) => h.status === s)] as [string, any[]]), [t("No status"), shown.filter((h) => !STATUS_LEVEL[h.status])]]
     : [["", shown]]
+  const flip = (id: string) => setUnfolded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const fold = (name: string) => setFolded(folded.includes(name) ? folded.filter((f) => f !== name) : [...folded, name])
+  const everything = [...all, ...virtual].map((r) => r.id)
+  const allOpen = everything.length > 0 && everything.every((id) => unfolded.has(id))
+  const SPAN = TREE_HEAD.length
+  const more = (r: any, rowCols: Col[], skip: string[], depth: number) => unfolded.has(r.id) && (
+    <tr key={`${r.id}:more`}><Td colSpan={SPAN} className="bg-bg/60" style={{ paddingLeft: `${3.5 + depth * 1.5}rem` }}><RowDetails cols={rowCols} row={r} skip={skip} /></Td></tr>
+  )
+  const go = (e: React.MouseEvent, to: string) => { if (!ownClick(e)) navigate(to) }
+
   /** A virtual asset, then what runs inside it, indented one step further. */
   const guestRows = (g: any, depth: number): React.ReactNode[] => {
     const G = VIRTUAL_TYPES[g.type] ?? CubeIcon
     return [
-      <tr key={g.id}>
-        <Td><span className="flex items-center gap-2" style={{ paddingLeft: `${Math.max(0, depth - 1) * 1.5}rem` }}>{depth > 0 && <span className="text-fg3" aria-hidden>└</span>}<G className="size-4 shrink-0 text-fg3" aria-hidden /><Link to={`/virtual/${g.id}`} className="hover:text-accent">{g.name}</Link></span>{depth === 0 && g.parent && <span className="block pl-6 text-xs text-fg3">{t("Runs on {name}, not in the inventory", { name: g.parent })}</span>}</Td>
+      <tr key={g.id} className="cursor-pointer hover:bg-raised" onClick={(e) => go(e, `/virtual/${g.id}`)}>
+        <Td><span className="flex items-center gap-1.5" style={{ paddingLeft: `${depth * 1.5}rem` }}>
+          <Unfold open={unfolded.has(g.id)} name={g.name} onClick={() => flip(g.id)} />
+          {depth > 0 && <span className="text-fg3" aria-hidden>└</span>}<G className="size-4 shrink-0 text-fg3" aria-hidden />
+          <Link to={`/virtual/${g.id}`} className="hover:text-accent">{g.name}</Link>
+        </span>{depth === 0 && g.parent && <span className="block pl-9 text-xs text-fg3">{t("Runs on {name}, not in the inventory", { name: g.parent })}</span>}</Td>
         <Td className="text-fg2">{t(VIRTUAL_LABELS[g.type] ?? "Other")}</Td>
         <Td className="text-fg2">{[g.vcpu && `${g.vcpu} vCPU`, g.ram_mb && `${g.ram_mb} MB`, g.disk_gb && `${g.disk_gb} GB`].filter(Boolean).join(" · ") || "—"}</Td>
         <Td mono>{g.ip || "—"}</Td>
         <Td className="text-fg2">{g.status || "—"}</Td>
         <Td className="text-fg3">—</Td>
+        <Td><TagList tags={g.tags} onPick={setQuery} /></Td>
       </tr>,
+      more(g, VIRTUAL, ["name", "type", "vcpu", "ram_mb", "disk_gb", "ip", "status", "tags", "parent"], depth),
       ...under(g.name, depth + 1),
     ]
   }
   const under = (name: string, depth: number) => inside(name, depth).filter((g) => matches(g, depth)).flatMap((g) => guestRows(g, depth))
-  const heading = (name: string, n: number) => name ? <tr key={`g:${name}`}><Td colSpan={6} className="bg-bg text-[13px] font-medium text-fg2">{name} <span className="font-normal text-fg3">· {n}</span></Td></tr> : null
+  /** Besides the count, how many of the group are not in service, in their colour. */
+  const breakdown = (rows: any[]) => Object.entries(STATUS_LEVEL).filter(([s]) => s !== "In service").map(([s, level]) => [s, level, rows.filter((h) => h.status === s).length] as const).filter(([, , n]) => n > 0)
+    .map(([s, level, n]) => <span key={s} className={`text-xs font-normal ${levelText[level]}`}>{n} {t(s).toLowerCase()}</span>)
+  const heading = (name: string, rows: any[], n = rows.length) => name ? <GroupRow key={`g:${name}`} label={name} n={n} span={SPAN} folded={folded.includes(name)} onFold={() => fold(name)} extra={breakdown(rows)} /> : null
+  const hwRows = (h: any) => {
+    const I = CATEGORIES[h.category] ?? CubeIcon, w = warranty(h.warranty_until), place = placeOf(h)
+    return [
+      <tr key={h.id} className="cursor-pointer hover:bg-raised" onClick={(e) => go(e, `/hardware/${h.id}`)}>
+        <Td className="font-medium">
+          <span className="flex items-center gap-1.5"><Unfold open={unfolded.has(h.id)} name={h.name} onClick={() => flip(h.id)} /><I className="size-4 shrink-0 text-fg3" aria-hidden /><Link to={`/hardware/${h.id}`} className="hover:text-accent">{h.name}</Link></span>
+          {(group !== "place" && place || h.serial) && <span className="block pl-[3.25rem] text-xs font-normal text-fg3">{[group !== "place" && place && `${place.name} · ${spot(place, h)}`, h.serial && `S/N ${h.serial}`].filter(Boolean).join(" · ")}</span>}
+        </Td>
+        <Td className="text-fg2">{t(h.category || "Other")}</Td>
+        <Td className="text-fg2"><span className="block">{[h.manufacturer, h.model].filter(Boolean).join(" ") || "—"}</span>{(h.cpu || h.ram) && <span className="block text-xs text-fg3">{[h.cpu, h.ram].filter(Boolean).join(" · ")}</span>}</Td>
+        <Td mono>{h.mgmt_ip || "—"}</Td>
+        <Td><InlineSelect col={cols.find((c) => c.key === "status")!} row={h} collection="hardware" onDone={hw.reload} /></Td>
+        <Td className={w ? levelText[w.level] : "text-fg3"}>{w?.label ?? "—"}</Td>
+        <Td><TagList tags={h.tags} onPick={setQuery} /></Td>
+      </tr>,
+      more(h, cols, TREE_SHOWN, 0),
+      ...under(h.name, 1),
+    ]
+  }
   return (
     <>
       <PageHeader title={t("Inventory")} variables={toggle} actions={<Button variant="primary" onClick={() => navigate("/hardware/new")}><PlusIcon className="size-5" aria-hidden />{t("Add hardware")}</Button>} />
       <Section>
         <ErrorNote>{hw.error || va.error}</ErrorNote>
+        {all.length > 0 && <Facets col={cols.find((c) => c.key === "status")!} rows={all} value={status} onChange={setStatus} />}
         <div className="flex flex-wrap items-center gap-3">
-          <SearchInput placeholder="Name, model, address or serial number" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <Variable label="Group by" value={group} onChange={setGroup} options={[{ value: "place", label: "Place" }, { value: "category", label: "Category" }, { value: "", label: "None" }]} />
+          <SearchInput placeholder="Name, model, address, CPU or serial number" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Variable label="Group by" value={group} onChange={setGroup} options={[{ value: "place", label: "Place" }, { value: "category", label: "Category" }, { value: "status", label: "Status" }, { value: "", label: "None" }]} />
+          <div className="sm:hidden"><Variable label="Sort by" value={String(order.col)} onChange={(v) => setOrder({ col: Number(v), desc: false })} options={TREE_HEAD.map((h, i) => ({ value: String(i), label: h }))} /></div>
+          <Button variant="ghost" className="ml-auto max-sm:ml-0" onClick={() => setUnfolded(new Set(allOpen ? [] : everything))}>{t(allOpen ? "Fold every row" : "Unfold every row")}</Button>
         </div>
         <Panel title={t("{n} devices, {m} virtual", { n: all.length, m: virtual.length })} flush loading={!hw.data || !va.data}>
-          {all.length === 0 && virtual.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No hardware yet. Add your servers, switches and other devices, then give them a place.")}</Empty></div> : (
-            <Table head={["Name", "Type", "Model or resources", "Address", "Status", "Warranty"]}>
-              {groups.filter(([, rows]) => rows.length).flatMap(([name, rows]) => [heading(name, rows.length), ...rows.flatMap((h) => {
-                const I = CATEGORIES[h.category] ?? CubeIcon, w = warranty(h.warranty_until), place = placeOf(h)
-                return [
-                  <tr key={h.id}>
-                    <Td className="font-medium"><span className="flex items-center gap-2"><I className="size-4 shrink-0 text-fg3" aria-hidden /><Link to={`/hardware/${h.id}`} className="hover:text-accent">{h.name}</Link></span>{group !== "place" && place && <span className="block pl-6 text-xs font-normal text-fg3">{place.name} · {spot(place, h)}</span>}</Td>
-                    <Td className="text-fg2">{t(h.category || "Other")}</Td>
-                    <Td className="text-fg2">{[h.manufacturer, h.model].filter(Boolean).join(" ") || "—"}</Td>
-                    <Td mono>{h.mgmt_ip || "—"}</Td>
-                    <Td>{h.status ? <Status cell level={STATUS_LEVEL[h.status] ?? "off"} label={h.status} /> : "—"}</Td>
-                    <Td className={w ? levelText[w.level] : "text-fg3"}>{w?.label ?? "—"}</Td>
-                  </tr>,
-                  ...under(h.name, 1),
-                ]
-              })])}
-              {loose.length > 0 && [heading(t("Not on a device"), loose.length), ...loose.flatMap((g) => guestRows(g, 0))]}
+          {all.length === 0 && virtual.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No hardware yet. Add your servers, switches and other devices, then give them a place.")}</Empty></div>
+            : shown.length === 0 && loose.length === 0 ? <div className="px-4 pb-4"><Empty>{t("Nothing matches.")}</Empty></div> : (
+            <Table head={TREE_HEAD} sort={order} onSort={(col) => setOrder({ col, desc: order.col === col && !order.desc })}>
+              {groups.filter(([, rows]) => rows.length).flatMap(([name, rows]) => [heading(name, rows), ...(name && folded.includes(name) ? [] : rows.flatMap(hwRows))])}
+              {loose.length > 0 && [heading(t("Not on a device"), [], loose.length), ...(folded.includes(t("Not on a device")) ? [] : loose.flatMap((g) => guestRows(g, 0)))]}
             </Table>
           )}
         </Panel>
@@ -188,7 +234,7 @@ function partCols(devices: any[]): Col[] {
     { key: "device", label: "Fitted in", type: "select", section: "Where it is", choices: sortRows(devices.map((h) => ({ value: h.id, label: h.name })), (o) => o.label),
       render: (c) => name(c.device) ? <Link to={`/hardware/${c.device}`} className="hover:text-accent">{name(c.device)}</Link> : <span className="text-fg3">{t("On a shelf")}</span>, hint: "Leave it empty for a part waiting on a shelf." },
     { key: "slot", label: "Slot", suggest: ["Bay 1", "Bay 2", "Bay 3", "Bay 4", "DIMM A1", "DIMM B1", "M.2 1", "PCIe 1"], hint: "Bay, memory slot or PCIe slot." },
-    { key: "status", label: "Status", type: "select", options: Object.keys(PART_STATUS), render: partStatus },
+    { key: "status", label: "Status", type: "select", inline: true, options: Object.keys(PART_STATUS), render: partStatus },
     { key: "decommissioned_at", label: "Decommissioned on", type: "date", formOnly: true, when: { key: "status", in: ["Decommissioned"] } },
     { key: "purchased_at", label: "Purchased", type: "date", formOnly: true, section: "Purchase and warranty" },
     { key: "warranty_until", label: "Warranty until", type: "date", formOnly: true },
@@ -499,7 +545,7 @@ const VPN: Col[] = [
   { key: "side_b", label: "To", suggest: true, hint: "Leave empty for a mesh." },
   { key: "subnet", label: "Tunnel subnet", mono: true },
   { key: "endpoint", label: "Public endpoint", mono: true },
-  { key: "status", label: "Status", type: "select", options: ["Active", "Planned", "Disabled"] },
+  { key: "status", label: "Status", type: "select", inline: true, options: ["Active", "Planned", "Disabled"] },
   { key: "notes", label: "Notes", type: "area", formOnly: true },
 ]
 

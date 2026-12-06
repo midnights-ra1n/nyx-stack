@@ -31,8 +31,8 @@ struct LoadChart: View {
         Chart {
             ForEach(samples) { sample in
                 AreaMark(
-                    x: .value("Temps", sample.date),
-                    y: .value("CPU", sample.cpu)
+                    x: .value(String(localized: "Temps"), sample.date),
+                    y: .value(String(localized: "CPU"), sample.cpu)
                 )
                 .foregroundStyle(
                     LinearGradient(
@@ -44,8 +44,8 @@ struct LoadChart: View {
                 .interpolationMethod(.monotone)
 
                 LineMark(
-                    x: .value("Temps", sample.date),
-                    y: .value("CPU", sample.cpu)
+                    x: .value(String(localized: "Temps"), sample.date),
+                    y: .value(String(localized: "CPU"), sample.cpu)
                 )
                 .foregroundStyle(NyxColor.accent)
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
@@ -53,8 +53,8 @@ struct LoadChart: View {
 
                 if showsMemory {
                     LineMark(
-                        x: .value("Temps", sample.date),
-                        y: .value("Mémoire", sample.mem)
+                        x: .value(String(localized: "Temps"), sample.date),
+                        y: .value(String(localized: "Mémoire"), sample.mem)
                     )
                     .foregroundStyle(NyxColor.info.opacity(0.85))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 3]))
@@ -63,14 +63,14 @@ struct LoadChart: View {
             }
 
             if let selection, let sample = nearest(to: selection) {
-                RuleMark(x: .value("Temps", sample.date))
+                RuleMark(x: .value(String(localized: "Temps"), sample.date))
                     .foregroundStyle(.white.opacity(0.16))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                PointMark(x: .value("Temps", sample.date), y: .value("CPU", sample.cpu))
+                PointMark(x: .value(String(localized: "Temps"), sample.date), y: .value(String(localized: "CPU"), sample.cpu))
                     .symbolSize(70)
                     .foregroundStyle(NyxColor.accent)
                 if showsMemory {
-                    PointMark(x: .value("Temps", sample.date), y: .value("Mémoire", sample.mem))
+                    PointMark(x: .value(String(localized: "Temps"), sample.date), y: .value(String(localized: "Mémoire"), sample.mem))
                         .symbolSize(50)
                         .foregroundStyle(NyxColor.info)
                 }
@@ -143,7 +143,7 @@ struct KindDonut: View {
         Chart {
             ForEach(kinds) { item in
                 SectorMark(
-                    angle: .value("Hôtes", item.count),
+                    angle: .value(String(localized: "Hôtes"), item.count),
                     innerRadius: .ratio(0.64),
                     angularInset: 2.5
                 )
@@ -156,10 +156,10 @@ struct KindDonut: View {
         .overlay {
             VStack(spacing: 1) {
                 Text("\(kinds.reduce(0) { $0 + $1.count })")
-                    .font(.system(size: 23, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 23, weight: .semibold, design: .rounded)
                     .foregroundStyle(NyxColor.fg)
                 Text("hôtes")
-                    .font(.system(size: 9.5))
+                    .scaledFont(size: 9.5)
                     .foregroundStyle(NyxColor.fg3)
             }
         }
@@ -200,13 +200,7 @@ struct FleetRibbon: View {
                 ForEach(values.indices, id: \.self) { index in
                     let value = values[index]
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [NyxColor.accent.opacity(0.9), NyxColor.accent.opacity(0.25)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
+                        .fill(NyxColor.accent.opacity(0.8))
                         .frame(width: max(step - 1.5, 1), height: max(3, geo.size.height * min(value / 100, 1)))
                 }
             }

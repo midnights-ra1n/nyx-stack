@@ -2,7 +2,7 @@ import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, CircleStackIcon, Cog6ToothIcon
 import { useState } from "react"
 import { Button, Mono, Panel } from "../ui/components"
 import { api } from "../ui/lib"
-import { AboutPanel, AccountSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
+import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { NextDnsSettings } from "../ui/nextdns"
 import { SharesSettings } from "./records"
 import { t } from "../ui/i18n"
@@ -66,6 +66,30 @@ function Data() {
   )
 }
 
+/** The reverse proxies whose hosts the DNS records follow, both ways. */
+function ProxySettings() {
+  const common = [
+    { key: "address", label: "Address its names point to", hint: "The proxy's IP, written as the value of the DNS records it brings, such as 10.0.0.3." },
+    { key: "source", label: "DNS server for its names", hint: "Written as Kept in on the records it brings. NextDNS sends them to the rewrites when they are synced." },
+    { key: "insecure", label: "Accept a self-signed certificate", type: "checkbox" },
+  ]
+  return (
+    <>
+      <SettingForm title="Nginx Proxy Manager" setting="proxy_npm" needs={["url", "user", "password"]} fields={[
+        { key: "url", label: "Address", hint: "Its admin interface, for example http://10.0.0.3:81." },
+        { key: "user", label: "Email" }, { key: "password", label: "Password", type: "password", hint: "Prefer a user of its own with the proxy hosts permission only." }, ...common]} />
+      <SettingForm title="Caddy" setting="proxy_caddy" needs={["url"]} fields={[
+        { key: "url", label: "Admin API address", hint: "For example http://10.0.0.3:2019. Caddy answers it from localhost only by default: set admin 0.0.0.0:2019 with origins naming this server, and keep the port off the internet, as it has no password." },
+        { key: "server", label: "Server", hint: "The HTTP server new routes go to, such as srv0. Empty: the one listening on :443." }, ...common]}>
+        <p className="text-fg2">{t("Changes go to Caddy's running configuration. With a Caddyfile, start Caddy with --resume or copy them into the file, or the next reload undoes them.")}</p>
+      </SettingForm>
+      <SettingForm title="Zoraxy" setting="proxy_zoraxy" needs={["url", "user", "password"]} fields={[
+        { key: "url", label: "Address", hint: "Its web interface, for example http://10.0.0.3:8000." },
+        { key: "user", label: "User" }, { key: "password", label: "Password", type: "password" }, ...common]} />
+    </>
+  )
+}
+
 export function Settings() {
   return (
     <SettingsPage sections={[
@@ -90,11 +114,12 @@ export function Settings() {
           { key: "password", label: "App password", type: "password" },
           { key: "calendar", label: "Calendar", hint: "The name in the calendar's link, for example personal." }]} />
         <ProxmoxSettings />
-        <NextDnsSettings />
+        <NextDnsSettings rewrites />
+        <ProxySettings />
         <Sync />
       </> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <NotificationSettings /> },
-      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><McpSettings /><SharesSettings /></> },
+      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><McpSettings /><ApiTokenSettings /><SharesSettings /></> },
       { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <BackupSettings /> },
       { id: "data", label: "Data", icon: CircleStackIcon, description: "Get your data out, and keep it safe.", body: <Data /> },
       { id: "updates", label: "Updates", icon: ArrowPathIcon, description: "The version of this server.", body: <SystemUpdates /> },

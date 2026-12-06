@@ -2,6 +2,7 @@
 //! Works alone; linking a nyx-monitor adds its panels to the overview, never its hosts.
 
 mod api;
+mod dns_sync;
 mod ipam;
 mod link;
 mod map;
@@ -96,4 +97,5 @@ fn spawn_loops(app: Arc<App>) {
     task!(3600, "attachment cleanup", records::tidy_attachments);
     task!(30, "nextcloud sync", nextcloud::sync);
     task!(300, "monitor sync", sync::sync);
+    task!(300, "dns sync", dns_sync::run);
 }

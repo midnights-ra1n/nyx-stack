@@ -1,7 +1,7 @@
 //! Generic, allow-listed proxy to PocketBase collections, so inventory-style
 //! pages need no bespoke endpoints.
 
-use crate::{auth::Session, ApiError, ApiResult, Core};
+use crate::{auth::{Session, Via}, ApiError, ApiResult, Core};
 use axum::{
     extract::{Path, Query, State},
     routing::get,
@@ -18,8 +18,16 @@ pub struct Spec {
     pub history: bool,
 }
 
-fn spec(core: &Core, name: &str) -> ApiResult<&'static Spec> {
-    core.crud.iter().find(|s| s.name == name).ok_or_else(ApiError::not_found)
+/// Collections of credentials: an API token neither reads nor writes them, so it cannot
+/// mint itself an MCP token.
+const CREDENTIALS: &[&str] = &["mcp_tokens", "api_tokens", "passkeys"];
+
+fn spec(core: &Core, session: &Session, name: &str) -> ApiResult<&'static Spec> {
+    let s = core.crud.iter().find(|s| s.name == name).ok_or_else(ApiError::not_found)?;
+    if session.1 == Via::Token && CREDENTIALS.contains(&s.name) {
+        return Err(ApiError::new(axum::http::StatusCode::FORBIDDEN, "an API token cannot do this: sign in to the web interface"));
+    }
+    Ok(s)
 }
 
 fn strip(mut v: Value, s: &Spec) -> Value {
@@ -60,8 +68,8 @@ async fn record(core: &Core, s: &Spec, rec: &Value, action: &str, changes: Vec<V
     }
 }
 
-async fn list(_: Session, State(core): State<Arc<Core>>, Path(coll): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
-    let s = spec(&core, &coll)?;
+async fn list(session: Session, State(core): State<Arc<Core>>, Path(coll): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let s = spec(&core, &session, &coll)?;
     let pick = |k: &str, d: &'static str| q.get(k).map_or(d, String::as_str);
     let res = core
         .pb
@@ -72,21 +80,21 @@ async fn list(_: Session, State(core): State<Arc<Core>>, Path(coll): Path<String
     Ok(Json(serde_json::json!({"items": items, "totalItems": res["totalItems"]})))
 }
 
-async fn create(_: Session, State(core): State<Arc<Core>>, Path(coll): Path<String>, Json(body): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
-    let s = spec(&core, &coll)?;
+async fn create(session: Session, State(core): State<Arc<Core>>, Path(coll): Path<String>, Json(body): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
+    let s = spec(&core, &session, &coll)?;
     let rec = core.pb.create(s.name, &writable(body, s)).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     record(&core, s, &rec, "create", vec![]).await;
     Ok(Json(strip(rec, s)))
 }
 
-async fn one(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
-    let s = spec(&core, &coll)?;
+async fn one(session: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    let s = spec(&core, &session, &coll)?;
     let rec = core.pb.get(s.name, &id).await.map_err(|_| ApiError::not_found())?;
     Ok(Json(strip(rec, s)))
 }
 
-async fn update(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>, Json(body): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
-    let s = spec(&core, &coll)?;
+async fn update(session: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>, Json(body): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
+    let s = spec(&core, &session, &coll)?;
     let body = writable(body, s);
     let old = if s.history { core.pb.get(s.name, &id).await.map_err(|_| ApiError::not_found())? } else { Value::Null };
     let rec = core.pb.update(s.name, &id, &body).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
@@ -98,8 +106,8 @@ async fn update(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Pat
     Ok(Json(strip(rec, s)))
 }
 
-async fn remove(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
-    let s = spec(&core, &coll)?;
+async fn remove(session: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    let s = spec(&core, &session, &coll)?;
     core.pb.delete(s.name, &id).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     // The record's files go with it. The manager's hourly sweep catches any left behind.
     if s.name != "attachments" && core.crud.iter().any(|c| c.name == "attachments") {
@@ -115,8 +123,8 @@ async fn remove(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Pat
 }
 
 /// Changes of one record, newest first.
-async fn history(_: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
-    let s = spec(&core, &coll)?;
+async fn history(session: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    let s = spec(&core, &session, &coll)?;
     if !s.history || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(ApiError::not_found());
     }

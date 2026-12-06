@@ -293,19 +293,19 @@ fn alerts_for(p: &ProbeLive) -> Vec<Wanted> {
         return out;
     }
     if p.fails >= FAILS_TO_ALERT {
-        out.push(Wanted { key: format!("probe:{}", d.id), kind: "state", severity: "crit", message: format!("{} is down: {}", d.name, p.message), host: d.target.clone() });
+        out.push(Wanted { key: format!("probe:{}", d.id), kind: "state", severity: "crit", message: format!("{} is down: {}", d.name, p.message), detail: format!("Target: {}", d.target), host: d.target.clone() });
     }
     if let (Some(days), true) = (p.cert_days, p.up == Some(true)) {
         if days <= d.warn_days {
             let severity = if days <= CERT_CRIT_DAYS { "crit" } else { "warn" };
-            out.push(Wanted { key: format!("probe:{}:cert", d.id), kind: "state", severity, message: format!("{}: certificate expires in {days} days", d.name), host: d.target.clone() });
+            out.push(Wanted { key: format!("probe:{}:cert", d.id), kind: "state", severity, message: format!("{}: certificate expires in {days} days", d.name), detail: "Renew it before it expires.".into(), host: d.target.clone() });
         }
     }
     // Stale readings mean nothing while the device is unreachable.
     if p.up == Some(true) {
         for r in p.readings.iter().filter(|r| r.level != "ok") {
             let value = r.value.map_or(String::new(), |v| format!("{v:.1}"));
-            out.push(Wanted { key: format!("probe:{}:snmp:{}", d.id, r.label), kind: "state", severity: r.level, message: format!("{}: {} is {value} {}", d.name, r.label, r.unit).trim_end().to_string(), host: d.target.clone() });
+            out.push(Wanted { key: format!("probe:{}:snmp:{}", d.id, r.label), kind: "state", severity: r.level, message: format!("{}: {} is {value} {}", d.name, r.label, r.unit).trim_end().to_string(), detail: String::new(), host: d.target.clone() });
         }
     }
     out

@@ -68,7 +68,15 @@ pub fn design_templates(d: &Value, lang: &str) -> (String, String) {
     if parts.is_empty() || parts.iter().any(|(k, _)| k == "icon") {
         parts = [("type_icon", false), ("message", true), ("host", true), ("type", true), ("when", true), ("severity", false)].map(|(k, on)| (k.to_string(), on)).into();
     }
-    let on = |k: &str| parts.iter().any(|(p, v)| p == k && *v);
+    // Layouts saved before the severity emoji part show it: it is what tells the state at a glance.
+    let on = |k: &str| parts.iter().any(|(p, v)| p == k && *v) || (k == "severity_icon" && !parts.iter().any(|(p, _)| p == k));
+    // The emoji of each severity, the layout's own or the default coloured dots.
+    let em = SEVERITIES.map(|s| {
+        let own = d["emoji"][s].as_str().map(str::trim).filter(|e| !e.is_empty()).map(|e| e.chars().take(8).collect::<String>());
+        format!("{}: {}", serde_json::to_string(s).unwrap_or_default(), serde_json::to_string(&own.unwrap_or_else(|| severity_icon(s).into())).unwrap_or_default())
+    });
+    let em = ["{% set em = {", &em.join(", "), "} %}"].concat();
+    let mark = |sev: &str| if on("severity_icon") { [" {{ em[", sev, "] }}"].concat() } else { " -".to_string() };
     let sep = serde_json::to_string(d["sep"].as_str().unwrap_or(" · ")).unwrap_or_default();
     let small: Vec<&str> = parts.iter().filter(|(_, v)| *v).filter_map(|(k, _)| SMALL.iter().find(|(s, _)| s == k).map(|(_, e)| *e)).collect();
     let small = if small.is_empty() { r#"{% set s = "" %}"#.to_string() } else { ["{% set s = [", &small.join(", "), "]|select|join(", &sep, ") %}"].concat() };
@@ -79,8 +87,12 @@ pub fn design_templates(d: &Value, lang: &str) -> (String, String) {
     };
 
     let name = text("title", "Nyx");
-    let title = [name.as_str(), if flag("count") { events } else { "" }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(colon);
-    let title = if flag("icon") { ["{{ icon }} ", &title].concat().trim_end().to_string() } else { title };
+    // After the name: what happened when there is one event, else the count by state or in all.
+    let after = if flag("summary") { "{{ summary }}" } else if flag("count") { events } else { "" };
+    let many = [name.as_str(), after].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(colon);
+    let one = [name.as_str(), "{{ events[0].title }}"].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(colon);
+    let title = if flag("single") { ["{% if count == 1 %}", &one, "{% else %}", &many, "{% endif %}"].concat() } else { many };
+    let title = [em.as_str(), if flag("icon") { "{{ em[worst] }} " } else { "" }, &title].concat();
 
     let sorted = match d["order"].as_str().unwrap_or("worst") {
         "old" => "events",
@@ -94,6 +106,7 @@ pub fn design_templates(d: &Value, lang: &str) -> (String, String) {
     if !body.is_empty() {
         body.push('\n');
     }
+    body.insert_str(0, &em);
     body += &["{% set shown = (", sorted, ")", &if limit > 0 { format!("[:{limit}]") } else { String::new() }, " %}"].concat();
     body += &match d["group"].as_str().unwrap_or_default() {
         group @ ("host" | "type" | "rank") => {
@@ -105,12 +118,12 @@ pub fn design_templates(d: &Value, lang: &str) -> (String, String) {
             // One card per group, in the colour of its worst event, one line per event.
             let sep_out = ["{{ ", &sep, " }}"].concat();
             [
-                r#"{% for g in shown|groupby(""#, group, r#"") %}::: {{ (g.list|sort(attribute="rank")|first).severity }}"#, "\n**", head, "**\n",
-                "{% for e in g.list %}", &small, "{{ e.icon }} **", heading, "**", &message(&sep_out, ""), "{% if s %}", &sep_out, "{{ s }}{% endif %}\n{% endfor %}{% endfor %}",
+                r#"{% for g in shown|groupby(""#, group, r#"") %}{% set top = (g.list|sort(attribute="rank")|first).severity %}::: {{ top }}"#, &mark("top"), "\n**", head, "**\n",
+                "{% for e in g.list %}", &small, "{{ em[e.severity] }} **", heading, "**", &message(&sep_out, ""), "{% if s %}", &sep_out, "{{ s }}{% endif %}\n{% endfor %}{% endfor %}",
             ]
             .concat()
         }
-        _ => ["{% for e in shown %}::: {{ e.severity }}\n**", heading, "**\n", &message("", "\n"), &small, "{% if s %}-# {{ s }}\n{% endif %}{% endfor %}"].concat(),
+        _ => ["{% for e in shown %}::: {{ e.severity }}", &mark("e.severity"), "\n**", heading, "**\n", &message("", "\n"), &small, "{% if s %}-# {{ s }}\n{% endif %}{% endfor %}"].concat(),
     };
     if limit > 0 {
         body += &format!("{{% if count > {limit} %}}:::\n{}\n{{% endif %}}", more.replace('N', &limit.to_string()));
@@ -132,6 +145,8 @@ fn templates_of(c: &Value) -> (String, String) {
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Card {
     pub severity: String,
+    /// Shown before the title: the layout's emoji for the severity, or none.
+    pub icon: String,
     pub title: String,
     pub lines: Vec<String>,
     pub small: Vec<String>,
@@ -145,7 +160,8 @@ pub struct Message {
     pub tail: Vec<String>,
 }
 
-/// `::: crit` (or warn, info, ok) opens a card and `:::` alone closes it. In a card, a
+/// `::: crit` (or warn, info, ok) opens a card and `:::` alone closes it; an emoji after the
+/// severity replaces its coloured dot, and `-` shows none. In a card, a
 /// first line in `**…**` is its title and `-# …` lines its small print, as on Discord.
 /// Blank lines inside cards are dropped, so templates need not mind their whitespace.
 pub fn parse(body: &str) -> Message {
@@ -155,8 +171,9 @@ pub fn parse(body: &str) -> Message {
         let l = line.trim();
         if let Some(severity) = l.strip_prefix(":::") {
             m.cards.extend(open.take());
-            let severity = severity.trim();
-            open = (!severity.is_empty()).then(|| Card { severity: severity.into(), ..Card::default() });
+            let (severity, icon) = severity.trim().split_once(' ').map_or((severity.trim(), ""), |(s, i)| (s, i.trim()));
+            let icon = match icon { "" => severity_icon(severity).to_string(), "-" => String::new(), own => own.to_string() };
+            open = (!severity.is_empty()).then(|| Card { severity: severity.into(), icon, ..Card::default() });
             continue;
         }
         let Some(c) = open.as_mut() else {
@@ -232,8 +249,8 @@ fn text(m: &Message, k: &Markup) -> String {
         }
         out.extend(c.lines.iter().map(|l| line(l)));
         out.extend(c.small.iter().map(|l| [k.small.0, &(k.esc)(l), k.small.1].concat()));
-        if let Some(first) = out.first_mut() {
-            *first = format!("{} {first}", severity_icon(&c.severity));
+        if let Some(first) = out.first_mut().filter(|_| !c.icon.is_empty()) {
+            *first = format!("{} {first}", c.icon);
         }
         blocks.push(out.join(k.br));
     }
@@ -249,7 +266,7 @@ fn discord(title: &str, m: &Message) -> String {
     let embed = |c: &Card| {
         let mut e = json!({ "color": severity_color(&c.severity) });
         if !c.title.is_empty() {
-            e["title"] = cut(&c.title, 190).into();
+            e["title"] = cut([c.icon.as_str(), &c.title].join(" ").trim_start(), 190).into();
         }
         if !c.lines.is_empty() {
             e["description"] = cut(&c.lines.join("\n"), 300).into();
@@ -267,7 +284,7 @@ fn discord(title: &str, m: &Message) -> String {
     let room = 10 - embeds.len();
     let n = if m.tail.is_empty() && m.cards.len() <= room { m.cards.len() } else { m.cards.len().min(room - 1) };
     embeds.extend(m.cards[..n].iter().map(embed));
-    let mut rest: Vec<String> = m.cards[n..].iter().map(|c| format!("{} {}", severity_icon(&c.severity), if c.title.is_empty() { c.lines.first().map_or("", String::as_str) } else { &c.title })).collect();
+    let mut rest: Vec<String> = m.cards[n..].iter().map(|c| format!("{} {}", c.icon, if c.title.is_empty() { c.lines.first().map_or("", String::as_str) } else { &c.title }).trim_start().to_string()).collect();
     rest.extend(m.tail.iter().cloned());
     if !rest.is_empty() {
         embeds.push(note(rest));
@@ -290,7 +307,7 @@ fn email(title: &str, m: &Message) -> String {
         .cards
         .iter()
         .map(|c| {
-            let title = if c.title.is_empty() { String::new() } else { format!(r#"<div style="font-weight:600;font-size:15px">{}</div>"#, c.title) };
+            let title = if c.title.is_empty() { String::new() } else { format!(r#"<div style="font-weight:600;font-size:15px">{}</div>"#, [c.icon.as_str(), &c.title].join(" ").trim_start()) };
             format!(
                 r#"<div style="background:#222b36;border-left:4px solid #{:06x};border-radius:12px;padding:12px 16px;margin-top:10px">{title}{}{}</div>"#,
                 severity_color(&c.severity),
@@ -405,7 +422,7 @@ impl Filter {
 pub fn skip_resolved(events: Vec<Value>) -> Vec<Value> {
     let mut gone = vec![false; events.len()];
     for (i, e) in events.iter().enumerate() {
-        let Some(problem) = e["title"].as_str().and_then(|t| t.strip_prefix("Resolved: ")) else { continue };
+        let Some(problem) = e["title"].as_str().and_then(|t| t.strip_prefix("Back to normal: ").or_else(|| t.strip_prefix("Resolved: "))) else { continue };
         let open = (0..i).rev().find(|&j| !gone[j] && events[j]["title"] == problem && events[j]["host"] == e["host"]);
         if let Some(j) = open {
             (gone[i], gone[j]) = (true, true);
@@ -462,11 +479,26 @@ pub fn render(title_tpl: &str, body_tpl: &str, html: bool, lang: &str, events: &
     let mut hosts: Vec<&str> = events.iter().filter_map(|e| e["host"].as_str()).filter(|h| !h.is_empty()).collect();
     hosts.sort_unstable();
     hosts.dedup();
-    let ctx = context! { events, count => events.len(), icon => severity_icon(worst), crit => count("crit"), warn => count("warn"), hosts, lang };
+    let summary = summary(lang, &SEVERITIES.map(count));
+    let ctx = context! { events, count => events.len(), icon => severity_icon(worst), worst, summary, crit => count("crit"), warn => count("warn"), hosts, lang };
     let (default_title, default_body) = design_templates(&Value::Null, lang);
     let title_tpl = if title_tpl.is_empty() { &default_title } else { title_tpl };
     let body_tpl = if body_tpl.is_empty() { &default_body } else { body_tpl };
-    Ok((env.render_str(title_tpl, &ctx)?, env.render_str(body_tpl, &ctx)?))
+    // The title is a subject line, never HTML: it names events, so it is not escaped.
+    let plain = Environment::new();
+    Ok((plain.render_str(title_tpl, &ctx)?, env.render_str(body_tpl, &ctx)?))
+}
+
+/// "2 critical, 1 warning, 3 resolved": how many events of each severity, worst first.
+fn summary(lang: &str, counts: &[usize; 4]) -> String {
+    let fr = lang == "fr";
+    let words: [(&str, &str); 4] = if fr {
+        [("critique", "critiques"), ("avertissement", "avertissements"), ("info", "infos"), ("résolu", "résolus")]
+    } else {
+        [("critical", "critical"), ("warning", "warnings"), ("info", "info"), ("resolved", "resolved")]
+    };
+    let parts: Vec<String> = counts.iter().zip(words).filter(|(n, _)| **n > 0).map(|(n, (one, more))| format!("{n} {}", if *n == 1 { one } else { more })).collect();
+    parts.join(", ")
 }
 
 /// An event as templates see it: translated, with its icons, labels and local time.
@@ -610,11 +642,11 @@ pub fn spawn(core: Arc<Core>) {
 /// Oldest first, as a digest gets them.
 fn sample_events() -> Vec<Value> {
     vec![
-        json!({"type": "state", "severity": "ok", "title": "Resolved: web-01: memory at 93%", "message": "", "host": "web-01", "created": "2026-11-05 03:12:00.000Z"}),
+        json!({"type": "state", "severity": "ok", "title": "Back to normal: web-01: memory at 93%", "message": "Lasted 18 min.", "host": "web-01", "created": "2026-11-05 03:12:00.000Z"}),
         json!({"type": "update", "severity": "info", "title": "docker-01: 12 updates available", "message": "3 security updates", "host": "docker-01", "created": "2026-11-05 04:00:00.000Z"}),
-        json!({"type": "temperature", "severity": "warn", "title": "pve-01: 84 °C", "message": "", "host": "pve-01", "created": "2026-11-05 13:05:00.000Z"}),
-        json!({"type": "smart", "severity": "warn", "title": "nas-01: /dev/sda 8 bad sectors", "message": "", "host": "nas-01", "created": "2026-11-05 14:20:00.000Z"}),
-        json!({"type": "state", "severity": "crit", "title": "backup-01 is not responding", "message": "", "host": "backup-01", "created": "2026-11-05 14:32:00.000Z"}),
+        json!({"type": "temperature", "severity": "warn", "title": "pve-01: temperature at 84 °C", "message": "Warning from 80 °C, critical from 90 °C.", "host": "pve-01", "created": "2026-11-05 13:05:00.000Z"}),
+        json!({"type": "smart", "severity": "warn", "title": "nas-01: disk /dev/sda, 8 bad sectors", "message": "The disk is wearing out: keep an eye on it.", "host": "nas-01", "created": "2026-11-05 14:20:00.000Z"}),
+        json!({"type": "state", "severity": "crit", "title": "backup-01 is not responding", "message": "No report from its agent since 14:27.", "host": "backup-01", "created": "2026-11-05 14:32:00.000Z"}),
     ]
 }
 
@@ -651,8 +683,23 @@ async fn test_channel(_: Session, State(core): State<Arc<Core>>, Path(id): Path<
     Ok(Json(Value::Null))
 }
 
+#[derive(Deserialize)]
+struct Texts {
+    #[serde(default)]
+    lang: String,
+    texts: Vec<String>,
+}
+
+/// Event texts in a language, for apps that show alerts and events without the tables.
+async fn translate(_: Session, Json(b): Json<Texts>) -> ApiResult<Json<Value>> {
+    if b.texts.len() > 200 || b.texts.iter().any(|t| t.len() > 2000) {
+        return Err(ApiError::bad_request("At most 200 texts of 2000 bytes."));
+    }
+    Ok(Json(json!({ "texts": b.texts.iter().map(|t| crate::lang::tr(&b.lang, t)).collect::<Vec<_>>() })))
+}
+
 pub fn router() -> Router<Arc<Core>> {
-    Router::new().route("/api/notify/preview", post(preview)).route("/api/notify/test/{id}", post(test_channel))
+    Router::new().route("/api/notify/preview", post(preview)).route("/api/notify/translate", post(translate)).route("/api/notify/test/{id}", post(test_channel))
 }
 
 #[cfg(test)]
@@ -710,14 +757,14 @@ mod tests {
         let ev = [json!({"title": "<b>x</b>", "severity": "crit", "host": ""})];
         let (_, plain) = render("", "{{ events[0].title }}", false, "", &ev).unwrap();
         let (title, html) = render("", "{{ events[0].title }}", true, "", &ev).unwrap();
-        assert_eq!((plain.as_str(), title.as_str()), ("<b>x</b>", "🔴 Nyx: 1 event"));
+        assert_eq!((plain.as_str(), title.as_str()), ("<b>x</b>", "🔴 Nyx: <b>x</b>"));
         assert!(html.contains("&lt;b&gt;"));
         assert!(render("{{", "", false, "", &ev).is_err());
     }
 
     fn card(severity: &str, title: &str, lines: &[&str], small: &[&str]) -> Card {
         let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
-        Card { severity: severity.into(), title: title.into(), lines: own(lines), small: own(small) }
+        Card { severity: severity.into(), icon: severity_icon(severity).into(), title: title.into(), lines: own(lines), small: own(small) }
     }
 
     #[test]
@@ -727,7 +774,7 @@ mod tests {
             json!({"type": "smart", "severity": "warn", "title": "nas: /dev/sda failing", "message": "Replace it", "host": "nas"}),
         ];
         let (title, body) = render("", "", false, "", &ev).unwrap();
-        assert_eq!(title, "🟠 Nyx: 2 events");
+        assert_eq!(title, "🟠 Nyx: 1 warning, 1 info");
         let m = parse(&body);
         assert_eq!(m.cards, [card("warn", "nas: /dev/sda failing", &["Replace it"], &["SMART"]), card("info", "12 updates", &[], &["web · Updates"])]);
         assert!(m.head.is_empty() && m.tail.is_empty(), "{body:?}");
@@ -743,8 +790,10 @@ mod tests {
         assert_eq!(m.head, ["Hello"]);
         assert_eq!(m.cards, [card("warn", "a", &["🟠 **a 0** · État"], &[]), card("info", "b", &["🔵 **b 1** · État"], &[])]);
         assert_eq!(m.tail, ["… et 1 de plus", "Bye"]);
-        let (title, _) = design_templates(&json!({"icon": false, "count": false, "title": "Homelab"}), "fr");
-        assert_eq!(title, "Homelab");
+        let (title, _) = design_templates(&json!({"icon": false, "count": false, "summary": false, "single": false, "title": "Homelab"}), "fr");
+        assert_eq!(render(&title, "", false, "fr", &ev).unwrap().0, "Homelab");
+        let (title, _) = design_templates(&json!({"summary": false}), "en");
+        assert_eq!(render(&title, "", false, "en", &ev).unwrap().0, "🔴 Nyx: 3 events");
     }
 
     #[test]
@@ -763,7 +812,7 @@ mod tests {
         assert_eq!(discord.url, "discord://t@1?json=yes");
         let v: Value = serde_json::from_str(&discord.message).unwrap();
         assert_eq!(v["content"], "**Nyx: 2 events**");
-        assert_eq!(v["embeds"][0], json!({"color": 0xfb909e, "title": "web <down>", "description": "since **10:00**", "footer": {"text": "State"}}));
+        assert_eq!(v["embeds"][0], json!({"color": 0xfb909e, "title": "🔴 web <down>", "description": "since **10:00**", "footer": {"text": "State"}}));
         assert_eq!(v["embeds"][1]["color"], 0x91e3ae);
         assert_eq!(v["allowed_mentions"], json!({"parse": []}));
 
@@ -783,6 +832,21 @@ mod tests {
     }
 
     #[test]
+    fn each_severity_has_its_emoji_which_a_layout_may_change_or_hide() {
+        let ev = [json!({"type": "state", "severity": "crit", "title": "db down", "message": "", "host": ""}), json!({"type": "state", "severity": "ok", "title": "web back", "message": "", "host": ""})];
+        let d = json!({"emoji": {"crit": "🚨", "ok": ""}});
+        let (t, b) = design_templates(&d, "en");
+        let (title, body) = render(&t, &b, false, "en", &ev).unwrap();
+        assert_eq!(title, "🚨 Nyx: 1 critical, 1 resolved");
+        let icons: Vec<String> = parse(&body).cards.into_iter().map(|c| c.icon).collect();
+        assert_eq!(icons, ["🚨", "🟢"], "an empty emoji keeps the default");
+        assert_eq!(compose("ntfy://x", false, &title, &body).message, "🚨 db down\nState\n\n🟢 web back\nState");
+        let (t, b) = design_templates(&json!({"parts": [["severity_icon", false]]}), "en");
+        let (_, body) = render(&t, &b, false, "en", &ev).unwrap();
+        assert_eq!(compose("ntfy://x", false, "", &body).message, "db down\n\nweb back");
+    }
+
+    #[test]
     fn discord_keeps_to_ten_embeds() {
         let body: String = (0..14).map(|i| format!("::: warn\n**event {i}**\n")).collect();
         let v: Value = serde_json::from_str(&compose("discord://t@1", false, "t", &body).message).unwrap();
@@ -797,7 +861,8 @@ mod tests {
     fn channels_in_french_get_french_messages() {
         let ev = [json!({"type": "smart", "severity": "warn", "title": "nas: /dev/sda 8 bad sectors", "message": "", "host": "nas", "created": "2026-11-05 14:20:00.000Z"})];
         let (title, body) = render("", "{{ events[0].type_label }} · {{ events[0].severity_label }}: {{ events[0].title }}", false, "fr", &ev).unwrap();
-        assert_eq!((title.as_str(), body.as_str()), ("🟠 Nyx : 1 événement", "SMART · Attention: nas : /dev/sda 8 secteurs défectueux"));
+        assert_eq!((title.as_str(), body.as_str()), ("🟠 Nyx : nas : /dev/sda 8 secteurs défectueux", "SMART · Attention: nas : /dev/sda 8 secteurs défectueux"));
+        assert_eq!(summary("fr", &[2, 1, 0, 3]), "2 critiques, 1 avertissement, 3 résolus");
     }
 
     #[test]
@@ -814,7 +879,7 @@ mod tests {
     #[test]
     fn a_problem_that_resolved_in_the_same_digest_is_not_told() {
         let e = |title: &str, host: &str| json!({"title": title, "host": host});
-        let kept = skip_resolved(vec![e("web: memory at 91%", "web"), e("nas is not responding", "nas"), e("Resolved: web: memory at 91%", "web"), e("Resolved: db is not responding", "db")]);
+        let kept = skip_resolved(vec![e("web: memory at 91%", "web"), e("nas is not responding", "nas"), e("Back to normal: web: memory at 91%", "web"), e("Resolved: db is not responding", "db")]);
         assert_eq!(kept, [e("nas is not responding", "nas"), e("Resolved: db is not responding", "db")]);
     }
 

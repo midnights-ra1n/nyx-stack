@@ -133,6 +133,36 @@ struct DecodeCheck {
             expect(manager.linked == true, "manager linked")
         }
 
+        // Telling the servers apart, whatever field their address was typed in.
+        let monitorOverview = try! JSONSerialization.jsonObject(with: Data(#"{"hosts_online":0,"hosts_total":0}"#.utf8)) as! [String: Any]
+        let managerOverview = try! JSONSerialization.jsonObject(with: Data(managerJSON.utf8)) as! [String: Any]
+        expect(NyxClient.role(ofOverview: monitorOverview) == .monitor, "role: monitor")
+        expect(NyxClient.role(ofOverview: managerOverview) == .manager, "role: manager")
+        expect(NyxClient.role(ofOverview: ["error": "x"]) == nil, "role: neither")
+        expect(NyxClient.monitorAddress(ofLink: ["url": "https://mon.lan", "token": "t"]) == "https://mon.lan", "link: direct")
+        expect(NyxClient.monitorAddress(ofLink: ["url": "https://relay.dev", "relay_key": "ab"]) == nil, "link: relay skipped")
+        expect(NyxClient.monitorAddress(ofLink: [:]) == nil, "link: none")
+        expect(NyxClient.sibling(of: "http://192.168.1.10:8081") == "http://192.168.1.10:8082", "sibling: monitor to manager")
+        expect(NyxClient.sibling(of: "http://nas:8082") == "http://nas:8081", "sibling: manager to monitor")
+        expect(NyxClient.sibling(of: "https://management.ngrt.fr") == nil, "sibling: no default port")
+
+        // Inventory records, and the links of the label QR codes.
+        if let list = decode(InventoryList.self, #"{"items":[{"id":"abc123","name":"pve-01","price":0,"rack_u":4,"vcpu":2.5,"online":true,"mgmt_ip":"10.0.0.2","warranty_until":"2027-01-01","notes":""}]}"#) {
+            let item = list.items[0]
+            expect(item.id == "abc123" && item.name == "pve-01", "item: id and name")
+            expect(item["price"] == "" && item["rack_u"] == "4" && item["vcpu"] == "2.5", "item: numbers, zero as empty")
+            expect(item["online"] == "oui" && item["notes"] == "", "item: flag, empty text")
+            expect(item["mgmt_ip"] == "10.0.0.2" && item["warranty_until"] == "2027-01-01", "item: the server's field names")
+        }
+        let label = URL(string: "https://management.ngrt.fr/hardware/k3q9x2m1v8p0a7d")!
+        expect(NyxLink.item(from: label) == ItemRef(kind: .hardware, recordID: "k3q9x2m1v8p0a7d"), "link: label QR")
+        expect(NyxLink.item(from: URL(string: "http://nas:8082/nyx/virtual/abc?x=1")!) == ItemRef(kind: .virtual, recordID: "abc"), "link: under a prefix")
+        expect(NyxLink.item(from: URL(string: "nyx://item/virtual/v1")!) == ItemRef(kind: .virtual, recordID: "v1"), "link: nyx item")
+        expect(NyxLink.item(from: NyxLink.open(label)!) == ItemRef(kind: .hardware, recordID: "k3q9x2m1v8p0a7d"), "link: nyx open round trip")
+        expect(NyxLink.item(from: URL(string: "https://x/hosts/abc")!) == nil, "link: not an item")
+        expect(NyxLink.item(from: URL(string: "https://x/hardware/a%2F..")!) == nil, "link: odd id refused")
+        expect(NyxLink.item(from: URL(string: "ftp://x/hardware/abc")!) == nil, "link: other scheme")
+
         print(failures == 0 ? "ALL DECODE CHECKS PASSED" : "\(failures) FAILURE(S)")
         exit(failures == 0 ? 0 : 1)
     }

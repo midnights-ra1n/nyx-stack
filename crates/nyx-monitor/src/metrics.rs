@@ -14,7 +14,7 @@ use axum::{
 };
 use chrono::{Local, Utc};
 use nyx_proto::Health;
-use nyx_srv::{auth::Session, random_hex, ApiResult};
+use nyx_srv::{auth::{Person, Session}, random_hex, ApiResult};
 use serde_json::{json, Value};
 use std::{fmt::Write, sync::Arc};
 
@@ -258,7 +258,7 @@ async fn status(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value
 }
 
 /// A new token replaces the old one, which stops working at once.
-async fn new_token(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
+async fn new_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let token = random_hex(32);
     app.core.pb.set_setting(SETTING, &json!({"token_hash": nyx_proto::sha256_hex(token.as_bytes())})).await?;
     Ok(Json(json!({"token": token})))

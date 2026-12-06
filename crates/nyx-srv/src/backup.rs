@@ -5,7 +5,7 @@
 //! Accounts are left out: PocketBase never hands out password hashes. A restore is
 //! therefore part of creating the first account, see [`crate::auth`].
 
-use crate::{auth::Session, pb_date, ApiError, ApiResult, Core, Pb};
+use crate::{auth::Person, pb_date, ApiError, ApiResult, Core, Pb};
 use axum::{
     extract::{Query, State},
     http::header,
@@ -46,7 +46,7 @@ struct ExportQuery {
 
 /// Written page by page into one buffer, so memory holds the file once and never
 /// the whole history as JSON values.
-async fn export(_: Session, State(core): State<Arc<Core>>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
+async fn export(_: Person, State(core): State<Arc<Core>>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
     let now = chrono::Utc::now();
     let mut buf = serde_json::to_vec(&json!({"format": FORMAT, "version": env!("CARGO_PKG_VERSION"), "created": pb_date(now)}))?;
     buf.pop(); // reopen the object for "collections"

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-t>Nyx settings</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="common.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <!-- The Nyx mark, inline so its parts can play the intro: the tile, its edge, the two halves. -->
+      <svg class="mark" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+        <rect class="tile" width="64" height="64" rx="18" fill="#0e1319"/>
+        <path class="edge" pathLength="1" fill="none" stroke-width="1.5" d="M18 .75H46A17.25 17.25 0 0 1 63.25 18V46A17.25 17.25 0 0 1 46 63.25H18A17.25 17.25 0 0 1 .75 46V18A17.25 17.25 0 0 1 18 .75Z"/>
+        <g transform="translate(32 32) scale(0.85) rotate(-45)" fill="#e38b4f" stroke="#e38b4f" stroke-width="1.5" stroke-linejoin="round">
+          <path class="half a" d="M-14 -2 A11 11 0 0 1 -3 -13 H16 L27 -2 Z"/>
+          <path class="half b" d="M14 2 A11 11 0 0 1 3 13 H-16 L-27 2 Z"/>
+        </g>
+      </svg>
+      <div>
+        <h1 class="settings-only">Nyx</h1>
+        <h1 class="wizard-only" data-t>Welcome to Nyx</h1>
+        <p class="settings-only" data-t>Monitoring and manager in one window</p>
+        <p class="wizard-only" data-t>Four short steps. Everything can be changed later in the settings.</p>
+      </div>
+    </header>
+
+    <nav class="steps wizard-only" data-t-label="Setup steps">
+      <div class="track"><div class="fill"></div></div>
+      <ol>
+        <li><button type="button" data-go="1"><span class="num">1</span><span data-t>Servers</span></button></li>
+        <li><button type="button" data-go="2"><span class="num">2</span><span data-t>Notifications</span></button></li>
+        <li><button type="button" data-go="3"><span class="num">3</span><span data-t>System</span></button></li>
+        <li><button type="button" data-go="4"><span class="num">4</span><span data-t>Updates</span></button></li>
+      </ol>
+    </nav>
+
+    <form novalidate>
+      <section data-step="1">
+        <h2 data-t>Servers</h2>
+        <p class="hint" data-t>Fill in one of them, or both. The app signs in with these accounts, so the home page shows both servers and their pages open signed in.</p>
+        <div class="server-pair">
+          <fieldset class="server" data-which="monitor">
+            <legend data-t>Monitor</legend>
+            <label><span data-t>Address</span>
+              <input name="monitor" type="url" placeholder="http://192.168.1.10:8081" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="pair">
+              <label><span data-t>Email</span>
+                <input name="monitor_email" type="email" autocomplete="username" spellcheck="false">
+              </label>
+              <label><span data-t>Password</span>
+                <input name="monitor_password" type="password" autocomplete="current-password">
+              </label>
+            </div>
+            <p class="hint saved" data-t>A password is saved in the system keychain. Leave the field empty to keep it.</p>
+          </fieldset>
+          <fieldset class="server" data-which="manager">
+            <legend data-t>Manager</legend>
+            <label><span data-t>Address</span>
+              <input name="manager" type="url" placeholder="http://192.168.1.10:8082" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="pair">
+              <label><span data-t>Email</span>
+                <input name="manager_email" type="email" autocomplete="username" spellcheck="false">
+              </label>
+              <label><span data-t>Password</span>
+                <input name="manager_password" type="password" autocomplete="current-password">
+              </label>
+            </div>
+            <p class="hint saved" data-t>A password is saved in the system keychain. Leave the field empty to keep it.</p>
+          </fieldset>
+        </div>
+        <p class="hint" data-t>Passwords stay in the system keychain (Keychain, Credential Manager or Secret Service), never in a file. One account can serve both servers when they are linked.</p>
+      </section>
+
+      <section data-step="2">
+        <h2 data-t>Notifications</h2>
+        <label class="check"><input name="notify" type="checkbox"> <span data-t>System notifications for the servers' events</span></label>
+        <label><span data-t>Show</span>
+          <select name="min_severity">
+            <option value="info" data-t>Every event</option>
+            <option value="warn" data-t>Warnings and critical alerts</option>
+            <option value="crit" data-t>Critical alerts only</option>
+          </select>
+        </label>
+        <p class="hint" data-t>The server's rules and channels (mail, Discord, Ntfy…) do not change: this app also passes the events on to this computer. A click on a notification opens its page.</p>
+      </section>
+
+      <section data-step="3">
+        <h2 data-t>System</h2>
+        <label><span data-t>Language</span>
+          <select name="lang">
+            <option value="auto" data-t>Same as the system</option>
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+          </select>
+        </label>
+        <p class="hint" data-t>Menus, notifications and the web interface use it. Changing it in the web interface changes it here too.</p>
+        <fieldset class="choice">
+          <legend data-t>Icon in the menu bar or the notification area</legend>
+          <label><input type="radio" name="tray_icon" value="color"><img src="tray-color.png" alt="" width="20" height="20"><span data-t>Colour</span></label>
+          <label><input type="radio" name="tray_icon" value="mono"><img src="tray-mono.png" alt="" width="20" height="20"><span data-t>Monochrome</span></label>
+        </fieldset>
+        <p class="hint" data-t>Monochrome follows the light or dark theme of the system.</p>
+        <div class="color-row">
+          <label class="check"><input name="titlebar_color" type="color"> <span data-t>Title bar colour</span></label>
+          <button type="button" class="quiet" id="color-reset" data-t>Default</button>
+        </div>
+        <label class="check"><input name="autostart" type="checkbox"> <span data-t>Start Nyx at login</span></label>
+        <label class="check"><input name="start_hidden" type="checkbox"> <span data-t>When started at login, stay in the background (icon only)</span></label>
+        <label class="check"><input name="close_to_tray" type="checkbox"> <span data-t>Closing the window keeps Nyx running in the system tray</span></label>
+      </section>
+
+      <section data-step="4" id="update">
+        <h2 data-t>Updates</h2>
+        <p class="hint"><span data-t>Installed version</span> <span class="version"></span></p>
+        <label><span data-t>Channel</span>
+          <select name="update_channel">
+            <option value="stable" data-t>Stable</option>
+            <option value="beta" data-t>Beta: new features first</option>
+          </select>
+        </label>
+        <label class="check"><input name="auto_update" type="checkbox"> <span data-t>Look for a new version once a day</span></label>
+        <p class="hint" data-t>Updates come from the project's GitHub releases, signed: an installer whose signature does not match is refused.</p>
+        <p class="status settings-only" role="status" hidden></p>
+        <div class="actions settings-only">
+          <button type="button" class="quiet" id="check" data-t>Check now</button>
+          <button type="button" id="install" hidden data-t>Install and restart</button>
+        </div>
+      </section>
+
+      <p class="error" role="alert" hidden></p>
+      <div class="actions settings-only save-bar"><span class="saved-note" role="status" id="saved"></span><button type="submit" id="save" data-t>Save</button></div>
+      <div class="wizard-nav wizard-only">
+        <button type="button" class="quiet" id="prev" data-t>Previous</button>
+        <span class="count"></span>
+        <button type="submit" id="next"></button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

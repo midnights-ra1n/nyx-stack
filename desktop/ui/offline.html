@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-t>Server offline</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="common.js" defer></script>
+  <script src="icons.js" defer></script>
+  <script src="offline.js" defer></script>
+</head>
+<!-- Shown instead of a server's page when the server does not answer (src-tauri/src/main.rs,
+     open_page). It looks again every few seconds and opens the page as soon as it can. -->
+<body class="offline">
+  <main class="offline-box" aria-live="polite">
+    <div class="offline-icon" id="icon"></div>
+    <h1 id="title"></h1>
+    <p class="offline-address" id="address"></p>
+    <p class="hint" data-t>The page opens by itself as soon as the server answers again. Check that it is running and that this computer can reach it (network, VPN).</p>
+    <p class="offline-when" id="when"></p>
+    <div class="actions">
+      <button type="button" class="quiet" id="home" data-t>Home</button>
+      <button type="button" id="retry" data-t>Try again</button>
+    </div>
+  </main>
+</body>
+</html>

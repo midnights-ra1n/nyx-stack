@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Nyx</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="common.js" defer></script>
+  <script src="icons.js" defer></script>
+  <script src="sidebar.js" defer></script>
+</head>
+<!-- The main window's sidebar (src-tauri/src/chrome.rs): the home page, then the pages of
+     each server set up. The app pushes its state with nyxSide({...}). -->
+<body class="side">
+  <nav data-t-label="Pages">
+    <ul class="side-list" id="top"></ul>
+    <div id="servers"></div>
+  </nav>
+  <ul class="side-list side-foot" id="foot"></ul>
+  <!-- Drag to resize, or arrows when focused; a double click gives the default width back. -->
+  <div class="grip" id="grip" role="separator" aria-orientation="vertical" tabindex="0" data-t-label="Sidebar width"></div>
+</body>
+</html>

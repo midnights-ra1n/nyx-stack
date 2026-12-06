@@ -1,6 +1,7 @@
 name: Nyx
 options:
   bundleIdPrefix: fr.ngrt
+  developmentLanguage: fr
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
@@ -15,14 +16,14 @@ settings:
     CURRENT_PROJECT_VERSION: "3"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: minimal
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
 targets:
   Nyx:
     type: application
     platform: iOS
     sources:
       - path: Nyx
-        excludes:
-          - "Info-macOS.plist"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.ngrt.nyx
@@ -48,8 +49,11 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UIRequiresFullScreen: false
-        NSLocalNetworkUsageDescription: Nyx joins your self-hosted monitor on the local network.
+        NSLocalNetworkUsageDescription: Nyx rejoint votre monitoring auto-hébergé sur le réseau local.
+        NSCameraUsageDescription: Nyx lit les QR codes des étiquettes du manager pour ouvrir leur fiche.
+        CFBundleURLTypes:
+          - CFBundleURLName: fr.ngrt.nyx
+            CFBundleURLSchemes: [nyx]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
@@ -86,51 +90,11 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
-  NyxMac:
-    type: application
-    platform: macOS
-    deploymentTarget: "26.0"
-    sources:
-      - path: Nyx
-        excludes:
-          - "Info.plist"
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: fr.ngrt.nyx.mac
-        PRODUCT_NAME: Nyx
-        DEVELOPMENT_TEAM: D7L396647S
-        CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: "1.4.0"
-        CURRENT_PROJECT_VERSION: "3"
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        INFOPLIST_KEY_CFBundleDisplayName: Nyx
-        ENABLE_HARDENED_RUNTIME: YES
-        SWIFT_STRICT_CONCURRENCY: minimal
-    info:
-      path: Nyx/Info-macOS.plist
-      properties:
-        CFBundleDisplayName: Nyx
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        LSApplicationCategoryType: public.app-category.utilities
-        NSLocalNetworkUsageDescription: Nyx joins your self-hosted monitor on the local network.
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
-          NSAllowsLocalNetworking: true
-        NSHumanReadableCopyright: © 2026 Noé Georget
-
 schemes:
   Nyx:
     build:
       targets:
         Nyx: all
-    run:
-      config: Debug
-  NyxMac:
-    build:
-      targets:
-        NyxMac: all
     run:
       config: Debug
   NyxWidgets:

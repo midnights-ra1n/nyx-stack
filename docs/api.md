@@ -1,15 +1,45 @@
 # HTTP API
 
-The web UI uses this API. It is not versioned yet, so expect changes before 1.0. For
-scripts and AI assistants, the read-only [MCP server](integrations.md#mcp-server) is the
-stable way in.
+The web UI uses this API, and so can your scripts and apps, with a personal API token.
+It is not versioned yet, so expect changes before 2.0. AI assistants have the read-only
+[MCP server](integrations.md#mcp-server).
 
 Answers are JSON. Errors look like `{"error": "message"}`.
+
+A machine-readable description, in OpenAPI 3.1, is served by both servers at
+`/api/openapi.json`, with no sign-in. It is built from this page by `node dev/openapi.mjs`:
+load it in any OpenAPI viewer or client generator.
+
+## From another app
+
+1. In **Settings → Security → API tokens**, name a token, choose **Read only** or
+   **Read and write**, and when it expires. Copy it: it is shown once.
+2. Send it with every call:
+
+   ```sh
+   curl -H "Authorization: Bearer nyx_…" https://monitor.example.com/api/overview
+   ```
+
+A token acts as your account, with these limits:
+
+- **Read only** tokens may only `GET`. Anything else answers `403`.
+- No token reaches what is marked **Browser** below: settings, backups, the agents' install
+  lines and keys, the password, passkeys, and the MCP, link, metrics, Home Assistant and
+  API tokens. A token cannot make itself another one.
+- Each server has its own tokens, unless they share one database.
+- Only a SHA-256 of each token is stored. Revoking one takes effect at once. Its last use
+  is recorded, at most once an hour, to keep disk writes low.
+- Over plain HTTP, anyone on the network can read a token. Use HTTPS (see
+  [deployment.md](deployment.md)) before giving one to another app.
+
+The servers send no CORS headers, so a web page from another site cannot call them:
+use a token from a server, a script or an app.
 
 | Access | Meaning |
 | --- | --- |
 | Public | No authentication |
-| Session | Signed-in session cookie |
+| Session | Signed-in session cookie, or an API token (read-only tokens: `GET` only) |
+| Browser | Signed-in session cookie only: API tokens are refused |
 | Agent | Signed by the host's key: see [security.md](security.md#agent-traffic) |
 | Link | `Authorization: Bearer <link token>` |
 | Token | MCP token |
@@ -24,26 +54,32 @@ Answers are JSON. Errors look like `{"error": "message"}`.
 | POST | `/api/auth/setup` | Public | Create the first account, once: `{"email", "password", "backup"?}`, where `backup` is a file from `/api/backup` to restore first |
 | POST | `/api/auth/login` | Public | Sign in, rate limited |
 | POST | `/api/auth/logout` | Session | Sign out |
-| POST | `/api/auth/password` | Session | Change the password: `{"current", "password"}`, rate limited |
+| POST | `/api/auth/password` | Browser | Change the password: `{"current", "password"}`, rate limited |
 | POST | `/api/auth/passkey/login/start`, `/finish` | Public | Passkey sign-in |
-| POST | `/api/auth/passkey/register/start`, `/finish` | Session | Add a passkey |
-| GET | `/api/auth/passkeys` | Session | List passkeys |
-| DELETE | `/api/auth/passkeys/{id}` | Session | Remove a passkey |
+| POST | `/api/auth/passkey/register/start`, `/finish` | Browser | Add a passkey |
+| GET | `/api/auth/passkeys` | Browser | List passkeys |
+| DELETE | `/api/auth/passkeys/{id}` | Browser | Remove a passkey |
+| GET | `/api/tokens` | Browser | Your API tokens: `id`, `name`, `hint` (first and last characters), `scope`, `expires`, `last_used`, `created` |
+| POST | `/api/tokens` | Browser | Create one: `{"name", "scope": "read"\|"write", "days"}`, `days` from 1 to 3650, or 0 for never. Returns it with `token`, shown this once |
+| DELETE | `/api/tokens/{id}` | Browser | Revoke a token |
+| GET | `/api/openapi.json` | Public | This API in OpenAPI 3.1 |
 | GET, POST | `/api/c/{coll}` | Session | List or create records |
 | GET, PATCH, DELETE | `/api/c/{coll}/{id}` | Session | Read, change or delete a record |
 | GET | `/api/c/{coll}/{id}/history` | Session | Changes of a record, newest first (hardware and virtual assets) |
-| GET, PUT | `/api/settings/{key}` | Session | Read or write an allowed setting. The overview's tabs and cards are kept as `{"tabs": [{"id", "name", "icon"}], "widgets": [{"id", "type", "title", "tab", "chart"}]}`, under `dashboard` on the manager and `monitor_dashboard` on the monitor, since both can share one database |
+| GET, PUT | `/api/settings/{key}` | Browser | Read or write an allowed setting. The overview's tabs and cards are kept as `{"tabs": [{"id", "name", "icon"}], "widgets": [{"id", "type", "title", "tab", "chart"}]}`, under `dashboard` on the manager and `monitor_dashboard` on the monitor, since both can share one database |
 | POST | `/api/notify/preview` | Session | Render sample events: `{"design"}` (a visual layout) or `{"title_tpl", "body_tpl"}`, with `"html"` and `"lang"` (`en` or `fr`). Returns the `title`, the `head`, `cards` and `tail` of the body, its `plain` text, the HTML `email` when `html` is set, and the `title_tpl` and `body_tpl` used |
+| POST | `/api/notify/translate` | Session | Event and alert texts in a language: `{"lang": "fr", "texts": [...]}` (at most 200, of 2000 bytes each). Returns `{"texts"}` in the same order; a text no pattern fits comes back as it is |
 | POST | `/api/notify/test/{id}` | Session | Send a test through a channel |
 | GET | `/api/system/version` | Session | Version and install type |
 | POST | `/api/system/check` | Session | Ask GitHub for the latest release, on the chosen channel |
 | POST | `/api/system/update` | Session | Request a package upgrade, once the database answers. Returns `requested`, the server time of the request |
 | GET | `/api/system/update` | Session | `version`, and the `steps` of the last upgrade: `time`, `state` (`run`, `ok`, `fail`), `text` |
-| GET | `/api/backup?history=true` | Session | Download a full backup, with the metrics history when asked |
-| POST | `/api/mcp/tokens` | Session | Create an MCP token |
+| GET | `/api/backup?history=true` | Browser | Download a full backup, with the metrics history when asked |
+| POST | `/api/mcp/tokens` | Browser | Create an MCP token |
 | POST | `/mcp`, `/mcp/{token}` | Token, HTTPS | MCP endpoint |
 
 `/api/c/{coll}` reaches an allow-list of collections per server, and hides secret fields.
+API tokens cannot reach `mcp_tokens` through it.
 It accepts `sort`, `filter`, `page` and `perPage`.
 
 Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), `tempo`, `meross`,
@@ -58,7 +94,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET, POST | `/api/hosts` | Session | List hosts, or add one. `parent` must be a physical or Proxmox host, and a name can only be used once. Each host carries its `vpn` tunnels |
 | GET, DELETE | `/api/hosts/{id}` | Session | Host details, or delete it. Its LXC containers go with it, other children stay at the top level |
 | PATCH | `/api/hosts/{id}` | Session | `{"name": "NAS"}` renames the host in Nyx, not on the machine; names are unique, ignoring case. `{"muted": true}` keeps the host out of alerts and notifications and closes its open alerts quietly, `false` brings it back. `{"tags": ["lab", "prod"]}` replaces its tags. `{"mcp_hidden": true}` leaves it out of the MCP server's answers. `{"alerting": {"checks": ["offline", "cpu", "disk"], "warn": 85, "crit": 95, "temp_warn": 0, "temp_crit": 0, "offline_min": 10, "ignore": ["/boot/efi"]}}` sets what it alerts on: `checks` among `offline`, `cpu`, `mem`, `swap`, `disk`, `temp`, `smart`, `services`, `containers`, `vpn`, `updates` and `reboot` (left out, the defaults: all but `cpu`, `swap` and `reboot`), thresholds at 0 keep the global ones, `offline_min` delays the offline alert and `ignore` names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out |
-| GET | `/api/hosts/{id}/install` | Session | Generated install line and Ansible variables. `?url=` sets the address the host reaches the monitor at, by default `NYX_PUBLIC_URL` |
+| GET | `/api/hosts/{id}/install` | Browser | Generated install line and Ansible variables. `?url=` sets the address the host reaches the monitor at, by default `NYX_PUBLIC_URL` |
 | POST | `/api/hosts/{id}/command` | Session | Queue a command for the agent. `{"action": "service", "op": "start\|stop\|restart\|logs\|status\|cat", "name": "nginx"}` acts on a systemd service; the agent refuses to stop itself |
 | GET | `/api/results` | Session | The latest 200 command results of every host |
 | GET | `/api/hosts/{id}/logs/live` | Session | Live log lines after `?after=<seq>`, with the new `seq` and whether the agent is `connected`. Each request keeps the live view running for 15 seconds |
@@ -78,21 +114,21 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/updates` | Session | Pending packages of each host: `[{"id", "name", "packages": [{"name", "version", "security"}]}]` |
 | GET | `/api/integrations/power` | Session | Plugs drawing now (`name`, `watts`, `volts`, `amps`, `source`), with `problems` for Meross plugs that could not be read |
 | POST | `/api/integrations/power/push` | Home Assistant token | `{"plugs": [{"name", "watts", "kwh"?, "volts"?, "amps"?}]}`: readings from Home Assistant. `kwh` is a counter that only grows. An empty list checks the token |
-| POST | `/api/integrations/power/token` | Session | Create the Home Assistant token, replacing the old one |
+| POST | `/api/integrations/power/token` | Browser | Create the Home Assistant token, replacing the old one |
 | POST | `/api/integrations/meross/login` | Session | `{email, password}`: signs in to Meross, keeps the account key and not the password |
 | POST | `/api/proxmox/test` | Session | Checks the Proxmox credentials, returns `{version}` |
 | GET | `/api/nextdns?days=7` | Session | NextDNS queries of the last 1–365 days: `{configured, days, total, blocked, times, series_total, series_blocked, top_blocked: [{domain, queries}]}`, cached 5 minutes |
-| GET | `/api/proxmox/console` | Session | `?console=lxc\|kvm\|shell&vmid=&node=&vmname=`: redirects to the noVNC console, signed in when the domain is shared |
+| GET | `/api/proxmox/console` | Browser | `?console=lxc\|kvm\|shell&vmid=&node=&vmname=`: redirects to the noVNC console, signed in when the domain is shared |
 | GET, POST | `/api/pages` | Session | List pages, or create one |
 | PATCH, DELETE | `/api/pages/{id}` | Session | Change or delete a page |
-| POST | `/api/pages/{id}/key` | Session | Replace a wall's private link |
+| POST | `/api/pages/{id}/key` | Browser | Replace a wall's private link |
 | POST | `/api/pages/preview` | Session | Render an unsaved page |
 | GET | `/api/public/pages/{slug}` | Key | Filtered page data. A wall with a rotation also returns `rotation`: `count` and `seconds` |
 | GET | `/api/public/pages/{slug}/{step}` | Key | Page at that position of a wall's rotation, with the first wall's key |
 | GET | `/status/{slug}` | Public | The status page itself, framable if the page allows it |
-| POST | `/api/link/token` | Session | Create the manager link token |
+| POST | `/api/link/token` | Browser | Create the manager link token |
 | GET, DELETE | `/api/metrics` | Session | Whether `/metrics` is on, and its URL; turn it off |
-| POST | `/api/metrics/token` | Session | Create the metrics token, replacing the old one |
+| POST | `/api/metrics/token` | Browser | Create the metrics token, replacing the old one |
 | GET | `/metrics` | Metrics token | Prometheus metrics for [Grafana](grafana.md) |
 | GET | `/api/link/hosts` | Link | Hosts for the manager |
 | GET | `/api/link/overview` | Link | Fleet health for the manager's dashboard |
@@ -139,6 +175,9 @@ Each host in `/api/hosts` carries `reboot_required`, and `update` once one was s
 | GET | `/api/ipam/next/{subnet}` | Session | Next free address |
 | POST | `/api/ipam/simulate` | Session | A ping, `{"from", "destination"}`, each a machine name or an address. Returns `status`, `summary`, `destination`, and `request` and `reply` with their `hops` (`device`, `ip`, `detail`, `level`) |
 | GET | `/api/ipam/topology` | Session | The recorded machines as a network: `segments` with their `hosts`, `routers` with a link per segment, and machines `outside` every subnet |
+| POST | `/api/dns/check` | Session | Resolves every A, AAAA and CNAME record: `[{id, resolved, problems}]` |
+| GET | `/api/dns/sync` | Session | The last sync with NextDNS and the reverse proxies: `{at, report: [{target, label, imported, updated, pushed, removed, errors}]}` |
+| POST | `/api/dns/sync` | Session | Runs that sync now and returns the same. It also runs every 5 minutes |
 | GET | `/api/ipam/subnet/{id}` | Session | Calculator figures, addresses, nested subnets, free ranges and addresses known elsewhere but not recorded |
 | POST | `/api/ipam/scan/{id}` | Session | Ping an IPv4 subnet of /22 or smaller once. Stamps `last_seen` on recorded addresses that answer and returns `alive` |
 | GET | `/api/ipam/calc?cidr=` | Session | Subnet calculator for any prefix |

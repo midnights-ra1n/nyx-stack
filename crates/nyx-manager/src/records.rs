@@ -320,7 +320,7 @@ pub async fn reminders(app: &App) -> anyhow::Result<()> {
     let stamp = json!({"reminded_at": pb_date(now)});
     let soon = pb_quote(&pb_date(now + Duration::days(setting_days(app, "task_days", 1).await?)));
     for d in pb.list("decisions", &format!("status = 'proposed' && scheduled_at != '' && scheduled_at <= {soon} && reminded_at = ''"), "").await? {
-        notify::emit(&app.core, "task", "info", &format!("Decision to take: {}", d["title"].as_str().unwrap_or_default()), d["scheduled_at"].as_str().unwrap_or_default(), d["scope"].as_str().unwrap_or_default()).await;
+        notify::emit(&app.core, "task", "info", &format!("Decision to take: {}", d["title"].as_str().unwrap_or_default()), &crate::api::on_day("To decide by", &d["scheduled_at"]), d["scope"].as_str().unwrap_or_default()).await;
         pb.update("decisions", d["id"].as_str().unwrap_or_default(), &stamp).await?;
     }
     let lead = setting_days(app, "license_days", 30).await?;
@@ -329,7 +329,7 @@ pub async fn reminders(app: &App) -> anyhow::Result<()> {
         // Renewed since the last reminder: its new end date gets one too.
         if not_reminded_since(&s, ends - Duration::days(lead)) {
             let verb = if ends < now { "Expired" } else { "Expires soon" };
-            notify::emit(&app.core, "task", "warn", &format!("{verb}: {}", s["name"].as_str().unwrap_or_default()), s["expires_at"].as_str().unwrap_or_default(), s["asset"].as_str().unwrap_or_default()).await;
+            notify::emit(&app.core, "task", "warn", &format!("{verb}: {}", s["name"].as_str().unwrap_or_default()), &crate::api::on_day(if ends < now { "Ended on" } else { "Ends on" }, &s["expires_at"]), s["asset"].as_str().unwrap_or_default()).await;
             pb.update("subscriptions", s["id"].as_str().unwrap_or_default(), &stamp).await?;
         }
     }
@@ -355,6 +355,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/shares", post(create_share))
         .route("/api/public/{token}", get(public))
         .route("/api/dns/check", post(dns_check))
+        .route("/api/dns/sync", get(crate::dns_sync::last).post(crate::dns_sync::sync_now))
         .with_state(app)
 }
 

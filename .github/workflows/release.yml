@@ -82,8 +82,107 @@ jobs:
           name: mcp-${{ matrix.target }}
           path: dist/mcp
 
+  # The desktop app: installers for Windows and Linux (x86_64 and arm64) and macOS (Apple
+  # silicon and Intel). Linux gets .deb, .rpm, AppImage and an Arch package; NixOS a Nix
+  # expression, written in `publish`.
+  # No Apple or Microsoft certificate: Windows SmartScreen and macOS Gatekeeper ask once
+  # before the first launch.
+  desktop:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { runner: macos-15, target: aarch64-apple-darwin }
+          - { runner: macos-15, target: x86_64-apple-darwin }
+          - { runner: windows-2022, target: x86_64-pc-windows-msvc }
+          # WiX makes no arm64 MSI: the NSIS installer only, which the updater uses anyway.
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, bundles: nsis }
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      # nfpm, for the Arch package.
+      - if: runner.os == 'Linux'
+        uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      # The home page is the web dashboard, bundled with the app.
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd web && pnpm install --frozen-lockfile && pnpm vite build --mode desktop
+      - run: cargo install tauri-cli --version "^2" --locked
+      - run: perl -0pi.bak -e 's/^version = ".*?"/version = "$ENV{VERSION}"/m' desktop/src-tauri/Cargo.toml
+      # macOS: the same signature from one version to the next, so the keychain keeps trusting
+      # the app after an update; an ad-hoc one changes with every build and macOS then asks
+      # again for the saved passwords. Self-signed (desktop/tools/macos-signing-cert.sh), it
+      # changes nothing for Gatekeeper. Without the secret the release stops: an ad-hoc build
+      # would make every Mac ask for the keychain again after the update.
+      - if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+        run: |
+          [ -n "$P12" ] || { echo "::error::No MACOS_SIGNING_P12 secret: make it once with desktop/tools/macos-signing-cert.sh (see docs/desktop.md, Build). Without it, macOS asks for keychain access after every update."; exit 1; }
+          kc="$RUNNER_TEMP/nyx-signing.keychain-db"
+          pw=$(openssl rand -hex 16)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/id.p12"
+          security import "$RUNNER_TEMP/id.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          echo "APPLE_SIGNING_IDENTITY=Nyx Desktop" >> "$GITHUB_ENV"
+      # The updater files (and their .sig) are made in CI only: a local build has no key.
+      - run: cd desktop/src-tauri && cargo tauri build --target ${{ matrix.target }} ${{ matrix.bundles && format('--bundles {0}', matrix.bundles) || '' }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # The keychain trusts a requirement on the certificate, never a hash of one build.
+      - if: runner.os == 'macOS'
+        run: |
+          app=$(find desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos -maxdepth 1 -name '*.app' | head -1)
+          req=$(codesign -dr - "$app" 2>&1)
+          echo "$req"
+          case "$req" in *"certificate leaf"*) ;; *) echo "::error::$app is not signed with the Nyx Desktop certificate"; exit 1 ;; esac
+      # Installers and their signatures. Both Macs make `Nyx.app.tar.gz`: it gets the target in its name.
+      - run: |
+          mkdir -p dist/desktop
+          find desktop/src-tauri/target/${{ matrix.target }}/release/bundle \( -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) -exec cp {} dist/desktop/ \;
+          cd dist/desktop
+          for f in Nyx.app.tar.gz Nyx.app.tar.gz.sig; do
+            [ -f "$f" ] && mv "$f" "Nyx_${VERSION}_${{ matrix.target }}${f#Nyx}"
+          done
+          ls -l
+      # Arch: the .deb's files, repacked. The binary is marked `pacman` so that the app leaves
+      # its updates to pacman (Tauri marks each bundle's binary the same way, `deb` here).
+      - if: runner.os == 'Linux'
+        run: |
+          dpkg-deb -x dist/desktop/*.deb dist/arch-root
+          bin=dist/arch-root/usr/bin/nyx-desktop
+          perl -0777 -pi -e 's/__TAURI_BUNDLE_TYPE_VAR_DEB/__TAURI_BUNDLE_TYPE_VAR_PAC/' "$bin"
+          grep -q __TAURI_BUNDLE_TYPE_VAR_PAC "$bin" || { echo "::error::no bundle type marker in $bin"; exit 1; }
+          PKGVER="${VERSION//-/_}" ARCH=$(dpkg --print-architecture) \
+            go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0 pkg --config packaging/nfpm/desktop-arch.yaml --packager archlinux --target dist/desktop/
+          ls -l dist/desktop/*.pkg.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: dist/desktop
+
   publish:
-    needs: [version, build, mcp]
+    needs: [version, build, mcp, desktop]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -109,6 +208,19 @@ jobs:
           cp dist/linux-arm64/nyx-mcp dist/packages/nyx-mcp-linux-aarch64
       - uses: actions/download-artifact@v4
         with: { pattern: mcp-*, path: dist/packages, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: desktop-*, path: dist/packages, merge-multiple: true }
+      # The desktop app's updater reads this, on every release, beta ones included.
+      - run: |
+          python3 desktop/manifest.py dist/packages "$VERSION" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" > dist/packages/latest.json
+          rm dist/packages/*.sig
+      # NixOS: an expression that installs the .deb of this release, checksums filled in.
+      - run: |
+          amd64=$(sha256sum "dist/packages/Nyx_${VERSION}_amd64.deb")
+          arm64=$(sha256sum "dist/packages/Nyx_${VERSION}_arm64.deb")
+          sed -e "s/@VERSION@/$VERSION/g" -e "s|@BASE@|https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION|" \
+            -e "s/@SHA_AMD64@/${amd64%% *}/" -e "s/@SHA_ARM64@/${arm64%% *}/" \
+            packaging/nix/nyx-desktop.nix > dist/packages/nyx-desktop.nix
       # The server installer installs the release it is attached to.
       - run: sed "s/@VERSION@/$VERSION/" packaging/install-server.sh > dist/packages/install-server.sh
       # Unzipped into Home Assistant's custom_components, by hand.

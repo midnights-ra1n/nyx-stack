@@ -13,8 +13,10 @@ describe("updates", () => {
 
   it("says what matters most in one sentence", () => {
     expect(headline([{ updates: 3, security: 2 }, { updates: 1 }]).level).toBe("crit")
-    expect(headline([{ updates: 3 }, { reboot_required: true }]).text).toContain("3")
-    expect(headline([{ reboot_required: true }]).level).toBe("warn")
+    expect(headline([{ updates: 3 }, { reboot_required: true }])).toMatchObject({ level: "warn", text: expect.stringContaining("restart") })
+    // Updates without a security fix are information, not a warning.
+    expect(headline([{ updates: 3 }, { agent_outdated: true }])).toMatchObject({ level: "info", text: expect.stringContaining("3") })
+    expect(headline([{ agent_outdated: true }]).level).toBe("info")
     expect(headline([{}]).level).toBe("ok")
   })
 

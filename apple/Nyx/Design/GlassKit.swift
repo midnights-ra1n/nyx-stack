@@ -2,69 +2,135 @@ import SwiftUI
 
 // MARK: - Mark
 
-/// The Nyx logo: an orange tile with the monitoring waveform cut out of it.
+/// The Nyx logo, as on the app icon: two offset half-capsules on the diagonal, in the accent
+/// orange on a #0e1319 tile. Same geometry as nyx-app-icon.svg and apple/tools/make-icon.swift.
 struct NyxMark: View {
     var size: CGFloat = 64
-    var showsGlow: Bool = true
+
+    private var s: CGFloat { size / 64 }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [NyxColor.accent, Color(hex: 0xC9753E)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [.white.opacity(0.26), .clear, .black.opacity(0.16)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            Waveform()
-                .stroke(style: StrokeStyle(lineWidth: size * 5 / 64, lineCap: .round, lineJoin: .round))
-                .foregroundStyle(.black)
-                .blendMode(.destinationOut)
-            Circle()
-                .fill(.black)
-                .frame(width: size * 7 / 64, height: size * 7 / 64)
-                .offset(x: size * 23 / 64, y: 0)
-                .blendMode(.destinationOut)
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(Color(hex: 0x0E1319))
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .strokeBorder(.white.opacity(0.08), lineWidth: s * 1.5)
+            Glyph().fill(Color(hex: 0xE38B4F))
+            Glyph().stroke(Color(hex: 0xE38B4F), style: StrokeStyle(lineWidth: s * 1.275, lineJoin: .round))
         }
         .compositingGroup()
         .frame(width: size, height: size)
-        .shadow(color: showsGlow ? NyxColor.accent.opacity(0.35) : .clear, radius: size * 0.26, y: size * 0.08)
         .accessibilityLabel("Nyx")
     }
 }
 
-private struct Waveform: Shape {
+/// The two halves, drawn flat along the gap, then turned 45° about the centre of the tile.
+private struct Glyph: Shape {
     func path(in rect: CGRect) -> Path {
         let s = rect.width / 64
-        var p = Path()
-        p.move(to: CGPoint(x: 10 * s, y: 36 * s))
-        p.addLine(to: CGPoint(x: 21 * s, y: 36 * s))
-        p.addLine(to: CGPoint(x: 27 * s, y: 19 * s))
-        p.addLine(to: CGPoint(x: 35 * s, y: 47 * s))
-        p.addLine(to: CGPoint(x: 40 * s, y: 32 * s))
-        p.addLine(to: CGPoint(x: 46 * s, y: 32 * s))
-        return p
+        var half = Path()
+        half.move(to: CGPoint(x: -14, y: -2))
+        half.addRelativeArc(center: CGPoint(x: -3, y: -2), radius: 11, startAngle: .radians(.pi), delta: .radians(.pi / 2))
+        half.addLine(to: CGPoint(x: 16, y: -13))
+        half.addLine(to: CGPoint(x: 27, y: -2))
+        half.closeSubpath()
+        var both = half
+        both.addPath(half, transform: CGAffineTransform(rotationAngle: .pi))
+        let place = CGAffineTransform(translationX: rect.minX + 32 * s, y: rect.minY + 32 * s)
+            .scaledBy(x: 0.85 * s, y: 0.85 * s)
+            .rotated(by: -.pi / 4)
+        return both.applying(place)
     }
 }
 
-// MARK: - Glass card
+// MARK: - Type
 
-/// A panel of Liquid Glass, the base block of every screen.
-struct GlassPanel<Content: View>: View {
+/// A system font at `size` points for the default text size, scaled with the reader's
+/// Dynamic Type setting like the text styles are.
+struct ScaledFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    var weight: Font.Weight
+    var design: Font.Design
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+        self.weight = weight
+        self.design = design
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: weight, design: design))
+    }
+}
+
+extension View {
+    func scaledFont(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
+        modifier(ScaledFont(size: size, weight: weight, design: design))
+    }
+}
+
+// MARK: - Surfaces
+
+/// The surface every block of content sits on: flat, as on the web. Liquid Glass is kept for
+/// the system's own controls (tab bar, toolbar), never inside a page.
+struct Surface: ViewModifier {
+    var radius: CGFloat
+    var fill: Color = NyxColor.surface
+
+    func body(content: Content) -> some View {
+        content
+            .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(NyxColor.line, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+extension View {
+    func surface(radius: CGFloat = NyxMetrics.radius, fill: Color = NyxColor.surface) -> some View {
+        modifier(Surface(radius: radius, fill: fill))
+    }
+}
+
+/// The two buttons of the pages: filled in the accent, or a quiet raised one.
+struct NyxButtonStyle: ButtonStyle {
+    var prominent: Bool
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let large = controlSize == .large || controlSize == .extraLarge
+        configuration.label
+            .scaledFont(size: large ? 14 : 13, weight: .semibold)
+            .foregroundStyle(prominent ? NyxColor.accentInk : NyxColor.fg)
+            .padding(.horizontal, large ? 18 : 14)
+            .padding(.vertical, large ? 13 : 9)
+            .frame(minHeight: 44)
+            .background(
+                prominent ? NyxColor.accent : NyxColor.raised,
+                in: RoundedRectangle(cornerRadius: large ? 14 : 12, style: .continuous)
+            )
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+extension ButtonStyle where Self == NyxButtonStyle {
+    static var nyxPrimary: NyxButtonStyle { NyxButtonStyle(prominent: true) }
+    static var nyxSecondary: NyxButtonStyle { NyxButtonStyle(prominent: false) }
+}
+
+// MARK: - Card
+
+/// A block of a page, with an optional title row.
+struct Card<Content: View>: View {
     var title: String?
     var icon: String?
     var tint: Color = NyxColor.accent
-    var padding: CGFloat = 18
-    var radius: CGFloat = 26
+    var padding: CGFloat = 16
+    var radius: CGFloat = NyxMetrics.radius
     var trailing: AnyView?
     @ViewBuilder var content: () -> Content
 
@@ -72,8 +138,8 @@ struct GlassPanel<Content: View>: View {
         title: String? = nil,
         icon: String? = nil,
         tint: Color = NyxColor.accent,
-        padding: CGFloat = 18,
-        radius: CGFloat = 26,
+        padding: CGFloat = 16,
+        radius: CGFloat = NyxMetrics.radius,
         trailing: AnyView? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -87,42 +153,35 @@ struct GlassPanel<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // A list card (no padding) keeps its header off the edge; its rows bring their own room.
+        let flush = padding == 0
+        VStack(alignment: .leading, spacing: flush ? 4 : 14) {
             if title != nil || trailing != nil {
                 HStack(spacing: 10) {
                     if let icon {
                         Image(systemName: icon)
-                            .font(.system(size: 13, weight: .semibold))
+                            .scaledFont(size: 13, weight: .semibold)
                             .foregroundStyle(tint)
                             .frame(width: 26, height: 26)
                             .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     if let title {
                         Text(title)
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(NyxColor.fg)
+                            .accessibilityAddTraits(.isHeader)
                     }
                     Spacer(minLength: 8)
                     trailing
                 }
+                .padding(.horizontal, flush ? 16 : 0)
+                .padding(.top, flush ? 16 : 0)
             }
             content()
         }
         .padding(padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(tint.opacity(0.035)), in: .rect(cornerRadius: radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.14), .white.opacity(0.02), .white.opacity(0.05)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-                .allowsHitTesting(false)
-        }
+        .surface(radius: radius)
     }
 }
 
@@ -131,21 +190,11 @@ struct GlassPanel<Content: View>: View {
 struct StatusDot: View {
     var level: NyxLevel
     var size: CGFloat = 8
-    var pulsing: Bool = false
 
     var body: some View {
         Circle()
             .fill(level.color)
             .frame(width: size, height: size)
-            .shadow(color: level.color.opacity(0.8), radius: pulsing ? 6 : 3)
-            .overlay {
-                if pulsing && level != .off {
-                    Circle()
-                        .stroke(level.color.opacity(0.5), lineWidth: 1)
-                        .scaleEffect(1.9)
-                        .opacity(0.7)
-                }
-            }
             .accessibilityLabel(level.label)
     }
 }
@@ -158,7 +207,7 @@ struct StatusPill: View {
         HStack(spacing: 6) {
             StatusDot(level: level, size: 6)
             Text(text ?? level.label)
-                .font(.system(size: 11, weight: .semibold))
+                .scaledFont(size: 11, weight: .semibold)
                 .foregroundStyle(level.color)
         }
         .padding(.horizontal, 9)
@@ -182,7 +231,7 @@ struct StatTile: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                     .foregroundStyle(tint)
                     .frame(width: 26, height: 26)
                     .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -190,19 +239,18 @@ struct StatTile: View {
                 StatusDot(level: level, size: 6)
             }
             Text(value)
-                .font(.system(size: 27, weight: .semibold, design: .rounded))
+                .scaledFont(size: 27, weight: .semibold, design: .rounded)
                 .foregroundStyle(NyxColor.fg)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             VStack(alignment: .leading, spacing: 2) {
-                Text(label.uppercased())
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(NyxColor.fg3)
+                Text(label)
+                    .scaledFont(size: 12, weight: .medium)
+                    .foregroundStyle(NyxColor.fg2)
                 if let sub {
                     Text(sub)
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(level == .ok ? NyxColor.fg3 : level.color)
                         .lineLimit(1)
                 }
@@ -210,12 +258,9 @@ struct StatTile: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.07), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .surface()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label) : \(value)\(sub.map { ", \($0)" } ?? "")")
     }
 }
 
@@ -236,7 +281,7 @@ struct UsageBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.07))
                 Capsule()
-                    .fill(LinearGradient(colors: [color.opacity(0.65), color], startPoint: .leading, endPoint: .trailing))
+                    .fill(color)
                     .frame(width: max(height, geo.size.width * v / 100))
             }
         }
@@ -272,26 +317,21 @@ struct RingGauge: View {
                     .stroke(Color.white.opacity(0.06), lineWidth: 8)
                 Circle()
                     .trim(from: 0, to: fraction)
-                    .stroke(
-                        AngularGradient(colors: [level.color.opacity(0.55), level.color], center: .center),
-                        style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                    )
+                    .stroke(level.color, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: level.color.opacity(0.35), radius: 6)
                 VStack(spacing: 0) {
                     Text(value.map { Fmt.number($0, digits: unit == "°C" ? 0 : 0) } ?? "—")
-                        .font(.system(size: 21, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 21, weight: .semibold, design: .rounded)
                         .monospacedDigit()
                         .foregroundStyle(NyxColor.fg)
                     Text(unit)
-                        .font(.system(size: 9, weight: .medium))
+                        .scaledFont(size: 9, weight: .medium)
                         .foregroundStyle(NyxColor.fg3)
                 }
             }
             .frame(width: size, height: size)
-            Text(label.uppercased())
-                .font(.system(size: 9.5, weight: .semibold))
-                .tracking(0.7)
+            Text(label)
+                .scaledFont(size: 11.5, weight: .medium)
                 .foregroundStyle(NyxColor.fg3)
         }
         .accessibilityElement(children: .combine)
@@ -306,8 +346,8 @@ struct Choice<Value: Hashable>: Identifiable {
     var icon: String?
 }
 
-/// A segmented control carved from glass, with a highlight that slides.
-struct GlassSegmented<Value: Hashable>: View {
+/// A segmented control with a highlight that slides.
+struct Segmented<Value: Hashable>: View {
     var choices: [Choice<Value>]
     @Binding var selection: Value
     var compact: Bool = false
@@ -322,16 +362,16 @@ struct GlassSegmented<Value: Hashable>: View {
                 } label: {
                     HStack(spacing: 5) {
                         if let icon = choice.icon {
-                            Image(systemName: icon).font(.system(size: compact ? 10 : 11, weight: .semibold))
+                            Image(systemName: icon).scaledFont(size: compact ? 10 : 11, weight: .semibold)
                         }
                         Text(choice.label)
-                            .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                            .scaledFont(size: compact ? 11 : 12, weight: .semibold)
                             .lineLimit(1)
                     }
                     .foregroundStyle(selected ? NyxColor.accentInk : NyxColor.fg2)
                     .padding(.horizontal, compact ? 9 : 12)
-                    .padding(.vertical, compact ? 6 : 7)
-                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, compact ? 6 : 8)
+                    .frame(maxWidth: .infinity, minHeight: compact ? 30 : 36)
                     .background {
                         if selected {
                             Capsule()
@@ -342,11 +382,12 @@ struct GlassSegmented<Value: Hashable>: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
             }
         }
         .padding(3)
-        .glassEffect(.regular, in: .capsule)
+        .background(NyxColor.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(NyxColor.line, lineWidth: 1))
     }
 }
 
@@ -357,7 +398,7 @@ struct TagPill: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .medium))
+            .scaledFont(size: 10.5, weight: .medium)
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -372,7 +413,7 @@ struct IconBadge: View {
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: size * 0.42, weight: .semibold))
+            .scaledFont(size: size * 0.42, weight: .semibold)
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
@@ -387,9 +428,8 @@ struct SectionLabel: View {
     var text: String
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(1)
+        Text(text)
+            .scaledFont(size: 12, weight: .medium)
             .foregroundStyle(NyxColor.fg3)
     }
 }
@@ -401,10 +441,10 @@ struct EmptyNote: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 13))
+                .scaledFont(size: 13)
                 .foregroundStyle(NyxColor.fg3)
             Text(text)
-                .font(.system(size: 13))
+                .scaledFont(size: 13)
                 .foregroundStyle(NyxColor.fg3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -418,8 +458,8 @@ struct ErrorNote: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 12))
-            Text(text).font(.system(size: 12.5))
+                .scaledFont(size: 12)
+            Text(text).scaledFont(size: 12.5)
         }
         .foregroundStyle(NyxColor.crit)
         .padding(10)
@@ -438,11 +478,11 @@ struct InfoRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label)
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(NyxColor.fg3)
             Spacer(minLength: 8)
             Text(value.isEmpty ? "—" : value)
-                .font(.system(size: 12.5, weight: .medium, design: mono ? .monospaced : .default))
+                .scaledFont(size: 12.5, weight: .medium, design: mono ? .monospaced : .default)
                 .foregroundStyle(NyxColor.fg2)
                 .multilineTextAlignment(.trailing)
         }
@@ -467,14 +507,14 @@ enum HostGlyph {
 
     static func label(_ kind: String) -> String {
         switch kind {
-        case "proxmox": return "Proxmox"
-        case "physical": return "Physique"
-        case "vm": return "VM"
-        case "vps": return "VPS"
-        case "lxc", "ct": return "LXC"
-        case "oci": return "OCI"
-        case "internet": return "Internet"
-        case "probe": return "Sonde"
+        case "proxmox": return String(localized: "Proxmox")
+        case "physical": return String(localized: "Physique")
+        case "vm": return String(localized: "VM")
+        case "vps": return String(localized: "VPS")
+        case "lxc", "ct": return String(localized: "LXC")
+        case "oci": return String(localized: "OCI")
+        case "internet": return String(localized: "Internet")
+        case "probe": return String(localized: "Sonde")
         default: return kind.uppercased()
         }
     }

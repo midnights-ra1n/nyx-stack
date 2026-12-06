@@ -7,7 +7,7 @@
 //! that share its domain, so this works when Nyx and Proxmox do (`nyx.home.lan` and
 //! `pve.home.lan`), and otherwise the sign-in page of Proxmox appears as before.
 
-use crate::{auth::Session, ApiError, ApiResult, Core};
+use crate::{auth::{Person, Session}, ApiError, ApiResult, Core};
 use axum::{
     extract::{Query, State},
     http::{header, HeaderMap},
@@ -157,7 +157,7 @@ fn console_url(s: &Server, q: &HashMap<String, String>) -> Option<String> {
     Some(url.into())
 }
 
-async fn open_console(_: Session, State(core): State<Arc<Core>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {
+async fn open_console(_: Person, State(core): State<Arc<Core>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {
     let cfg = core.pb.setting("proxmox").await?.unwrap_or_default();
     let s = server(&cfg).map_err(ApiError::bad_request)?;
     let target = console_url(&s, &q).ok_or_else(|| ApiError::bad_request("unknown console"))?;

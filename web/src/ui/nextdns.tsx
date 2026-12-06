@@ -49,11 +49,13 @@ export function NextDns() {
 
 export const NextDnsPanel = ({ edit }: { edit?: any }) => <Panel title={t("NextDNS")} edit={edit}><NextDns /></Panel>
 
-export function NextDnsSettings() {
+/** `rewrites`: the manager's choice to keep its DNS records in the profile's rewrites. */
+export function NextDnsSettings({ rewrites }: { rewrites?: boolean }) {
   return (
     <SettingForm title={t("NextDNS")} setting="nextdns" needs={["api_key", "profile"]} fields={[
       { key: "api_key", label: "API key", type: "password", hint: "On my.nextdns.io, under Account, API." },
-      { key: "profile", label: "Profile ID", hint: "The code in the address of the profile, for example abc123." }]}>
+      { key: "profile", label: "Profile ID", hint: "The code in the address of the profile, for example abc123." },
+      ...(rewrites ? [{ key: "rewrites", label: "Sync the local DNS entries with the rewrites", type: "checkbox", hint: "Both ways: records kept in NextDNS (A, AAAA and CNAME) become its rewrites, and rewrites made in NextDNS become records here." }] : [])]}>
       <p className="text-fg2">{t("Shows the queries, the blocked queries and the most blocked domains of the profile. The calls come from this server, never from your browser.")}</p>
     </SettingForm>
   )

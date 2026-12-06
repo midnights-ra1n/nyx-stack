@@ -449,7 +449,27 @@ pub struct Wanted {
     pub kind: &'static str,
     pub severity: &'static str,
     pub message: String,
+    /// What it means or what to do, under the title of the notification. Not stored.
+    pub detail: String,
     pub host: String,
+}
+
+/// How long an incident lasted, for "Lasted {d}." in lang.rs.
+pub fn lasted(secs: i64) -> String {
+    let m = (secs.max(0) + 30) / 60;
+    match m {
+        0 => "less than a minute".into(),
+        1..=59 => format!("{m} min"),
+        60..=2879 => format!("{} h {:02} min", m / 60, m % 60),
+        _ => format!("{} days", m / 1440),
+    }
+}
+
+/// A time of day, with the date when it is not today: in the server's time zone.
+fn local_time(ts: i64) -> String {
+    use chrono::TimeZone;
+    let Some(t) = chrono::Local.timestamp_opt(ts, 0).single() else { return String::new() };
+    if t.date_naive() == chrono::Local::now().date_naive() { t.format("%H:%M").to_string() } else { t.format("%Y-%m-%d %H:%M").to_string() }
 }
 
 pub struct Applied {
@@ -621,10 +641,12 @@ impl App {
             self.lock().end_incident(&key, Utc::now().timestamp());
             let row = pb.update("alerts", &id, &json!({"open": false, "resolved_at": pb_date(Utc::now())})).await?;
             let (kind, msg, host) = (row["type"].as_str().unwrap_or("state"), row["message"].as_str().unwrap_or(&key), row["host"].as_str().unwrap_or(""));
-            notify::emit(&self.core, kind, "ok", &format!("Resolved: {msg}"), "", host).await;
+            let since = row["created"].as_str().and_then(|c| chrono::NaiveDateTime::parse_from_str(c.trim_end_matches('Z'), "%Y-%m-%d %H:%M:%S%.f").ok());
+            let detail = since.map(|t| format!("Lasted {}.", lasted(Utc::now().timestamp() - t.and_utc().timestamp()))).unwrap_or_default();
+            notify::emit(&self.core, kind, "ok", &format!("Back to normal: {msg}"), &detail, host).await;
         }
         for (w, existing) in changed {
-            let body = json!({"key": w.key, "type": w.kind, "severity": w.severity, "message": w.message, "host": w.host, "open": true});
+            let body = json!({"key": w.key, "type": w.kind, "severity": w.severity, "message": w.message, "detail": w.detail, "host": w.host, "open": true});
             let id = match existing {
                 Some(id) => pb.update("alerts", &id, &body).await?["id"].as_str().unwrap_or_default().to_string(),
                 None => pb.create("alerts", &body).await?["id"].as_str().unwrap_or_default().to_string(),
@@ -634,7 +656,7 @@ impl App {
                 st.open_incident(&w.key, w.severity, Utc::now().timestamp());
                 st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Utc::now()) });
             }
-            notify::emit(&self.core, w.kind, w.severity, &w.message, "", &w.host).await;
+            notify::emit(&self.core, w.kind, w.severity, &w.message, &w.detail, &w.host).await;
         }
         Ok(())
     }
@@ -676,13 +698,14 @@ impl App {
             return Ok(());
         }
         let now = Utc::now().timestamp();
-        let hosts: Vec<(String, String, bool)> = {
+        let hosts: Vec<(String, String, bool, i64)> = {
             let st = self.lock();
             // A host that never reported is pending installation, not down.
-            st.hosts.values().filter(|h| h.last_seen > 0).map(|h| (h.id.clone(), h.name.clone(), h.down_for_alerts(now))).collect()
+            st.hosts.values().filter(|h| h.last_seen > 0).map(|h| (h.id.clone(), h.name.clone(), h.down_for_alerts(now), h.last_seen)).collect()
         };
-        for (id, name, down) in hosts {
-            let wanted = down.then(|| Wanted { key: format!("offline:{id}"), kind: "state", severity: "crit", message: format!("{name} is not responding"), host: name.clone() });
+        for (id, name, down, seen) in hosts {
+            let detail = format!("No report from its agent since {}.", local_time(seen));
+            let wanted = down.then(|| Wanted { key: format!("offline:{id}"), kind: "state", severity: "crit", message: format!("{name} is not responding"), detail, host: name.clone() });
             self.reconcile(&format!("offline:{id}"), wanted.into_iter().collect()).await?;
         }
         Ok(())
@@ -979,56 +1002,58 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
     let held = |suffix: &str, value: f32, warn: f32, crit: f32| {
         held_level(value, warn, crit, open.get(&format!("host:{}:{suffix}", h.id)).map(|a| a.severity.as_str()))
     };
-    let mut push = |suffix: String, kind, severity: &'static str, message: String| {
+    let mut push = |suffix: String, kind, severity: &'static str, message: String, detail: String| {
         if severity != "ok" {
-            out.push(Wanted { key: format!("host:{}:{suffix}", h.id), kind, severity, message, host: h.name.clone() });
+            out.push(Wanted { key: format!("host:{}:{suffix}", h.id), kind, severity, message, detail, host: h.name.clone() });
         }
     };
+    let limits = format!("Warning from {:.0}%, critical from {:.0}%.", th.warn, th.crit);
     if a.on("cpu") {
         // The average of the window, once it is covered: one busy report is no alert.
         let recent: Vec<f32> = live.series.iter().filter(|p| p.t > now - CPU_WINDOW_S).map(|p| p.cpu).collect();
         if live.series.front().is_some_and(|p| p.t <= now - CPU_WINDOW_S + REPORT_INTERVAL_S as i64) && recent.len() >= 3 {
             let cpu = recent.iter().sum::<f32>() / recent.len() as f32;
-            push("cpu".into(), "state", held("cpu", cpu, th.warn, th.crit), format!("{}: CPU at {cpu:.0}% for 5 minutes", h.name));
+            push("cpu".into(), "state", held("cpu", cpu, th.warn, th.crit), format!("{}: CPU at {cpu:.0}% for 5 minutes", h.name), limits.clone());
         }
     }
     if a.on("mem") {
         let mem = pct(r.mem_used, r.mem_total);
-        push("mem".into(), "state", held("mem", mem, th.warn, th.crit), format!("{}: memory at {mem:.0}%", h.name));
+        push("mem".into(), "state", held("mem", mem, th.warn, th.crit), format!("{}: memory at {mem:.0}%", h.name), limits.clone());
     }
     if a.on("swap") && r.swap_total > 0 {
         let swap = pct(r.swap_used, r.swap_total);
-        push("swap".into(), "state", held("swap", swap, th.warn, th.crit), format!("{}: swap at {swap:.0}%", h.name));
+        push("swap".into(), "state", held("swap", swap, th.warn, th.crit), format!("{}: swap at {swap:.0}%", h.name), limits.clone());
     }
     for d in r.disks.iter().filter(|d| a.on("disk") && !a.ignores(&d.mount)) {
         let p = pct(d.used, d.total);
-        push(format!("disk:{}", d.mount), "state", held(&format!("disk:{}", d.mount), p, th.warn, th.crit), format!("{}: {} at {p:.0}%", h.name, d.mount));
+        push(format!("disk:{}", d.mount), "state", held(&format!("disk:{}", d.mount), p, th.warn, th.crit), format!("{}: {} {p:.0}% full", h.name, d.mount), limits.clone());
     }
     if let Some(t) = r.temp_c.filter(|_| a.on("temp")) {
-        push("temp".into(), "temperature", held("temp", t, th.temp_warn, th.temp_crit), format!("{}: {t:.0} °C", h.name));
+        push("temp".into(), "temperature", held("temp", t, th.temp_warn, th.temp_crit), format!("{}: temperature at {t:.0} °C", h.name), format!("Warning from {:.0} °C, critical from {:.0} °C.", th.temp_warn, th.temp_crit));
     }
     if a.on("reboot") && r.reboot_required {
-        push("reboot".into(), "update", "warn", format!("{}: restart required", h.name));
+        push("reboot".into(), "update", "warn", format!("{}: restart required", h.name), "A kernel or system library update waits for a restart.".into());
     }
     for v in live.vpn.iter().filter(|v| a.on("vpn") && !v.up && !a.ignores(&v.iface)) {
-        push(format!("vpn:{}", v.iface), "state", "warn", format!("{}: VPN {} ({}) is down", h.name, v.iface, v.kind));
+        push(format!("vpn:{}", v.iface), "state", "warn", format!("{}: VPN {} ({}) is down", h.name, v.iface, v.kind), "The tunnel carries no traffic.".into());
     }
     for c in live.containers.iter().filter(|c| a.on("containers") && !a.ignores(&c.name)) {
         if let Some((severity, what)) = container_problem(c) {
-            push(format!("ct:{}", c.name), "state", severity, format!("{}: container {} {what}", h.name, c.name));
+            push(format!("ct:{}", c.name), "state", severity, format!("{}: container {} {what}", h.name, c.name), format!("Its logs: docker logs {}", c.name));
         }
         // Only with an explicit limit: without one Docker reports the memory of the host.
         if c.mem_limit > 0 && c.mem_limit < r.mem_total {
             let (suffix, p) = (format!("ct:{}:mem", c.name), pct(c.mem_used, c.mem_limit));
-            push(suffix.clone(), "state", held(&suffix, p, th.warn, th.crit), format!("{}: container {} uses {p:.0}% of its memory limit", h.name, c.name));
+            push(suffix.clone(), "state", held(&suffix, p, th.warn, th.crit), format!("{}: container {} uses {p:.0}% of its memory limit", h.name, c.name), limits.clone());
         }
     }
     for d in live.smart.iter().filter(|d| a.on("smart") && !a.ignores(&d.device)) {
         let severity = match d.health { Health::Ok => "ok", Health::Warn => "warn", Health::Crit => "crit" };
-        push(format!("smart:{}", d.device), "smart", severity, format!("{}: {} {}", h.name, d.device, d.reason));
+        let advice = if severity == "crit" { "Back up its data and plan to replace it." } else { "The disk is wearing out: keep an eye on it." };
+        push(format!("smart:{}", d.device), "smart", severity, format!("{}: disk {}, {}", h.name, d.device, d.reason), advice.into());
     }
     for s in live.services.iter().filter(|s| a.on("services") && s.active == "failed" && !a.ignores(&s.name)) {
-        push(format!("svc:{}", s.name), "state", "warn", format!("{}: service {} failed ({})", h.name, s.name, s.result));
+        push(format!("svc:{}", s.name), "state", "warn", format!("{}: service {} failed ({})", h.name, s.name, s.result), format!("Its logs: journalctl -u {}", s.name));
     }
     out
 }
@@ -1036,6 +1061,15 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durations_read_as_people_say_them() {
+        assert_eq!(lasted(20), "less than a minute");
+        assert_eq!(lasted(12 * 60), "12 min");
+        assert_eq!(lasted(125 * 60), "2 h 05 min");
+        assert_eq!(lasted(30 * 3600), "30 h 00 min");
+        assert_eq!(lasted(50 * 3600), "2 days");
+    }
 
     fn host() -> Host {
         Host::from_record(&json!({"id": "h1", "name": "pve-01", "token": "t", "key": "k"}))

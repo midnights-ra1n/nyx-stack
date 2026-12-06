@@ -9,10 +9,10 @@ enum RangeChoice: String, CaseIterable, Hashable {
 
     var label: String {
         switch self {
-        case .hour: return "1 h"
-        case .day: return "24 h"
-        case .week: return "7 j"
-        case .month: return "30 j"
+        case .hour: return String(localized: "1 h")
+        case .day: return String(localized: "24 h")
+        case .week: return String(localized: "7 j")
+        case .month: return String(localized: "30 j")
         }
     }
 }
@@ -26,10 +26,19 @@ final class NyxStore {
         case loading, onboarding, login, ready
     }
 
-    // Session
+    // Session. Either server may be missing: Nyx runs with the monitor alone, the manager
+    // alone, or both.
     var phase: Phase = .loading
+    /// The monitor's address.
     var server: String = ""
     var managerServer: String = ""
+    /// Servers set here whose session is missing or that did not answer.
+    var signedOut: Set<ServerRole> = []
+    /// A server found on the network (the manager's link, the other default port) that still
+    /// needs a sign-in: the card that links it starts with this address.
+    var suggested: [ServerRole: String] = [:]
+    /// What failed when linking a server from its card.
+    var linkError: String?
     var email: String?
     var needsSetup = false
     var isDemo = false
@@ -48,11 +57,17 @@ final class NyxStore {
     var hostSeries: [String: [SeriesPoint]] = [:]
     var manager: ManagerOverview?
     var tasks: [NyxTask] = []
+    var hardware: [InventoryItem] = []
+    var virtuals: [InventoryItem] = []
+    /// A record to show above every tab: from a list, a scanned label or a `nyx://` link.
+    var openedItem: ItemRef?
 
     // Preferences
     var selectedRange: RangeChoice = .day
     var refreshSeconds: Int = 15
     var showSettings = false
+    /// The tab on screen; the overview's tiles and links move it.
+    var tab: AppTab = .overview
 
     @ObservationIgnored private var bootstrapped = false
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -77,8 +92,26 @@ final class NyxStore {
 
     // MARK: Clients
 
-    var api: NyxClient? { NyxClient(server) }
-    var managerAPI: NyxClient? { NyxClient(managerServer) }
+    var hasMonitor: Bool { !server.isEmpty && !signedOut.contains(.monitor) }
+    var hasManager: Bool { !managerServer.isEmpty && !signedOut.contains(.manager) }
+    var api: NyxClient? { hasMonitor ? NyxClient(server) : nil }
+    var managerAPI: NyxClient? { hasManager ? NyxClient(managerServer) : nil }
+    var hasAnyServer: Bool { !server.isEmpty || !managerServer.isEmpty }
+    /// Whether a server's screens are offered: set up here, signed in or not.
+    var showsMonitor: Bool { isDemo || !server.isEmpty }
+    var showsManager: Bool { isDemo || !managerServer.isEmpty }
+
+    func address(_ role: ServerRole) -> String {
+        role == .monitor ? server : managerServer
+    }
+
+    /// Files `url` as `role`; the other field loses it if it held the same address.
+    private func setAddress(_ role: ServerRole, _ url: String) {
+        if role == .monitor { server = url } else { managerServer = url }
+        if !url.isEmpty, address(role.other) == url { setAddress(role.other, "") }
+        defaults.set(server, forKey: Keys.server)
+        defaults.set(managerServer, forKey: Keys.manager)
+    }
 
     static func normalize(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,41 +131,51 @@ final class NyxStore {
             phase = .ready
             return
         }
-        guard !server.isEmpty else {
+        guard hasAnyServer else {
             phase = .onboarding
             return
         }
         await connect()
     }
 
+    /// Opens the saved servers with their sessions. An address saved in the wrong field (the
+    /// manager as the monitor) moves to the right one, and a missing server is looked for.
     func connect() async {
         errorMessage = nil
-        guard let client = api else {
-            phase = .onboarding
-            return
-        }
         phase = .loading
-        guard await client.health() else {
-            phase = .login
-            errorMessage = "Impossible de joindre \(server). Vérifiez l'adresse et le réseau."
+        var found: [ServerRole: String] = [:]
+        var out: Set<ServerRole> = []
+        for slot in ServerRole.allCases {
+            let url = address(slot)
+            guard !url.isEmpty, let client = NyxClient(url) else { continue }
+            guard await client.health() else {
+                out.insert(slot)
+                errorMessage = String(localized: "Impossible de joindre \(url). Vérifiez l'adresse et le réseau.")
+                continue
+            }
+            guard let status = try? await client.status(), status.email != nil else {
+                out.insert(slot)
+                continue
+            }
+            email = status.email
+            found[await client.role() ?? slot] = url
+        }
+        for (role, url) in found {
+            setAddress(role, url)
+            out.remove(role)
+        }
+        signedOut = out.filter { !address($0).isEmpty }
+        guard !found.isEmpty else {
+            phase = hasAnyServer ? .login : .onboarding
             return
         }
-        do {
-            let status = try await client.status()
-            needsSetup = status.needsSetup ?? false
-            email = status.email
-            if status.email != nil {
-                phase = .ready
-                await refresh()
-            } else {
-                phase = .login
-            }
-        } catch {
-            phase = .login
-            errorMessage = error.localizedDescription
-        }
+        await joinMissing(email: email ?? "", password: nil)
+        phase = .ready
+        await refresh()
     }
 
+    /// Signs in to the address typed, whichever server it is, then to the other one when it
+    /// can be found and the same account opens it.
     func signIn(server rawServer: String, email rawEmail: String, password: String) async {
         errorMessage = nil
         let normalized = Self.normalize(rawServer)
@@ -143,16 +186,22 @@ final class NyxStore {
         isBusy = true
         defer { isBusy = false }
         guard await client.health() else {
-            errorMessage = "Aucune réponse de \(normalized). Le serveur est-il allumé ?"
+            errorMessage = String(localized: "Aucune réponse de \(normalized). Le serveur est-il allumé ?")
             return
         }
+        let login = rawEmail.trimmingCharacters(in: .whitespaces)
         do {
-            let status = try await client.login(email: rawEmail.trimmingCharacters(in: .whitespaces), password: password)
-            server = normalized
-            defaults.set(normalized, forKey: Keys.server)
-            email = status.email ?? rawEmail
+            let status = try await client.login(email: login, password: password)
+            guard let role = await client.role() else {
+                errorMessage = String(localized: "Ce serveur répond mais n'est ni un monitoring ni un manager Nyx.")
+                return
+            }
+            setAddress(role, normalized)
+            signedOut.remove(role)
+            email = status.email ?? login
             isDemo = false
             defaults.set(false, forKey: Keys.demo)
+            await joinMissing(email: login, password: password)
             phase = .ready
             await refresh()
         } catch {
@@ -160,11 +209,89 @@ final class NyxStore {
         }
     }
 
+    /// Looks for the server that is missing or signed out: the address already saved, the
+    /// monitor the manager is linked to, then the other default port of the same machine.
+    /// One that opens with the session or the password is linked; one that does not is
+    /// suggested in its card.
+    private func joinMissing(email: String, password: String?) async {
+        for role in ServerRole.allCases where address(role).isEmpty || signedOut.contains(role) {
+            var candidates: [String] = []
+            if !address(role).isEmpty { candidates.append(address(role)) }
+            if role == .monitor, let manager = managerAPI, let link = await manager.linkedMonitor() {
+                candidates.append(Self.normalize(link))
+            }
+            for known in [server, managerServer] where !known.isEmpty && !signedOut.contains(known == server ? .monitor : .manager) {
+                if let sibling = NyxClient.sibling(of: known) { candidates.append(sibling) }
+            }
+            for url in candidates where url != address(role.other) {
+                guard let client = NyxClient(url), await client.health() else { continue }
+                var open = (try? await client.status())?.email != nil
+                if !open, let password, !email.isEmpty {
+                    open = (try? await client.login(email: email, password: password)) != nil
+                }
+                guard open else {
+                    if suggested[role] == nil { suggested[role] = url }
+                    continue
+                }
+                if await client.role() == role {
+                    setAddress(role, url)
+                    signedOut.remove(role)
+                    suggested[role] = nil
+                    break
+                }
+            }
+        }
+    }
+
+    /// The card of a missing server: its address, and the account when it is not the same.
+    func link(_ role: ServerRole, address raw: String, email rawEmail: String, password: String) async {
+        linkError = nil
+        let url = Self.normalize(raw)
+        guard let client = NyxClient(url) else {
+            linkError = "Adresse invalide. Exemple : http://192.168.1.10:\(role == .monitor ? 8081 : 8082)"
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        guard await client.health() else {
+            linkError = String(localized: "Aucune réponse de \(url). Le serveur est-il allumé ?")
+            return
+        }
+        if (try? await client.status())?.email == nil {
+            guard !password.isEmpty else {
+                linkError = String(localized: "Saisissez le mot de passe de ce serveur.")
+                return
+            }
+            do {
+                _ = try await client.login(email: rawEmail.trimmingCharacters(in: .whitespaces), password: password)
+            } catch {
+                linkError = error.localizedDescription
+                return
+            }
+        }
+        guard let actual = await client.role() else {
+            linkError = String(localized: "Ce serveur répond mais n'est ni un monitoring ni un manager Nyx.")
+            return
+        }
+        guard actual == role else {
+            linkError = String(localized: "Cette adresse est celle du \(actual.label), pas du \(role.label).")
+            return
+        }
+        setAddress(role, url)
+        signedOut.remove(role)
+        suggested[role] = nil
+        await refresh()
+    }
+
     func signOut() async {
-        if !isDemo, let api { await api.logout() }
-        NyxClient.clearCookies(for: URL(string: Self.normalize(server)))
+        if !isDemo {
+            for client in [NyxClient(server), NyxClient(managerServer)].compactMap({ $0 }) { await client.logout() }
+        }
+        for url in [server, managerServer] where !url.isEmpty {
+            NyxClient.clearCookies(for: URL(string: url))
+        }
         reset()
-        phase = server.isEmpty ? .onboarding : .login
+        phase = hasAnyServer ? .login : .onboarding
     }
 
     func enterDemo() {
@@ -179,20 +306,21 @@ final class NyxStore {
         isDemo = false
         defaults.set(false, forKey: Keys.demo)
         reset()
-        if server.isEmpty {
-            phase = .onboarding
-        } else {
+        if hasAnyServer {
             await connect()
+        } else {
+            phase = .onboarding
         }
     }
 
+    /// From Settings: the two addresses as typed. `connect` files each by what it is.
     func saveConnection(server rawServer: String, manager rawManager: String) async {
-        let clean = Self.normalize(rawServer)
-        let cleanManager = Self.normalize(rawManager)
-        server = clean
-        managerServer = cleanManager
-        defaults.set(clean, forKey: Keys.server)
-        defaults.set(cleanManager, forKey: Keys.manager)
+        server = Self.normalize(rawServer)
+        managerServer = Self.normalize(rawManager)
+        if server == managerServer { managerServer = "" }
+        defaults.set(server, forKey: Keys.server)
+        defaults.set(managerServer, forKey: Keys.manager)
+        suggested = [:]
         isDemo = false
         defaults.set(false, forKey: Keys.demo)
         await connect()
@@ -220,9 +348,15 @@ final class NyxStore {
         hostSeries = [:]
         manager = nil
         tasks = []
+        hardware = []
+        virtuals = []
+        openedItem = nil
         email = nil
         lastUpdated = nil
         errorMessage = nil
+        linkError = nil
+        signedOut = []
+        suggested = [:]
         WidgetBridge.clear()
     }
 
@@ -234,51 +368,82 @@ final class NyxStore {
             lastUpdated = Date()
             return
         }
-        guard let api else { return }
         isLoading = true
         defer { isLoading = false }
+        errorMessage = nil
+        // Side by side: one slow server does not hold the other back.
+        async let monitor: Void = refreshMonitor()
+        async let manager: Void = refreshManager()
+        _ = await (monitor, manager)
+        lastUpdated = Date()
+        if !hasMonitor && !hasManager {
+            reset()
+            phase = .login
+            errorMessage = String(localized: "Session expirée. Reconnectez-vous.")
+        }
+    }
+
+    private func refreshMonitor() async {
+        guard let api else {
+            overview = nil
+            hosts = []
+            probes = []
+            mapNodes = []
+            alerts = []
+            fleetSeries = []
+            return
+        }
         do {
             async let overviewTask: Overview = api.get("/api/overview")
             async let hostsTask: [Host] = api.get("/api/hosts")
             async let probesTask: [Probe] = api.get("/api/probes")
             async let mapTask: [MapNode] = api.get("/api/map")
             let (freshOverview, freshHosts, freshProbes, freshMap) = try await (overviewTask, hostsTask, probesTask, mapTask)
-
             overview = freshOverview
             hosts = merge(freshHosts, into: hosts)
             probes = freshProbes
             mapNodes = freshMap
-            errorMessage = nil
-            lastUpdated = Date()
-
             if let list: AlertList = try? await api.get("/api/c/alerts?filter=open%3Dtrue&sort=-created&perPage=20") {
                 alerts = list.items
             }
             WidgetBridge.update(overview: overview, hosts: hosts, alerts: alerts, probes: probes)
-            if let mclient = managerAPI {
-                if let fresh: ManagerOverview = try? await mclient.get("/api/overview") { manager = fresh }
-                if let fresh: [NyxTask] = try? await mclient.get("/api/tasks") { tasks = fresh }
-            } else {
-                manager = nil
-                tasks = []
-            }
             await refreshSeries()
-        } catch let error as NyxAPIError {
-            if case .unauthorized = error {
-                await handleUnauthorized()
-            } else {
-                errorMessage = error.localizedDescription
-            }
+        } catch NyxAPIError.unauthorized {
+            signedOut.insert(.monitor)
+            NyxClient.clearCookies(for: URL(string: server))
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func handleUnauthorized() async {
-        NyxClient.clearCookies(for: URL(string: Self.normalize(server)))
-        reset()
-        phase = .login
-        errorMessage = "Session expirée. Reconnectez-vous."
+    private func refreshManager() async {
+        guard let client = managerAPI else {
+            manager = nil
+            tasks = []
+            hardware = []
+            virtuals = []
+            return
+        }
+        do {
+            async let overviewTask: ManagerOverview = client.get("/api/overview")
+            async let tasksTask: [NyxTask] = client.get("/api/tasks")
+            async let hardwareTask: InventoryList = client.get("/api/c/hardware?sort=name&perPage=500")
+            async let virtualTask: InventoryList = client.get("/api/c/virtual_assets?sort=name&perPage=500")
+            let (freshOverview, freshTasks, freshHardware, freshVirtual) = try await (overviewTask, tasksTask, hardwareTask, virtualTask)
+            manager = freshOverview
+            tasks = freshTasks
+            hardware = freshHardware.items
+            virtuals = freshVirtual.items
+        } catch NyxAPIError.unauthorized {
+            signedOut.insert(.manager)
+            manager = nil
+            tasks = []
+            hardware = []
+            virtuals = []
+            NyxClient.clearCookies(for: URL(string: managerServer))
+        } catch {
+            errorMessage = errorMessage ?? error.localizedDescription
+        }
     }
 
     /// A fresh list loses the detail of the host currently open; keep what was read.
@@ -332,6 +497,53 @@ final class NyxStore {
         await loadHostSeries(id)
     }
 
+    // MARK: Inventory
+
+    func items(_ kind: InventoryKind) -> [InventoryItem] {
+        kind == .hardware ? hardware : virtuals
+    }
+
+    func item(_ ref: ItemRef) -> InventoryItem? {
+        items(ref.kind).first { $0.id == ref.recordID }
+    }
+
+    /// The record, fresh from the manager; the listed copy in the demo.
+    func fetchItem(_ ref: ItemRef) async throws -> InventoryItem {
+        if isDemo, let item = item(ref) { return item }
+        guard let client = managerAPI else { throw NyxAPIError.unauthorized }
+        return try await client.get("/api/c/\(ref.kind.collection)/\(ref.recordID)")
+    }
+
+    /// The record's page on the manager, as its label's QR code holds it.
+    func webURL(_ ref: ItemRef) -> URL? {
+        guard !managerServer.isEmpty else { return nil }
+        return URL(string: "\(managerServer)/\(ref.kind.webPath)/\(ref.recordID)")
+    }
+
+    /// Opens a scanned label or a `nyx://` link; false when it names no record.
+    @discardableResult
+    func open(_ url: URL) -> Bool {
+        guard let ref = NyxLink.item(from: url) else { return false }
+        openedItem = ref
+        return true
+    }
+
+    /// The monitored host that is this record, by name or hostname, when the servers are linked.
+    func host(for item: InventoryItem) -> Host? {
+        let names = [item["name"], item["hostname"]].map { $0.lowercased() }.filter { !$0.isEmpty }
+        return hosts.first { names.contains($0.name.lowercased()) }
+    }
+
+    /// The guests that run on a device, by the name in their "Runs on" field.
+    func guests(of item: InventoryItem) -> [InventoryItem] {
+        let name = item["name"].lowercased()
+        return virtuals.filter { $0["parent"].lowercased() == name }
+    }
+
+    func device(named name: String) -> InventoryItem? {
+        hardware.first { $0["name"].lowercased() == name.lowercased() }
+    }
+
     // MARK: Actions
 
     func setTask(_ task: NyxTask, done: Bool) async {
@@ -379,6 +591,8 @@ final class NyxStore {
         WidgetBridge.update(overview: overview, hosts: hosts, alerts: alerts, probes: probes)
         manager = Demo.manager
         tasks = Demo.tasks
+        hardware = Demo.hardware
+        virtuals = Demo.virtuals
         fleetSeries = Demo.fleetSeries(range: selectedRange, seed: 1)
         hostSeries = Dictionary(uniqueKeysWithValues: hosts.map { ($0.id, Demo.hostSeries($0, range: selectedRange)) })
         email = "vous@homelab.local"

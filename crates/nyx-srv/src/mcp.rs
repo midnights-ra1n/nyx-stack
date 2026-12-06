@@ -1,7 +1,7 @@
 //! Read-only MCP server (Streamable HTTP, JSON responses, no SSE stream), HTTPS
 //! only. Each role supplies its tools; tokens are stored hashed.
 
-use crate::{auth::Session, pb_date, pb_quote, random_hex, ApiError, ApiResult, Core};
+use crate::{auth::Person, pb_date, pb_quote, random_hex, ApiError, ApiResult, Core};
 use axum::{
     extract::{Path, State},
     Extension,
@@ -112,7 +112,7 @@ struct NewToken {
     name: String,
 }
 
-async fn create_token(_: Session, State(core): State<Arc<Core>>, Json(b): Json<NewToken>) -> ApiResult<Json<Value>> {
+async fn create_token(_: Person, State(core): State<Arc<Core>>, Json(b): Json<NewToken>) -> ApiResult<Json<Value>> {
     // Behind the relay, `nyx-mcp` seals the calls: no HTTPS address of its own needed.
     if !core.https_enabled() && core.env.relay_url.is_none() {
         return Err(ApiError::bad_request("MCP needs an https:// NYX_PUBLIC_URL or the Cloudflare relay"));

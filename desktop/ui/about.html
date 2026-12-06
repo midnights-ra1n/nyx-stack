@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-t>About Nyx</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="common.js" defer></script>
+  <script src="about.js" defer></script>
+</head>
+<body class="about">
+  <main>
+    <header class="hero">
+      <svg class="mark" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+        <rect class="tile" width="64" height="64" rx="18" fill="#0e1319"/>
+        <path class="edge" pathLength="1" fill="none" stroke-width="1.5" d="M18 .75H46A17.25 17.25 0 0 1 63.25 18V46A17.25 17.25 0 0 1 46 63.25H18A17.25 17.25 0 0 1 .75 46V18A17.25 17.25 0 0 1 18 .75Z"/>
+        <g transform="translate(32 32) scale(0.85) rotate(-45)" fill="#e38b4f" stroke="#e38b4f" stroke-width="1.5" stroke-linejoin="round">
+          <path class="half a" d="M-14 -2 A11 11 0 0 1 -3 -13 H16 L27 -2 Z"/>
+          <path class="half b" d="M14 2 A11 11 0 0 1 3 13 H-16 L-27 2 Z"/>
+        </g>
+      </svg>
+      <div>
+        <h1>Nyx</h1>
+        <p data-t>Monitoring and manager for the homelab</p>
+        <p class="pills"><span class="pill accent" id="version"></span><span class="pill" id="channel"></span></p>
+      </div>
+      <div class="hero-actions">
+        <div class="actions">
+          <button type="button" class="quiet" id="copy" data-t>Copy the details</button>
+          <button type="button" id="check" data-t>Check for updates</button>
+        </div>
+        <p class="status" role="status" hidden></p>
+        <button type="button" class="quiet" id="install" hidden data-t>Install and restart</button>
+      </div>
+    </header>
+
+    <div class="cards">
+      <section>
+        <h2 data-t>Servers</h2>
+        <ul class="rows" id="servers"></ul>
+        <p class="note" id="mismatch" hidden></p>
+      </section>
+
+      <section>
+        <h2 data-t>This app</h2>
+        <ul class="rows plain" id="facts"></ul>
+      </section>
+    </div>
+
+    <nav class="links rise-late">
+      <button type="button" data-link="repo" data-t>Source code</button>
+      <button type="button" data-link="docs" data-t>Documentation</button>
+      <button type="button" data-link="releases" data-t>What's new</button>
+      <button type="button" data-link="issues" data-t>Report a problem</button>
+      <button type="button" data-link="license" data-t>Licence</button>
+      <button type="button" data-link="thirdparty" data-t>Third-party components</button>
+    </nav>
+
+    <p class="foot rise-late" data-t>Free software under the GPL-3.0-or-later licence.</p>
+    <p class="foot rise-late" data-t>No telemetry, no account, no third-party service: Nyx talks to your servers, and to GitHub for its updates.</p>
+  </main>
+</body>
+</html>

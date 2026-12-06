@@ -312,6 +312,21 @@ enum Demo {
         NyxTask(id: "t5", title: "Nettoyer les logs du NAS", description: "", due: dateString(days: -2), done: true, status: "done", tags: "maintenance"),
     ]
 
+    static let hardware: [InventoryItem] = [
+        InventoryItem(["id": "hwpve01", "name": "pve-01", "category": "Server", "status": "In service", "manufacturer": "Minisforum", "model": "MS-01", "serial": "MS01-2409-1183", "location": "Rack", "cpu": "Intel Core i9-12900H", "ram": "96 GB DDR5", "storage": "2 × 2 TB NVMe", "ports": "2 × 10 GbE SFP+, 2 × 2.5 GbE", "firmware": "Proxmox VE 9", "mgmt_ip": "192.168.1.10", "purchased_at": "2024-09-14 00:00:00.000Z", "warranty_until": "2026-09-14 00:00:00.000Z", "price": "689", "supplier": "Amazon", "tags": "prod,proxmox"]),
+        InventoryItem(["id": "hwnas01", "name": "nas-01", "category": "NAS", "status": "In service", "manufacturer": "Synology", "model": "DS923+", "serial": "2310QZR0042", "location": "Rack", "ram": "32 GB DDR4 ECC", "storage": "4 × 8 TB HDD", "firmware": "DSM 7", "mgmt_ip": "192.168.1.20", "warranty_until": "2028-03-01 00:00:00.000Z", "tags": "stockage"]),
+        InventoryItem(["id": "hwsw01", "name": "sw-core", "category": "Switch", "status": "In service", "manufacturer": "MikroTik", "model": "CRS326-24G-2S+", "ports": "24 × 1 GbE, 2 × SFP+", "mgmt_ip": "192.168.1.2", "location": "Rack"]),
+        InventoryItem(["id": "hwfw01", "name": "fw-01", "category": "Firewall", "status": "In service", "manufacturer": "Protectli", "model": "VP2420", "firmware": "OPNsense", "mgmt_ip": "192.168.1.1", "location": "Rack"]),
+        InventoryItem(["id": "hwups01", "name": "ups-01", "category": "UPS", "status": "Spare", "manufacturer": "APC", "model": "Back-UPS 900", "power": "900 VA / 540 W", "location": "Garage"]),
+    ]
+
+    static let virtuals: [InventoryItem] = [
+        InventoryItem(["id": "vaweb01", "name": "web-01", "type": "container", "parent": "pve-01", "ip": "192.168.1.21", "status": "running", "vcpu": "2", "ram_mb": "1024", "disk_gb": "16", "vmid": "110", "pve_node": "pve-01"]),
+        InventoryItem(["id": "vadb01", "name": "db-01", "type": "container", "parent": "pve-01", "ip": "192.168.1.22", "status": "running", "vcpu": "4", "ram_mb": "4096", "disk_gb": "64", "vmid": "111", "pve_node": "pve-01"]),
+        InventoryItem(["id": "vaha01", "name": "ha-01", "type": "vm", "parent": "pve-01", "ip": "192.168.1.25", "status": "running", "vcpu": "2", "ram_mb": "4096", "disk_gb": "32", "vmid": "202", "pve_node": "pve-01"]),
+        InventoryItem(["id": "vajf01", "name": "jellyfin", "type": "docker", "parent": "nas-01", "image": "jellyfin/jellyfin:latest", "status": "running"]),
+    ]
+
     static let manager: ManagerOverview = ManagerOverview(
         categories: [
             InventoryCategory(name: "Serveurs", total: 4, inService: 4),

@@ -169,11 +169,20 @@ function ServiceForm({ url, onChange }: { url: string; onChange: (url: string) =
 
 /* ---------- What a message says: a visual layout, or templates written by hand ---------- */
 
-export interface Design { title: string; icon: boolean; count: boolean; header: string; footer: string; parts: [string, boolean][]; sep: string; group: string; order: string; limit: number }
+export interface Design {
+  title: string; icon: boolean; count: boolean; header: string; footer: string; parts: [string, boolean][]; sep: string; group: string; order: string; limit: number
+  /** The event's own title when there is one; the count by severity after the name. Missing: on. */
+  single?: boolean; summary?: boolean
+  /** The emoji of each severity; empty or missing: the coloured dot. */
+  emoji?: Partial<Record<Severity, string>>
+}
+type Severity = "crit" | "warn" | "info" | "ok"
+const SEVERITY_EMOJI: [Severity, string, string][] = [["crit", "Critical", "🔴"], ["warn", "Warning", "🟠"], ["info", "Info", "🔵"], ["ok", "Resolved", "🟢"]]
 
 // Each event is a card in the colour of its severity. Where each part goes in it; the server
 // turns the layout into templates (notify.rs, design_templates).
 const PARTS: Record<string, { label: string; zone: "card" | "small" }> = {
+  severity_icon: { label: "Severity emoji before each event", zone: "card" },
   type_icon: { label: "Event type icon before the title", zone: "card" },
   message: { label: "Details under the title", zone: "card" },
   host: { label: "Host, when the title does not name it", zone: "small" },
@@ -183,7 +192,8 @@ const PARTS: Record<string, { label: string; zone: "card" | "small" }> = {
 }
 export const DEFAULT_DESIGN: Design = {
   title: "Nyx", icon: true, count: true, header: "", footer: "",
-  parts: [["type_icon", false], ["message", true], ["host", true], ["type", true], ["when", true], ["severity", false]],
+  single: true, summary: true,
+  parts: [["severity_icon", true], ["type_icon", false], ["message", true], ["host", true], ["type", true], ["when", true], ["severity", false]],
   sep: " · ", group: "", order: "worst", limit: 0,
 }
 /** Layouts saved before cards had a severity icon on each line: they start from the default parts. */
@@ -192,8 +202,11 @@ const SEPARATORS = [" · ", " — ", " | ", " : "]
 
 function DesignEditor({ d, onChange }: { d: Design; onChange: (d: Design) => void }) {
   const set = (patch: Partial<Design>) => onChange({ ...d, ...patch })
-  const toggle = (k: string, on: boolean) => set({ parts: d.parts.map((p) => (p[0] === k ? [k, on] : p)) })
-  const isOn = (k: string) => d.parts.some(([p, v]) => p === k && v)
+  const has = (k: string) => d.parts.some(([p]) => p === k)
+  const toggle = (k: string, on: boolean) => set({ parts: has(k) ? d.parts.map((p) => (p[0] === k ? [k, on] : p)) : [[k, on], ...d.parts] })
+  // Layouts saved before the severity emoji show it, as the server does.
+  const isOn = (k: string) => d.parts.some(([p, v]) => p === k && v) || (k === "severity_icon" && !has(k))
+  const emoji = (s: Severity, v: string) => set({ emoji: { ...d.emoji, [s]: v } })
   const small = d.parts.flatMap(([k, on], i) => (PARTS[k]?.zone === "small" ? [{ k, on, i }] : []))
   const move = (j: number, by: number) => {
     const parts = [...d.parts]
@@ -204,14 +217,22 @@ function DesignEditor({ d, onChange }: { d: Design; onChange: (d: Design) => voi
   return (
     <div className="flex flex-col gap-4">
       <Input label="Title" value={d.title} onChange={(e) => set({ title: e.target.value })} />
-      <div className="flex flex-wrap gap-x-6">
+      <div className="flex flex-col">
         <Check label="Worst severity icon" checked={d.icon} onChange={(e) => set({ icon: e.target.checked })} />
-        <Check label="Number of events" checked={d.count} onChange={(e) => set({ count: e.target.checked })} />
+        <Check label="The event's own title when there is only one" checked={d.single !== false} onChange={(e) => set({ single: e.target.checked })} />
+        <Check label="Count by severity, as in 2 critical, 1 resolved" checked={d.summary !== false} onChange={(e) => set({ summary: e.target.checked })} />
+        <Check label="Number of events" checked={d.count} disabled={d.summary !== false} onChange={(e) => set({ count: e.target.checked })} />
       </div>
+      <fieldset>
+        <legend className="mb-1 text-[13px] text-fg2">{t("Emoji of each severity")}</legend>
+        <div className="grid grid-cols-4 gap-3 max-sm:grid-cols-2">
+          {SEVERITY_EMOJI.map(([s, label, dot]) => <Input key={s} label={label} value={d.emoji?.[s] ?? ""} placeholder={dot} maxLength={8} onChange={(e) => emoji(s, e.target.value)} />)}
+        </div>
+      </fieldset>
       <fieldset>
         <legend className="mb-1 text-[13px] text-fg2">{t("Each event is a card in the colour of its severity, its title in bold")}</legend>
         <div className="flex flex-col">
-          {d.parts.filter(([k]) => PARTS[k]?.zone === "card").map(([k]) => <Check key={k} label={PARTS[k].label} checked={isOn(k)} onChange={(e) => toggle(k, e.target.checked)} />)}
+          {Object.keys(PARTS).filter((k) => PARTS[k].zone === "card").map((k) => <Check key={k} label={PARTS[k].label} checked={isOn(k)} onChange={(e) => toggle(k, e.target.checked)} />)}
         </div>
       </fieldset>
       <fieldset>
@@ -288,7 +309,7 @@ function ChannelEditor({ row, onDone }: { row: any | null; onDone: () => void })
             <>
               <Input label="Title template" value={f.title_tpl} placeholder="{{ icon }} Nyx: {{ count }} events" onChange={(e) => setF({ ...f, title_tpl: e.target.value })} />
               <TextArea label="Body template" rows={10} value={f.body_tpl} onChange={(e) => setF({ ...f, body_tpl: e.target.value })} placeholder={"{% for e in events %}::: {{ e.severity }}\n**{{ e.title }}**\n-# {{ e.when }}\n{% endfor %}"}
-                hint="Variables: count, crit, warn, icon (worst severity), hosts, lang, events (title, message, host, type, type_label, type_icon, severity, severity_label, icon, rank, when, time, created). A line ::: crit, warn, info or ok opens a card in that colour and ::: alone closes it. In a card, a first line in **bold** is its title and lines starting with -# are small print." />
+                hint="Variables: count, crit, warn, icon (worst severity), worst, summary (count by severity), hosts, lang, events (title, message, host, type, type_label, type_icon, severity, severity_label, icon, rank, when, time, created). A line ::: crit, warn, info or ok opens a card in that colour and ::: alone closes it. In a card, a first line in **bold** is its title and lines starting with -# are small print." />
             </>
           )}
         </div>

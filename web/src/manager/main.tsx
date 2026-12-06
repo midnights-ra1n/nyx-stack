@@ -9,6 +9,7 @@ import { Cabling, Dns } from "./network"
 import { Labels, PublicPage, RunbookRecord, Runbooks } from "./records"
 import { Ipam, SubnetPage } from "./ipam"
 import { NetworkMap } from "./map"
+import { OpenInApp } from "./openinapp"
 import { Overview } from "./overview"
 import { Racks } from "./racks"
 import { Settings } from "./settings"
@@ -100,4 +101,4 @@ function useNav(): NavConfig {
 // A shared link opens without signing in; the token is the whole path after /s/.
 const open = (path: string) => (path.startsWith("/s/") ? <PublicPage token={path.slice(3)} /> : null)
 
-mount(<App name="Nyx Manager" useNav={useNav} route={route} customizable open={open} />)
+mount(<><App name="Nyx Manager" useNav={useNav} route={route} customizable open={open} /><OpenInApp /></>)

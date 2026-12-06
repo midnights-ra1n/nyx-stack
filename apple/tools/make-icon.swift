@@ -4,9 +4,9 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// Draws the Nyx app icon from the SVG mark: an orange tile with a dark waveform on it.
-// The mark stays opaque: iOS rejects nothing, but a transparent symbol turns into a hole
-// in the Home Screen, which is not what the brand asks for.
+// Draws the Nyx app icon: a #0e1319 tile carrying two offset half-capsules on the diagonal,
+// in the accent orange #e38b4f. Same geometry as nyx-app-icon.svg and NyxMark (GlassKit.swift).
+// The image stays opaque and square: iOS applies the rounded mask itself.
 let size = 1024
 let s = CGFloat(size) / 64
 
@@ -24,54 +24,41 @@ guard let space = CGColorSpace(name: CGColorSpace.sRGB),
     exit(1)
 }
 
-func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-    CGPoint(x: x * s, y: (64 - y) * s)
-}
-
-let colors = [
-    CGColor(srgbRed: 0.949, green: 0.596, blue: 0.373, alpha: 1),
-    CGColor(srgbRed: 0.745, green: 0.404, blue: 0.196, alpha: 1),
-] as CFArray
-if let gradient = CGGradient(colorsSpace: space, colors: colors, locations: [0, 1]) {
-    ctx.drawLinearGradient(
-        gradient,
-        start: CGPoint(x: 0, y: CGFloat(size)),
-        end: CGPoint(x: CGFloat(size), y: 0),
-        options: []
+func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
+    CGColor(
+        srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+        green: CGFloat((hex >> 8) & 0xFF) / 255,
+        blue: CGFloat(hex & 0xFF) / 255,
+        alpha: alpha
     )
 }
 
-// A soft sheen, as on the mark: light at the top, a shadow at the bottom.
-let sheen = [
-    CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.20),
-    CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.0),
-    CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.13),
-] as CFArray
-if let gradient = CGGradient(colorsSpace: space, colors: sheen, locations: [0, 0.55, 1]) {
-    ctx.drawLinearGradient(
-        gradient,
-        start: CGPoint(x: 0, y: CGFloat(size)),
-        end: CGPoint(x: 0, y: 0),
-        options: []
-    )
-}
+ctx.setFillColor(color(0x0E1319))
+ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
-// The waveform, drawn in the dark slate of the interface on top of the orange tile.
-ctx.setBlendMode(.normal)
-ctx.setLineWidth(5 * s)
-ctx.setLineCap(.round)
+// SVG space from here: 64 units, y growing downwards.
+ctx.translateBy(x: 0, y: CGFloat(size))
+ctx.scaleBy(x: s, y: -s)
+ctx.translateBy(x: 32, y: 32)
+ctx.scaleBy(x: 0.85, y: 0.85)
+ctx.rotate(by: -.pi / 4)
+
+// Each half: a quarter-round end, a flat side along the gap, a 45° cut at the other end.
+let glyph = CGMutablePath()
+glyph.move(to: CGPoint(x: -14, y: -2))
+glyph.addRelativeArc(center: CGPoint(x: -3, y: -2), radius: 11, startAngle: .pi, delta: .pi / 2)
+glyph.addLine(to: CGPoint(x: 16, y: -13))
+glyph.addLine(to: CGPoint(x: 27, y: -2))
+glyph.closeSubpath()
+glyph.addPath(glyph, transform: CGAffineTransform(rotationAngle: .pi))
+
+let orange = color(0xE38B4F)
+ctx.setFillColor(orange)
+ctx.setStrokeColor(orange)
+ctx.setLineWidth(1.5)
 ctx.setLineJoin(.round)
-ctx.setStrokeColor(CGColor(srgbRed: 0.043, green: 0.059, blue: 0.082, alpha: 1))
-ctx.beginPath()
-ctx.move(to: point(10, 36))
-ctx.addLine(to: point(21, 36))
-ctx.addLine(to: point(27, 19))
-ctx.addLine(to: point(35, 47))
-ctx.addLine(to: point(40, 32))
-ctx.addLine(to: point(46, 32))
-ctx.strokePath()
-ctx.fillEllipse(in: CGRect(x: (55 - 3.5) * s, y: (64 - 32 - 3.5) * s, width: 7 * s, height: 7 * s))
-ctx.setBlendMode(.normal)
+ctx.addPath(glyph)
+ctx.drawPath(using: .fillStroke)
 
 guard let image = ctx.makeImage() else {
     FileHandle.standardError.write(Data("cannot make image\n".utf8))

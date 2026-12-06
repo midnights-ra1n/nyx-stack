@@ -3,7 +3,7 @@ import { fmt, markUrl } from "./lib"
 import { t } from "./i18n"
 
 /** A digest as the server renders it (notify.rs, `parse` and `compose`). */
-export interface Card { severity: string; title: string; lines: string[]; small: string[] }
+export interface Card { severity: string; icon: string; title: string; lines: string[]; small: string[] }
 export interface Rendered { title: string; head: string[]; cards: Card[]; tail: string[]; plain: string; email?: string | null; title_tpl: string; body_tpl: string }
 
 interface Chat { label: string; bg: string; text: string; meta: string; bubble?: string }
@@ -20,7 +20,7 @@ const LOOK_OF: Record<string, string> = { smtp: "email", discord: "discord", sla
 
 // As the server sends them: the interface's colours on Discord and in mails, an icon elsewhere.
 const COLOR: Record<string, string> = { crit: "#fb909e", warn: "#f2cf6d", info: "#87d7f7", ok: "#91e3ae" }
-const ICON: Record<string, string> = { crit: "🔴", warn: "🟠", ok: "🟢" }
+const lead = (icon: string, text: string) => [icon, text].filter(Boolean).join(" ")
 
 /** `**bold**` in bold. A `**` without a partner stays as it is, as on the server. */
 function Rich({ text }: { text: string }) {
@@ -62,7 +62,7 @@ function DiscordLook({ r }: { r: Rendered }) {
     <Frame id="discord">
       <div className="font-semibold">{r.title}</div>
       {r.head.length > 0 && embed("head", undefined, "", r.head, [])}
-      {r.cards.map((x, i) => embed(String(i), COLOR[x.severity], x.title, x.lines, x.small))}
+      {r.cards.map((x, i) => embed(String(i), COLOR[x.severity], x.title && lead(x.icon, x.title), x.lines, x.small))}
       {r.tail.length > 0 && embed("tail", undefined, "", r.tail, [])}
     </Frame>
   )
@@ -83,7 +83,7 @@ function TextLook({ id, r }: { id: string; r: Rendered }) {
             const parts = [x.title && <strong>{x.title}</strong>, ...x.lines.map((l) => <Rich text={l} />), ...x.small.map((s) => <em style={{ color: c.meta }}>{s}</em>)].filter(Boolean)
             return (
               <div key={i} className={slack ? "border-l-4 border-[#dddddd] pl-3" : ""}>
-                {ICON[x.severity] ?? "🔵"} {parts.map((p, j) => <Fragment key={j}>{j > 0 && (slack ? " · " : <br />)}{p}</Fragment>)}
+                {x.icon && `${x.icon} `}{parts.map((p, j) => <Fragment key={j}>{j > 0 && (slack ? " · " : <br />)}{p}</Fragment>)}
               </div>
             )
           })}

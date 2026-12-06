@@ -13,6 +13,10 @@ export interface PageConfig {
   rotate?: string[]; rotate_s?: number
   /** On a wall: scroll at the layout's size instead of fitting the screen. */
   scroll?: boolean
+  /** On a wall: how alarms flash, as `phase` reads it, by "crit" or "warn", "type:<alert kind>", "host:<id>" or "probe:<id>". */
+  speeds?: Record<string, string>
+  /** On a wall: elements among FLASH_PARTS that never flash. */
+  flash_skip?: string[]
 }
 
 export const PANEL_TYPES: { type: PanelType; label: string; w: number; h: number; title: string; metric?: string; uptime?: boolean }[] = [
@@ -83,9 +87,71 @@ export function nextScroll(top: number, view: number, height: number, cut: numbe
 
 export const slugify = (name: string) => name.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64)
 
+/** Text of a text panel or notice cut into plain, `[blink]` and `[alarm]` parts. */
+export function blinkParts(text: string): { kind: "" | "blink" | "alarm"; text: string }[] {
+  const out: { kind: "" | "blink" | "alarm"; text: string }[] = []
+  let at = 0
+  for (const m of text.matchAll(/\[(blink|alarm)\]([\s\S]*?)\[\/\1\]/g)) {
+    if (m.index > at) out.push({ kind: "", text: text.slice(at, m.index) })
+    out.push({ kind: m[1] as "blink" | "alarm", text: m[2] })
+    at = m.index + m[0].length
+  }
+  if (at < text.length) out.push({ kind: "", text: text.slice(at) })
+  return out
+}
+
+/** Flashes a second an alarm can take. The fastest stays under the 3 a second that can trigger seizures. */
+export const RATES = ["0.25", "0.5", "1", "1.5", "2", "2.5"]
+/** Seconds between bursts, and the flashes of one. */
+export const BURSTS = [5, 10, 30, 60]
+const BURST_FLASHES = 3
+/** Unless the wall says otherwise, critical states flash once a second and warnings keep still. */
+export const LEVEL_SPEEDS: Record<string, string> = { crit: "1", warn: "never" }
+export const FLASH_PARTS = [
+  ["overall", "Overall state"], ["header", "State in the header"], ["notice", "Notice"], ["tiles", "State tiles"],
+  ["alerts", "Open alerts"], ["numbers", "Big numbers"], ["incidents", "Ongoing incidents"], ["text", "[blink] and [alarm] text"],
+]
+
+/** A speed: "never", "steady" (lit), or a rate from RATES, with "@<seconds>" for a burst that often. */
+export function parseSpeed(speed: string) {
+  const [rate, every] = speed.split("@")
+  return { rate, every: Number(every) || 0 }
+}
+/** Whether a burst at this rate ends before the next starts. */
+export const burstFits = (rate: string, every: number) => RATES.includes(rate) && BURST_FLASHES / Number(rate) < every
+
+/** Whether an alarm at this speed is lit at `ms` since 1970, and in how many ms that changes.
+ *  On the time of day, so every alarm and every screen at one speed flash together. */
+export function phase(speed: string, ms: number): { lit: boolean; next: number } {
+  const { rate, every } = parseSpeed(speed)
+  if (!RATES.includes(rate)) return { lit: rate === "steady", next: Infinity }
+  const period = 1000 / Number(rate)
+  const half = period / 2
+  let t = ms
+  if (every) {
+    t = ms % (every * 1000)
+    if (t >= BURST_FLASHES * period) return { lit: false, next: every * 1000 - t }
+  }
+  return { lit: t % period < half, next: half - (t % half) }
+}
+/** The custom property the wall's clock sets to 1 while this speed is lit. */
+export const speedVar = (speed: string) => `--on-${speed.replace(/[^a-z0-9]/gi, "_")}`
+
+/** The class that makes an element flash at this level; the wall decides whether it does. */
+export const flashOf = (level?: string) => (level === "crit" ? "flash-crit" : level === "warn" ? "flash-warn" : "")
+
 export function template(kind: "status" | "wall", title: string, start = "standard"): PageConfig {
   const page = { title, description: "", footer: "", notice: "", notice_level: "", logo: "", preset: kind === "wall" ? "graphite" : "nyx", accent: "", refresh_s: kind === "wall" ? 15 : 60, zoom: 1 }
   if (start === "map") return { ...page, panels: [panel("overall", { x: 0, y: 0, w: 24, h: 2 }), panel("map", { x: 0, y: 2, w: 24, h: 18 })] }
+  // A 7-inch panel: few, large panels that read at arm's length.
+  if (start === "small" && kind === "wall") return { ...page, panels: [
+    panel("overall", { x: 0, y: 0, w: 24, h: 2 }),
+    panel("stat", { x: 0, y: 2, w: 8, h: 3 }, { title: "Online", metric: "online" }),
+    panel("stat", { x: 8, y: 2, w: 8, h: 3 }, { title: "Down", metric: "down" }),
+    panel("stat", { x: 16, y: 2, w: 8, h: 3 }, { title: "Open alerts", metric: "alerts" }),
+    panel("tiles", { x: 0, y: 5, w: 14, h: 9 }),
+    panel("alerts", { x: 14, y: 5, w: 10, h: 9 }),
+  ] }
   if (kind === "status") return { ...page, panels: [panel("overall", { x: 0, y: 0, w: 24, h: 2 }), panel("services", { x: 0, y: 2, w: 24, h: 8 }), panel("incidents", { x: 0, y: 10, w: 24, h: 8 })] }
   return { ...page, panels: [
     panel("stat", { x: 0, y: 0, w: 5, h: 3 }, { title: "Online", metric: "online" }),
@@ -106,7 +172,7 @@ const PRESETS: Record<string, Record<string, string>> = {
   light: {
     bg: "#f3f2f0", sidebar: "#ebe9e6", surface: "#ffffff", raised: "#f0eeeb", line: "#e4e1dc", line2: "#d3cfc8", fg: "#201e1c", fg2: "#57524b", fg3: "#6b655d",
     accent: "#b85a1c", "accent-hover": "#a04c14", "accent-soft": "#f7e6d9", "accent-ink": "#ffffff",
-    ok: "#1f7a5c", "ok-soft": "#dff1e8", warn: "#8a6100", "warn-soft": "#f7ecd0", crit: "#b3303c", "crit-soft": "#fae1e3", info: "#2867b2", "info-soft": "#dfeafa", off: "#6b655d", "off-soft": "#ebe9e5",
+    ok: "#1d7657", "ok-soft": "#dff1e8", warn: "#8a6100", "warn-soft": "#f7ecd0", crit: "#b3303c", "crit-soft": "#fae1e3", info: "#2867b2", "info-soft": "#dfeafa", off: "#6b655d", "off-soft": "#ebe9e5",
     s1: "#b85a1c", s2: "#2867b2", s3: "#6a55c2", s4: "#7a6a4f",
   },
 }
