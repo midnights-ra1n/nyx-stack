@@ -152,7 +152,14 @@ jobs:
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           echo "APPLE_SIGNING_IDENTITY=Nyx Desktop" >> "$GITHUB_ENV"
       # The updater files (and their .sig) are made in CI only: a local build has no key.
-      - run: cd desktop/src-tauri && cargo tauri build --target ${{ matrix.target }} ${{ matrix.bundles && format('--bundles {0}', matrix.bundles) || '' }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+      # MSI (WiX) requires a numeric-only pre-release identifier, so beta (pre-release)
+      # builds on Windows ship the NSIS installer only; stable builds keep both.
+      - run: |
+          bundles="${{ matrix.bundles }}"
+          if [ -z "$bundles" ] && [ "${{ runner.os }}" = "Windows" ] && echo "$VERSION" | grep -q '-'; then
+            bundles="nsis"
+          fi
+          cd desktop/src-tauri && cargo tauri build --target ${{ matrix.target }} ${bundles:+--bundles "$bundles"} --config '{"bundle":{"createUpdaterArtifacts":true}}'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
