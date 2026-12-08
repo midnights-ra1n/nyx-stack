@@ -1,6 +1,6 @@
-import { QrCodeIcon, ArrowsRightLeftIcon, Bars4Icon, BoltIcon, CircleStackIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, PencilSquareIcon, PlusIcon, PowerIcon, PrinterIcon, RectangleStackIcon, ServerIcon, ShieldCheckIcon, SignalIcon, TrashIcon, ViewColumnsIcon, WifiIcon } from "@heroicons/react/24/outline"
+import { PhoneArrowUpRightIcon, PhoneIcon, QrCodeIcon, ArchiveBoxArrowDownIcon, ArrowsRightLeftIcon, DevicePhoneMobileIcon, Bars4Icon, BoltIcon, CircleStackIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, PencilSquareIcon, PlusIcon, PowerIcon, PrinterIcon, RectangleStackIcon, ServerIcon, ShieldCheckIcon, SignalIcon, TrashIcon, ViewColumnsIcon, WifiIcon } from "@heroicons/react/24/outline"
 import { useEffect, useState } from "react"
-import { Button, Empty, ErrorNote, type Icon, IconButton, Input, Mono, Panel, SearchInput, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
+import { Button, Empty, ErrorNote, type Icon, IconButton, Input, Mono, Panel, SearchInput, Select, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
 import { TagList } from "../ui/tags"
 import { t } from "../ui/i18n"
 import { type Col, CrudPage, Facets, GroupRow, InlineSelect, nextNames, ownClick, RecordForm, RecordPage, RowDetails, Unfold } from "../ui/crud"
@@ -12,36 +12,43 @@ import { DeviceBackups } from "./assets"
 import { Attachments, DeviceRunbooks, pbq, Relations, ShareButton } from "./records"
 
 export const STATUS_LEVEL: Record<string, Level> = { "In service": "ok", Spare: "info", Broken: "crit", Retired: "off" }
-export const CATEGORIES: Record<string, Icon> = { Server: ServerIcon, Switch: ArrowsRightLeftIcon, Router: SignalIcon, Firewall: ShieldCheckIcon, NAS: CircleStackIcon, UPS: BoltIcon, "Access point": WifiIcon, "Patch panel": Bars4Icon, PDU: PowerIcon, Printer: PrinterIcon, Other: CubeIcon }
+export const CATEGORIES: Record<string, Icon> = { Server: ServerIcon, Switch: ArrowsRightLeftIcon, Router: SignalIcon, Firewall: ShieldCheckIcon, NAS: CircleStackIcon, UPS: BoltIcon, "Access point": WifiIcon, "Patch panel": Bars4Icon, PDU: PowerIcon, Printer: PrinterIcon, Phone: DevicePhoneMobileIcon, "Phone system": PhoneArrowUpRightIcon, Other: CubeIcon }
 const categoryCell = (h: any) => {
   const I = CATEGORIES[h.category]
   return h.category ? <span className="flex items-center gap-2">{I && <I className="size-4" aria-hidden />}{t(h.category)}</span> : "—"
 }
 
 // Common values offered while typing, beside those already in the inventory: a homelab's usual makers and places.
-const MAKERS = ["Dell", "HPE", "Lenovo", "Supermicro", "Fujitsu", "ASRock Rack", "Intel", "Minisforum", "Beelink", "Raspberry Pi", "Synology", "QNAP", "TrueNAS", "Ubiquiti", "MikroTik", "TP-Link", "Netgear", "Cisco", "Juniper", "Netgate", "Protectli", "APC", "Eaton", "CyberPower", "Apple"]
+const MAKERS = ["Dell", "HPE", "Lenovo", "Supermicro", "Fujitsu", "ASRock Rack", "Intel", "Minisforum", "Beelink", "Raspberry Pi", "Synology", "QNAP", "Samsung", "Google", "Xiaomi", "Fairphone", "Mitel", "Alcatel-Lucent", "Yealink", "Avaya", "Panasonic", "Snom", "Grandstream", "Poly", "Fanvil", "Gigaset", "TrueNAS", "Ubiquiti", "MikroTik", "TP-Link", "Netgear", "Cisco", "Juniper", "Netgate", "Protectli", "APC", "Eaton", "CyberPower", "Apple"]
 const PART_MAKERS = ["Seagate", "Western Digital", "Toshiba", "Samsung", "Crucial", "Kingston", "Corsair", "Intel", "AMD", "NVIDIA", "Mellanox", "Broadcom", "Seasonic", "Supermicro"]
 const PLACES = ["Rack", "Server room", "Garage", "Office", "Living room", "Basement", "Attic", "Closet"].map((p) => t(p))
 const SUPPLIERS = ["Amazon", "eBay", "LDLC", "Materiel.net", "Rue du Commerce", "Back Market", "AliExpress", "Leboncoin"]
 // Picking a model already in the inventory fills its maker, category and specifications.
-const SAME_MODEL = ["manufacturer", "category", "cpu", "ram", "storage", "ports", "wifi", "power", "firmware", "rack_units"]
+const SAME_MODEL = ["manufacturer", "category", "cpu", "ram", "storage", "ports", "wifi", "firmware", "rack_units"]
 
 // Which details each category has. Plain text, so that "32 GB DDR4 ECC" fits as typed.
 const COMPUTE = ["Server", "NAS", "Router", "Firewall"]
 const NETWORK = ["Server", "NAS", "Switch", "Router", "Firewall", "Access point"]
-const MANAGED = ["Server", "NAS", "Switch", "Router", "Firewall", "Access point", "UPS", "Printer"]
+const MANAGED = ["Server", "NAS", "Switch", "Router", "Firewall", "Access point", "UPS", "Printer", "Phone system"]
+/** Shown for these categories; among phones, only for mobiles, or only for SIP desk phones (those without a kind too). */
+const mobile = (only: string[]) => (r: Record<string, any>) => only.includes(r.category) && (r.category !== "Phone" || r.phone_kind === "Mobile")
+const desk = (only: string[]) => (r: Record<string, any>) => only.includes(r.category) && (r.category !== "Phone" || r.phone_kind !== "Mobile")
 const spec = (key: string, label: string, only: string[], extra: Partial<Col> = {}): Col =>
   ({ key, label, section: "Specifications", formOnly: true, suggest: true, when: { key: "category", in: only }, ...extra })
 const SPECS: Col[] = [
   spec("cpu", "CPU", COMPUTE, { hint: "Model, cores and threads.", suggest: ["Intel N100", "Intel Core i5-12500T", "Intel Xeon E-2236", "AMD Ryzen 7 5700U", "AMD EPYC 7302P", "ARM Cortex-A76"] }),
-  spec("ram", "RAM", ["Server", "NAS", "Firewall"], { hint: "Such as 64 GB DDR4 ECC.", suggest: ["8 GB DDR4", "16 GB DDR4", "32 GB DDR4", "64 GB DDR4 ECC", "128 GB DDR4 ECC", "32 GB DDR5", "64 GB DDR5"] }),
-  spec("storage", "Storage", ["Server", "NAS", "Printer"], { hint: "Disks and bays, such as 4 × 8 TB HDD, 2 free bays." }),
+  spec("phone_kind", "Kind of phone", ["Phone"], { type: "select", suggest: false, options: ["SIP", "Mobile"], icons: { SIP: PhoneIcon, Mobile: DevicePhoneMobileIcon }, choices: [{ value: "SIP", label: "SIP desk phone" }, { value: "Mobile", label: "Mobile phone" }], hint: "A SIP phone (Mitel, Yealink, Snom…) registers to a phone server; a mobile has an IMEI." }),
+  spec("ram", "RAM", ["Server", "NAS", "Firewall", "Phone"], { when: mobile(["Server", "NAS", "Firewall", "Phone"]), hint: "Such as 64 GB DDR4 ECC.", suggest: ["8 GB DDR4", "16 GB DDR4", "32 GB DDR4", "64 GB DDR4 ECC", "128 GB DDR4 ECC", "32 GB DDR5", "64 GB DDR5"] }),
+  spec("storage", "Storage", ["Server", "NAS", "Printer", "Phone"], { when: mobile(["Server", "NAS", "Printer", "Phone"]), hint: "Disks and bays, such as 4 × 8 TB HDD, 2 free bays." }),
   spec("ports", "Network ports", NETWORK, { hint: "Such as 24 × 1 GbE, 4 × SFP+, PoE 370 W.", suggest: ["2 × 1 GbE", "4 × 1 GbE", "2 × 2.5 GbE", "2 × 10 GbE SFP+", "8 × 1 GbE PoE", "24 × 1 GbE, 4 × SFP+", "48 × 1 GbE, 4 × SFP+"] }),
   spec("wifi", "Wi-Fi", ["Access point", "Router"], { hint: "Standard and bands, such as Wi-Fi 6E, 2.4/5/6 GHz.", suggest: ["Wi-Fi 5, 2.4/5 GHz", "Wi-Fi 6, 2.4/5 GHz", "Wi-Fi 6E, 2.4/5/6 GHz", "Wi-Fi 7, 2.4/5/6 GHz"] }),
-  spec("power", "Power", ["Server", "NAS", "Switch", "UPS"], { hint: "Power supplies, or the UPS rating such as 1500 VA / 900 W." }),
   spec("battery_at", "Battery replaced", ["UPS"], { type: "date", suggest: false }),
-  spec("firmware", "OS or firmware", MANAGED, { suggest: ["Proxmox VE 9", "Proxmox Backup Server 4", "TrueNAS SCALE", "Unraid", "Debian 13", "Ubuntu 24.04 LTS", "OPNsense", "pfSense", "OpenWrt", "RouterOS 7", "UniFi OS", "DSM 7"] }),
-  spec("mgmt_ip", "Management address", MANAGED, { mono: true, suggest: false, hint: "Web interface, IPMI or iDRAC." }),
+  spec("firmware", "OS or firmware", [...MANAGED, "Phone"], { suggest: ["Proxmox VE 9", "Proxmox Backup Server 4", "TrueNAS SCALE", "Unraid", "Debian 13", "Ubuntu 24.04 LTS", "OPNsense", "pfSense", "OpenWrt", "RouterOS 7", "UniFi OS", "DSM 7", "iOS 26", "Android 16", "GrapheneOS"] }),
+  spec("phone_number", "Phone number", ["Phone"], { suggest: false, hint: "Kept out of shared links." }),
+  spec("sip_extension", "Extension", ["Phone"], { mono: true, suggest: false, when: desk(["Phone"]), hint: "The internal number, such as 201." }),
+  spec("sip_server", "SIP server", ["Phone"], { mono: true, when: desk(["Phone"]), hint: "The phone system it registers to: a Mitel MiVoice, 3CX, FreePBX, Asterisk or a provider's address." }),
+  spec("imei", "IMEI", ["Phone"], { mono: true, suggest: false, when: mobile(["Phone"]), hint: "Dial *#06# to show it. Kept out of shared links." }),
+  spec("mgmt_ip", "Management address", [...MANAGED, "Phone"], { mono: true, suggest: false, when: desk([...MANAGED, "Phone"]), hint: "Web interface, IPMI or iDRAC; a SIP phone's web page." }),
 ]
 
 export const HARDWARE: Col[] = [
@@ -64,17 +71,29 @@ export const HARDWARE: Col[] = [
   { key: "purchased_at", label: "Purchased", type: "date", formOnly: true },
   { key: "in_service_at", label: "In service since", type: "date", formOnly: true, section: "Warranty and life" },
   { key: "warranty_until", label: "Warranty until", type: "date", render: (h) => { const w = warranty(h.warranty_until); return w ? <span className={levelText[w.level]}>{w.label}</span> : "—" } },
-  { key: "power_w", label: "Average draw (W)", type: "number", formOnly: true, section: "Power", hint: "Counted on the Costs page when no plug measures it." },
-  { key: "plug", label: "Meross plug", formOnly: true, suggest: true, hint: "The plug's name in the monitor: its measured draw then replaces the estimate." },
 ]
-export const HW_DEFAULTS = { category: "Server", status: "In service" }
+export const HW_DEFAULTS = { phone_kind: "SIP", category: "Server", status: "In service" }
 
 /** The hardware fields, with where the device sits among the racks of the Racks page. */
+/** The phone systems a desk phone can belong to: devices of category Phone system, then every VM or container. */
+function usePbxChoices() {
+  const hw = useApi(`/api/c/hardware?filter=${encodeURIComponent(`category = 'Phone system'`)}&sort=name&perPage=200`, { poll: false })
+  const va = useApi("/api/c/virtual_assets?sort=name&perPage=500", { poll: false })
+  return [
+    ...(hw.data?.items ?? []).map((h: any) => ({ value: `hardware:${h.id}`, label: h.name, group: t("Phone systems") })),
+    ...(va.data?.items ?? []).map((v: any) => ({ value: `virtual:${v.id}`, label: v.name, group: t("Virtual") })),
+  ]
+}
+
 function useHardwareCols() {
   const { data } = useApi("/api/c/racks?sort=name&perPage=200", { poll: false })
   const racks: any[] = data?.items ?? []
+  const pbx = usePbxChoices()
   const where = (h: any) => { const r = racks.find((x) => x.id === h.rack); return r ? `${r.name}${h.rack_u ? ` · ${spot(r, h)}` : ""}` : "" }
-  const cols = HARDWARE.flatMap((c): Col[] => c.key !== "location" ? [c] : [c,
+  const cols = HARDWARE.flatMap((c): Col[] => c.key === "phone_kind" ? [c,
+    { key: "pbx", label: "Phone system", type: "select", formOnly: true, suggest: false, section: "Specifications", choices: pbx, when: desk(["Phone"]),
+      hint: "The PABX or IPBX it belongs to: an appliance of category Phone system (Alcatel-Lucent OXO, Mitel…), or the VM or container of a FreePBX, 3CX or Asterisk." },
+  ] : c.key !== "location" ? [c] : [c,
     { key: "rack", label: "Place", type: "select", choices: racks.map((x) => ({ value: x.id, label: x.name })), render: (h) => where(h) || "—", hint: "A rack, a shelving unit or a desk. Drag it into place on the Places page." },
     { key: "rack_u", label: "Position (U or level)", type: "number", formOnly: true, hint: "The lowest unit it fills in a rack, or the level of a shelf, 1 at the bottom." },
     { key: "rack_units", label: "Height (U)", type: "number", formOnly: true },
@@ -216,24 +235,29 @@ export function Hardware() {
 
 // The parts inside the hardware, after GLPI's components: what they are, where they are
 // fitted, and whether they are used, kept as spares or decommissioned.
-export const PART_TYPES: Record<string, Icon> = { "Hard disk": CircleStackIcon, SSD: RectangleStackIcon, CPU: CpuChipIcon, RAM: ViewColumnsIcon, GPU: ComputerDesktopIcon, "Network card": ArrowsRightLeftIcon, "Power supply": BoltIcon, Other: CubeIcon }
+export const PART_TYPES: Record<string, Icon> = { "Hard disk": CircleStackIcon, SSD: RectangleStackIcon, CPU: CpuChipIcon, RAM: ViewColumnsIcon, GPU: ComputerDesktopIcon, "Network card": ArrowsRightLeftIcon, Other: CubeIcon }
 const PART_STATUS: Record<string, Level> = { "In service": "ok", Spare: "info", Decommissioned: "off" }
 const partType = (c: any) => { const I = PART_TYPES[c.type]; return c.type ? <span className="flex items-center gap-2">{I && <I className="size-4" aria-hidden />}{t(c.type)}</span> : "—" }
 const partStatus = (c: any) => c.status ? <Status cell level={PART_STATUS[c.status] ?? "off"} label={c.status} /> : "—"
 
-function partCols(devices: any[]): Col[] {
+function partCols(devices: any[], places: any[] = []): Col[] {
   const name = (id: string) => devices.find((h) => h.id === id)?.name
+  const shelf = (id: string) => places.find((p) => p.id === id)?.name
   return [
     { key: "type", label: "Type", type: "select", options: Object.keys(PART_TYPES), icons: PART_TYPES, formOnly: true },
     { key: "name", label: "Name", required: true, section: "Identity", hint: "Such as Disk 2 of nas-01.", suggest: nextNames },
     { key: "type", label: "Type", type: "select", options: Object.keys(PART_TYPES), render: partType, listOnly: true },
     { key: "manufacturer", label: "Manufacturer", suggest: PART_MAKERS },
     { key: "model", label: "Model", suggest: true, fills: ["manufacturer", "type", "capacity"], hint: "A model already listed fills its maker, type and capacity." },
-    { key: "capacity", label: "Capacity", suggest: ["1 TB", "2 TB", "4 TB", "8 TB", "12 TB", "16 TB", "20 TB", "8 GB DDR4", "16 GB DDR4", "32 GB DDR4 ECC", "32 GB DDR5", "500 W", "750 W"], hint: "Size, speed or cores, such as 8 TB, 32 GB DDR4-3200 or 8 cores." },
+    { key: "capacity", label: "Capacity", suggest: ["1 TB", "2 TB", "4 TB", "8 TB", "12 TB", "16 TB", "20 TB", "8 GB DDR4", "16 GB DDR4", "32 GB DDR4 ECC", "32 GB DDR5"], hint: "Size, speed or cores, such as 8 TB, 32 GB DDR4-3200 or 8 cores." },
     { key: "serial", label: "Serial number", mono: true, formOnly: true },
     { key: "device", label: "Fitted in", type: "select", section: "Where it is", choices: sortRows(devices.map((h) => ({ value: h.id, label: h.name })), (o) => o.label),
-      render: (c) => name(c.device) ? <Link to={`/hardware/${c.device}`} className="hover:text-accent">{name(c.device)}</Link> : <span className="text-fg3">{t("On a shelf")}</span>, hint: "Leave it empty for a part waiting on a shelf." },
-    { key: "slot", label: "Slot", suggest: ["Bay 1", "Bay 2", "Bay 3", "Bay 4", "DIMM A1", "DIMM B1", "M.2 1", "PCIe 1"], hint: "Bay, memory slot or PCIe slot." },
+      render: (c) => name(c.device) ? <Link to={`/hardware/${c.device}`} className="hover:text-accent">{name(c.device)}</Link> : <span className="text-fg3">{shelf(c.stock_place) ? t("In stock, {place}", { place: shelf(c.stock_place)! }) : t("In stock")}</span>,
+      hint: "The machine it is in. Leave it empty for a part kept in stock." },
+    { key: "slot", label: "Slot", suggest: ["Bay 1", "Bay 2", "Bay 3", "Bay 4", "DIMM A1", "DIMM B1", "M.2 1", "PCIe 1"], hint: "Bay, memory slot or PCIe slot.", when: { key: "device", in: devices.map((h) => h.id) } },
+    { key: "stock_place", label: "Stored in", type: "select", formOnly: true, choices: sortRows(places.map((p) => ({ value: p.id, label: p.name })), (o) => o.label), when: { key: "device", in: [""] }, hint: "A drawer, a box or a cupboard, added under Stock." },
+    { key: "quantity", label: "Quantity", type: "number", render: (c) => qty(c), hint: "How many alike, such as 4 for four identical sticks of memory. 1 when empty." },
+    { key: "min_quantity", label: "Warn below", type: "number", formOnly: true, when: { key: "device", in: [""] }, hint: "Shown as low stock under this many. 0: never." },
     { key: "status", label: "Status", type: "select", inline: true, options: Object.keys(PART_STATUS), render: partStatus },
     { key: "decommissioned_at", label: "Decommissioned on", type: "date", formOnly: true, when: { key: "status", in: ["Decommissioned"] } },
     { key: "purchased_at", label: "Purchased", type: "date", formOnly: true, section: "Purchase and warranty" },
@@ -242,24 +266,130 @@ function partCols(devices: any[]): Col[] {
     { key: "notes", label: "Notes", type: "area", formOnly: true, section: "Notes" },
   ]
 }
-export const PART_DEFAULTS = { type: "Hard disk", status: "In service" }
+export const PART_DEFAULTS = { type: "Hard disk", status: "In service", quantity: 1 }
+const qty = (c: any) => Math.max(1, Number(c.quantity) || 1)
+/** A part kept in stock, not fitted and not decommissioned. */
+const inStock = (c: any) => !c.device && c.status !== "Decommissioned"
+const low = (c: any) => inStock(c) && Number(c.min_quantity) > 0 && qty(c) < Number(c.min_quantity)
+/** Fits one of a stocked part in a device: the last one moves into it, else one is split off. */
+async function fitPart(c: any, device: string) {
+  const fitted = { device, status: "In service", stock_place: "", quantity: 1, min_quantity: 0 }
+  if (qty(c) <= 1) return api(`/api/c/components/${c.id}`, { method: "PATCH", body: fitted })
+  const { id, created, updated, collectionId, collectionName, ...copy } = c
+  await api("/api/c/components", { body: { ...copy, ...fitted } })
+  return api(`/api/c/components/${id}`, { method: "PATCH", body: { quantity: qty(c) - 1 } })
+}
+
+export const STOCK_PLACE: Col[] = [
+  { key: "name", label: "Name", required: true, hint: "Such as Drawer 2, or Box of disks." },
+  { key: "location", label: "Location", suggest: PLACES, hint: "The room it is in." },
+  { key: "notes", label: "Notes", type: "area" },
+]
+
+/** Where spare parts are kept: each drawer or box with what it holds, and what runs low. */
+function Stock({ toggle }: { toggle: React.ReactNode }) {
+  const places = useApi("/api/c/stock_places?sort=name&perPage=500", { poll: false })
+  const parts = useApi("/api/c/components?sort=type,name&perPage=500", { poll: false })
+  const hw = useApi("/api/c/hardware?sort=name&perPage=500", { poll: false })
+  const [edit, setEdit] = useState<any | null | undefined>()
+  const [part, setPart] = useState<{ row: any | null; defaults?: any }>()
+  const [fit, setFit] = useState<any>()
+  const rows: any[] = places.data?.items ?? []
+  const stock: any[] = (parts.data?.items ?? []).filter(inStock)
+  const devices: any[] = hw.data?.items ?? []
+  const cols = partCols(devices, rows)
+  const reload = () => { places.reload(); parts.reload() }
+  const removePlace = async (p: any) => {
+    if (!await ask(t("Delete {name}? Its parts stay in stock, without a place.", { name: p.name }), { action: "Delete", danger: true })) return
+    await Promise.all(stock.filter((c) => c.stock_place === p.id).map((c) => api(`/api/c/components/${c.id}`, { method: "PATCH", body: { stock_place: "" } })))
+    await api(`/api/c/stock_places/${p.id}`, { method: "DELETE" })
+    reload()
+  }
+  const fitInto = async (c: any, device: string) => { await fitPart(c, device); setFit(undefined); reload() }
+  const table = (list: any[]) => (
+    <Table head={["Component", "Type", "Capacity", "Quantity", ""]}>
+      {list.map((c) => (
+        <tr key={c.id}>
+          <Td className="font-medium"><span className="block">{c.name}</span><span className="block text-xs font-normal text-fg3">{[c.manufacturer, c.model].filter(Boolean).join(" ")}</span></Td>
+          <Td className="text-fg2">{partType(c)}</Td>
+          <Td className="text-fg2">{c.capacity || "—"}</Td>
+          <Td className={low(c) ? "text-warn" : ""}>{qty(c)}{low(c) && <span className="ml-2 text-xs">{t("low, under {n}", { n: c.min_quantity })}</span>}</Td>
+          <Td className="w-48 whitespace-nowrap text-right">
+            <Button onClick={() => setFit(c)}>{t("Fit in a machine")}</Button>
+            <IconButton label={t("Edit {name}", { name: c.name })} icon={PencilSquareIcon} onClick={() => setPart({ row: c })} />
+          </Td>
+        </tr>
+      ))}
+    </Table>
+  )
+  const loose = stock.filter((c) => !rows.some((p) => p.id === c.stock_place))
+  const lows = stock.filter(low)
+  return <>
+    <PageHeader title={t("Components")} variables={toggle} actions={<>
+      <Button onClick={() => setEdit(null)}><PlusIcon className="size-5" aria-hidden />{t("Add stock place")}</Button>
+      <Button variant="primary" onClick={() => setPart({ row: null, defaults: { ...PART_DEFAULTS, status: "Spare" } })}><PlusIcon className="size-5" aria-hidden />{t("Add to stock")}</Button>
+    </>} />
+    {edit !== undefined && <RecordForm key={edit?.id ?? "new"} cols={STOCK_PLACE} row={edit} collection="stock_places" rows={rows} title={edit ? t("Edit {name}", { name: edit.name }) : "Add stock place"} onDone={() => { setEdit(undefined); reload() }} />}
+    {part && <RecordForm key={part.row?.id ?? "new"} cols={cols} row={part.row} collection="components" rows={parts.data?.items ?? []} defaults={part.defaults} title={part.row ? t("Edit {name}", { name: part.row.name }) : "Add to stock"} onDone={() => { setPart(undefined); reload() }} />}
+    {fit && (
+      <Panel title={t("Fit {name} in a machine", { name: fit.name })} actions={[{ label: "Cancel", onClick: () => setFit(undefined) }]}>
+        <div className="max-w-sm"><Select label="Machine" value="" onChange={(e) => e.target.value && fitInto(fit, e.target.value)} options={[{ value: "", label: "Choose a device…" }, ...devices.map((h) => ({ value: h.id, label: h.name }))]} /></div>
+        <p className="mt-2 text-xs text-fg3">{t("One is taken out of stock and listed under the machine's components.")}</p>
+      </Panel>
+    )}
+    <Section>
+      <ErrorNote>{places.error || parts.error}</ErrorNote>
+      {lows.length > 0 && <p className="rounded-panel border border-warn/40 bg-warn-soft px-4 py-2.5">{t("Low stock: {names}.", { names: lows.map((c) => c.name).join(", ") })}</p>}
+      {rows.length === 0 && stock.length === 0 && <Empty>{t("Nothing in stock. Add a stock place, such as a drawer or a box, then the spare parts kept in it.")}</Empty>}
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        {rows.map((p) => {
+          const here = stock.filter((c) => c.stock_place === p.id)
+          return (
+            <Panel key={p.id} title={p.name} badge={<span className="text-[13px] text-fg3">{[p.location, t("{n} parts", { n: here.reduce((n, c) => n + qty(c), 0) })].filter(Boolean).join(" · ")}</span>} flush
+              actions={[{ label: "Add to stock", onClick: () => setPart({ row: null, defaults: { ...PART_DEFAULTS, status: "Spare", device: "", stock_place: p.id } }) }, { label: "Edit", onClick: () => setEdit(p) }, { label: "Delete", onClick: () => removePlace(p) }]}>
+              {here.length ? table(here) : <div className="px-4 pb-4"><Empty>{t("Empty.")}</Empty></div>}
+            </Panel>
+          )
+        })}
+        {loose.length > 0 && <Panel title={t("In stock, no place")} flush>{table(loose)}</Panel>}
+      </div>
+    </Section>
+  </>
+}
 
 export function Components() {
   const hw = useApi("/api/c/hardware?sort=name&perPage=500", { poll: false })
-  return <CrudPage title={t("Components")} singular="component" collection="components" cols={partCols(hw.data?.items ?? [])} defaults={PART_DEFAULTS} facet="type" importable />
+  const places = useApi("/api/c/stock_places?sort=name&perPage=500", { poll: false })
+  const [mode, setMode] = useStored("nyx.components.mode", "all")
+  const toggle = <Tabs tabs={[{ id: "all", label: "All" }, { id: "stock", label: "Stock" }]} value={mode === "stock" ? "stock" : "all"} onChange={setMode} />
+  if (mode === "stock") return <Stock toggle={toggle} />
+  return <CrudPage title={t("Components")} variables={toggle} singular="component" collection="components" cols={partCols(hw.data?.items ?? [], places.data?.items ?? [])} defaults={PART_DEFAULTS} facet="type" importable />
 }
 
-/** The parts fitted in one device, on its page. */
+/** The parts fitted in one device, on its page: added new, or taken from the stock. */
 function Fitted({ device, parts }: { device: any; parts: ReturnType<typeof useApi<any>> }) {
   const [edit, setEdit] = useState<any | null | undefined>()
+  const spares = useApi("/api/c/components?filter=" + encodeURIComponent("device = '' && status != 'Decommissioned'") + "&sort=type,name&perPage=500", { poll: false })
   const rows: any[] = parts.data?.items ?? []
   const cols = partCols([device])
-  const remove = async (c: any) => { if (await ask(t("Delete {name}?", { name: c.name }), { action: "Delete", danger: true })) { await api(`/api/c/components/${c.id}`, { method: "DELETE" }); parts.reload() } }
+  const reload = () => { parts.reload(); spares.reload() }
+  const remove = async (c: any) => { if (await ask(t("Delete {name}?", { name: c.name }), { action: "Delete", danger: true })) { await api(`/api/c/components/${c.id}`, { method: "DELETE" }); reload() } }
+  const takeOut = async (c: any) => { await api(`/api/c/components/${c.id}`, { method: "PATCH", body: { device: "", slot: "", status: "Spare" } }); reload() }
+  const fit = async (id: string) => {
+    const c = (spares.data?.items ?? []).find((x: any) => x.id === id)
+    if (c) { await fitPart(c, device.id); reload() }
+  }
+  const stock: any[] = spares.data?.items ?? []
   return <>
     {edit !== undefined && <RecordForm key={edit?.id ?? "new"} cols={cols} row={edit} collection="components" rows={rows} title={edit ? t("Edit {name}", { name: edit.name }) : "Add component"}
-      defaults={{ ...PART_DEFAULTS, device: device.id }} onDone={() => { setEdit(undefined); parts.reload() }} />}
+      defaults={{ ...PART_DEFAULTS, device: device.id }} onDone={() => { setEdit(undefined); reload() }} />}
     <Panel title={t(rows.length === 1 ? "{n} component" : "{n} components", { n: rows.length })} flush actions={[{ label: "Add component", onClick: () => setEdit(null) }, { label: "All components", onClick: () => navigate("/components") }]}>
       <ErrorNote>{parts.error}</ErrorNote>
+      {stock.length > 0 && (
+        <div className="max-w-md px-4 pb-3">
+          <Select label="Fit from stock" value="" onChange={(e) => fit(e.target.value)} options={[{ value: "", label: "Choose a spare part…" }, ...stock.map((c) => ({ value: c.id, label: [c.name, c.capacity, qty(c) > 1 && `× ${qty(c)}`].filter(Boolean).join(" · ") }))]} />
+        </div>
+      )}
       {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No component yet. Add its disks, memory or CPU to know what it holds, what is spare and what was decommissioned.")}</Empty></div> : (
         <Table head={["Component", "Type", "Capacity", "Slot", "Status", ""]}>
           {rows.map((c) => (
@@ -269,7 +399,8 @@ function Fitted({ device, parts }: { device: any; parts: ReturnType<typeof useAp
               <Td className="text-fg2">{c.capacity || "—"}</Td>
               <Td className="text-fg2">{c.slot || "—"}</Td>
               <Td>{partStatus(c)}</Td>
-              <Td className="w-24 whitespace-nowrap text-right">
+              <Td className="w-32 whitespace-nowrap text-right">
+                <IconButton label={t("Put {name} back in stock", { name: c.name })} icon={ArchiveBoxArrowDownIcon} onClick={() => takeOut(c)} />
                 <IconButton label={t("Edit {name}", { name: c.name })} icon={PencilSquareIcon} onClick={() => setEdit(c)} />
                 <IconButton label={t("Delete {name}", { name: c.name })} icon={TrashIcon} onClick={() => remove(c)} />
               </Td>
@@ -339,6 +470,27 @@ function RunsHere({ host }: { host: string }) {
     <Panel title={t("Runs here ({n})", { n: rows.length })}>
       {rows.length ? <ul className="divide-y divide-line">{rows.map((a: any) => <li key={a.id} className="flex justify-between gap-3 py-1.5"><Link to={`/virtual/${a.id}`} className="truncate hover:text-accent">{a.name}</Link><span className="text-fg3">{a.type}</span></li>)}</ul>
         : <Empty>{t("No virtual asset names this device under Runs on.")}</Empty>}
+    </Panel>
+  )
+}
+
+/** The desk phones that belong to this phone system; nothing when none does. */
+function PbxPhones({ pbx }: { pbx: string }) {
+  const { data } = useApi(`/api/c/hardware?filter=${encodeURIComponent(`pbx = '${pbx}'`)}&sort=sip_extension,name&perPage=500`, { poll: false })
+  const rows: any[] = data?.items ?? []
+  if (!rows.length) return null
+  return (
+    <Panel title={t("Phones on this system ({n})", { n: rows.length })} flush>
+      <Table head={["Phone", "Extension", "Model", "Status"]}>
+        {rows.map((p) => (
+          <tr key={p.id}>
+            <Td><Link to={`/hardware/${p.id}`} className="font-medium hover:text-accent">{p.name}</Link></Td>
+            <Td className="font-mono">{p.sip_extension || "—"}</Td>
+            <Td className="text-fg2">{[p.manufacturer, p.model].filter(Boolean).join(" ") || "—"}</Td>
+            <Td>{p.status ? <Status cell level={STATUS_LEVEL[p.status] ?? "off"} label={p.status} /> : "—"}</Td>
+          </tr>
+        ))}
+      </Table>
     </Panel>
   )
 }
@@ -460,7 +612,7 @@ export function HardwareRecord({ id }: { id: string }) {
     { id: "Components", label: "Components", count: parts.data?.totalItems, render: (_: any, row: any) => <Fitted device={row} parts={parts} /> },
     { id: PORT_TAB, label: PORT_TAB, count: ports.data?.totalItems, render: (_: any, row: any) => <Ports device={row} onChange={ports.reload} /> },
     { id: "Interventions", label: "Interventions", render: (_: any, row: any) => <DeviceInterventions name={row.name} /> },
-    { id: "Links", label: "Links", render: (form: any) => <><LinkedAddresses device={form.name} /><RunsHere host={form.name} /></> },
+    { id: "Links", label: "Links", render: (form: any) => <><LinkedAddresses device={form.name} /><RunsHere host={form.name} />{form.id && <PbxPhones pbx={`hardware:${form.id}`} />}</> },
     { id: "Containers", label: "Containers", render: (_: any, row: any) => <Containers host={row} /> },
     ...recordTabs("hardware"),
   ]
@@ -531,7 +683,7 @@ export function VirtualRecord({ id }: { id: string }) {
   }
   const tabs = [
     { id: "Interventions", label: "Interventions", render: (_: any, row: any) => <DeviceInterventions name={row.name} /> },
-    { id: "Links", label: "Links", render: (form: any) => <LinkedAddresses device={form.name} /> },
+    { id: "Links", label: "Links", render: (form: any) => <><LinkedAddresses device={form.name} />{form.id && <PbxPhones pbx={`virtual:${form.id}`} />}</> },
     { id: "Containers", label: "Containers", render: (_: any, row: any) => row.type === "docker" ? <Empty>{t("A Docker container runs no other container.")}</Empty> : <Containers host={row} /> },
     ...recordTabs("virtual_assets"),
   ]

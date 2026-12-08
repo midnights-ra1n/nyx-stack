@@ -89,7 +89,7 @@ function makeAgent(spec, creds) {
       ? { device: "/dev/sdb", model: "WDC WD40EFRX", health: "warn", life_left_pct: null, temp_c: 44, power_on_hours: 51234, reason: "8 bad sectors", kind: "HDD", serial: "WD-WCC4E1", capacity: 4e12, bad_sectors: 8, power_cycles: 64 }
       : { device: "/dev/sda", model: "Crucial MX500 2TB", health: "ok", life_left_pct: 87, temp_c: 36, power_on_hours: 12001, reason: "", kind: "SSD", serial: "2034E4A1", capacity: 2e12, bad_sectors: 0, power_cycles: 90, written_bytes: 31e12 },
   ]
-  const updates = [...Array(spec.updates ?? 0)].map((_, i) => ({ name: ["openssl", "libc6", "curl", "linux-image-amd64", "systemd", "nginx", "tzdata", "git", "vim", "python3", "sudo", "bash"][i % 12], version: `1.${i}.${i + 2}`, security: i < (spec.security ?? 0) }))
+  const updates = [...Array(spec.updates ?? 0)].map((_, i) => ({ name: ["openssl", "libc6", "curl", "linux-image-amd64", "systemd", "nginx", "tzdata", "git", "vim", "python3", "sudo", "bash"][i % 12], version: `1.${i}.${i + 2}`, security: i < (spec.security ?? 0), ...(i < (spec.security ?? 0) ? { cves: [["CVE-2024-6387", "CVE-2024-6409"], ["CVE-2024-2961"], ["CVE-2024-6197"]][i % 3], severity: ["high", "medium", "low"][i % 3] } : {}) }))
   const units = ["ssh", "cron", "nyx-agent", "systemd-journald", ...(spec.docker ? ["docker", "containerd"] : []), ...(spec.failed ? [spec.failed] : [])]
   const services = units.map((name) => {
     const failed = name === spec.failed
@@ -113,7 +113,7 @@ function makeAgent(spec, creds) {
       updates: first ? updates : null,
       guests: guests.length ? guests.map((g) => g.status === "running" ? { ...g, uptime_s: Math.round(now - started), cpu_pct: rnd(0, 6), mem_used: Math.round(rnd(0.2, 0.7) * g.mem_total), rx_bps: Math.round(rnd(1e3, 2e5)), tx_bps: Math.round(rnd(1e3, 1e5)) } : g) : null,
       logs: reports % 4 === 0 ? [`${now} <6> sshd: Accepted publickey for admin from 10.0.10.100`, ...(spec.failed ? [`${now} <3> ${spec.failed}: Error: serial port /dev/ttyACM0 not found`] : [])] : [],
-      results: [], progress: null, reboot_required: !!spec.reboot,
+      results: [], progress: null, reboot_required: !!spec.reboot, reboot_for: spec.reboot ? (spec.security ? ["kernel", "openssl"] : ["libc6"]) : [],
       vpn: spec.vpn ? [{ iface: "tailscale0", kind: "Tailscale", ip: "100.64.0.7", up: true, rx_bps: Math.round(rnd(1e3, 5e4)), tx_bps: Math.round(rnd(1e3, 5e4)) }] : [],
       firewall: null, repos: null, services: first ? services : null,
     }

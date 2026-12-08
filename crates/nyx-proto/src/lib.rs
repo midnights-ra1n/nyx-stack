@@ -84,6 +84,10 @@ pub struct Report {
     /// A restart is needed to run what is installed. False from older agents.
     #[serde(default)]
     pub reboot_required: bool,
+    /// What waits for the restart: package names, and `kernel` for a newer kernel installed
+    /// than the one running. Empty when unknown or from older agents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reboot_for: Vec<String>,
     /// Tunnels of this host. Empty from older agents.
     #[serde(default)]
     pub vpn: Vec<VpnLink>,
@@ -402,11 +406,20 @@ pub struct SmartDisk {
     pub written_bytes: Option<u64>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct PackageUpdate {
     pub name: String,
     pub version: String,
     pub security: bool,
+    /// The CVEs the update fixes, as the distribution lists them: dnf's advisories, or the
+    /// Debian or Ubuntu changelog entries newer than the installed version. Empty from older
+    /// agents and for updates that name none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cves: Vec<String>,
+    /// `critical`, `high`, `medium` or `low`: the advisory's severity with dnf, the upload's
+    /// urgency in a Debian or Ubuntu changelog. Empty when unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub severity: String,
 }
 
 /// A Proxmox guest seen by an agent of kind `proxmox`.

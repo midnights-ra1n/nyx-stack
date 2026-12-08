@@ -16,8 +16,11 @@ import { axis, combine, METRIC_KEYS, METRICS, type Metric, type Point, pointsOf,
 /** Every host, as a group nobody has to make. */
 export const ALL = "*"
 
+/** A group of one host, picked by itself: `host:` and its id. */
+export const HOST = "host:"
+
 export interface MetricChart {
-  /** Groups are tags on hosts, made in the Groups window; `ALL` is every host. */
+  /** Groups are tags on hosts, made in the Groups window; `ALL` is every host; `host:<id>` is one host. */
   groups: string[]
   metrics: Metric[]
   /** Each group as its average, its highest value, or one line per host. */
@@ -38,8 +41,10 @@ const MAX_HOSTS = 24
 const COMBINE = [{ value: "avg", label: "Average of each group" }, { value: "max", label: "Highest of each group" }, { value: "each", label: "One line per host" }]
 const LOOKS = [{ value: "line", label: "Lines" }, { value: "area", label: "Areas" }]
 
-export const groupName = (g: string) => (g === ALL ? t("All hosts") : g)
-export const membersOf = (g: string, hosts: any[]) => hosts.filter((h) => h.installed && (g === ALL || hasTag(h, g)))
+export const groupName = (g: string, hosts: any[] = []) => (g === ALL ? t("All hosts") : g.startsWith(HOST) ? hosts.find((h) => h.id === g.slice(HOST.length))?.name ?? t("A removed host") : g)
+export const membersOf = (g: string, hosts: any[]) => hosts.filter((h) => h.installed && (g === ALL || (g.startsWith(HOST) ? h.id === g.slice(HOST.length) : hasTag(h, g))))
+/** The hosts the form last listed, to name picked hosts when a chart turns into the full editor. */
+let known: any[] = []
 
 export interface Line { name: string; metric: Metric; values: Point[] }
 
@@ -63,7 +68,7 @@ export function chartLines(c: MetricChart, hosts: any[], series: Record<string, 
     } else {
       for (const g of c.groups) {
         const of = membersOf(g, hosts).map((h) => pointsOf(series[h.id], m)).filter((l) => l.length)
-        add(groupName(g), m, of.length ? combine(of, c.combine, slotFor(of)) : [], c.groups.length > 1)
+        add(groupName(g, hosts), m, of.length ? combine(of, c.combine, slotFor(of)) : [], c.groups.length > 1)
       }
     }
   }
@@ -118,6 +123,8 @@ export function MetricForm({ chart, set, pageRange = true }: { chart: Partial<Me
   const hosts = useApi<any[]>("/api/hosts", { poll: false })
   const [grouping, setGrouping] = useState(false)
   const list = hosts.data ?? []
+  known = list
+  const installed = list.filter((h) => h.installed)
   return (
     <div className="col-span-full flex flex-col gap-4">
       <fieldset>
@@ -127,6 +134,15 @@ export function MetricForm({ chart, set, pageRange = true }: { chart: Partial<Me
           <Button type="button" onClick={() => setGrouping(true)}><PlusIcon className="size-4" aria-hidden />{t("New group")}</Button>
         </div>
       </fieldset>
+      {installed.length > 0 && (
+        <fieldset>
+          <legend className="mb-1.5 text-[13px] font-medium text-fg2">{t("Hosts")}</legend>
+          <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+            {installed.map((h) => <Chip key={h.id} on={c.groups.includes(HOST + h.id)} onClick={() => set({ groups: toggle(c.groups, HOST + h.id) })}>{h.name}</Chip>)}
+          </div>
+          <p className="mt-1.5 text-xs text-fg3">{t("Pick hosts one by one, beside or instead of groups. Each one is a line of its own.")}</p>
+        </fieldset>
+      )}
       <fieldset>
         <legend className="mb-1.5 text-[13px] font-medium text-fg2">{t("Metrics")}</legend>
         <div className="flex flex-wrap gap-2">
@@ -162,13 +178,16 @@ export function fromChart(c: Card): Partial<MetricChart> {
  */
 export function toChart(card: Card): ChartCard {
   const c = settle(card as Partial<MetricChart>)
-  const groups = c.groups.filter((g) => g !== ALL)
-  const all = groups.length < c.groups.length
+  const all = c.groups.includes(ALL)
+  const picked = c.groups.filter((g) => g.startsWith(HOST))
+  const groups = c.groups.filter((g) => g !== ALL && !g.startsWith(HOST))
+  // Hosts picked one by one become a filter on their names, with those of the groups.
+  const names = picked.length ? [...new Set(c.groups.flatMap((g) => membersOf(g, known).map((h) => h.name)))] : []
   return {
     query: {
       dataset: "metrics", group: "t", range: c.range,
-      where: all ? [] : [{ field: "tags", op: "is", value: groups.join(", ") }],
-      split: c.combine === "each" ? "host" : !all && groups.length > 1 ? "tags" : undefined,
+      where: all ? [] : names.length ? [{ field: "host", op: "is", value: names.join(", ") }] : [{ field: "tags", op: "is", value: groups.join(", ") }],
+      split: c.combine === "each" || (!all && picked.length > 0) ? "host" : !all && groups.length > 1 ? "tags" : undefined,
       measures: c.metrics.map((m, i) => ({ id: String.fromCharCode(65 + i), fn: c.combine === "max" ? "max" : "avg", field: m })),
     },
     look: { type: c.look === "area" ? "area" : "line", legend: "auto", palette: "nyx" },
@@ -176,10 +195,10 @@ export function toChart(card: Card): ChartCard {
 }
 
 export const METRIC_KIND: CardKind = {
-  label: "Metrics over time", icon: PresentationChartLineIcon, hint: "Simple: CPU, memory, disk, temperature or network of your groups of hosts, over the period. Pick a chart type instead for the full editor.",
+  label: "Metrics over time", icon: PresentationChartLineIcon, hint: "Simple: CPU, memory, disk, temperature or network of your groups of hosts, or of hosts picked one by one, over the period. Pick a chart type instead for the full editor.",
   body: (c, ctx) => <MetricChartView chart={c as Partial<MetricChart>} range={ctx?.range ?? "24h"} />,
   form: (c, set) => <MetricForm chart={c as Partial<MetricChart>} set={set} />,
-  check: (c) => { const s = settle(c as Partial<MetricChart>); return !s.groups.length ? "Pick at least one group." : !s.metrics.length ? "Add at least one metric." : undefined },
+  check: (c) => { const s = settle(c as Partial<MetricChart>); return !s.groups.length ? "Pick at least one group or host." : !s.metrics.length ? "Add at least one metric." : undefined },
   from: fromChart,
   toChart,
 }

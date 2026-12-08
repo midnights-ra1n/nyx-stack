@@ -16,6 +16,7 @@ import { RecentLogRows, RecentLogs } from "./logs"
 import { StoragePanel } from "./storage-tree"
 import { PipelineList } from "../ui/pipelines"
 import { TempoTiles } from "../ui/tempo"
+import { type PowerHours, totals } from "../ui/energy"
 import { NextDns, NextDnsPanel } from "../ui/nextdns"
 import { t, tn } from "../ui/i18n"
 
@@ -24,10 +25,13 @@ const KINDS: Record<string, CardKind> = {
   metrics: METRIC_KIND,
   ...BASIC_KINDS,
   nextdns: { label: "NextDNS", icon: ShieldCheckIcon, hint: "Queries and blocked queries, with a period to pick. The API key is set in Settings.", body: () => <NextDns /> },
-  probes: { label: "Probes", icon: SignalIcon, hint: "State and latency of each probe.", body: () => <ProbeList /> },
+  probes: {
+    label: "Probes", icon: SignalIcon, hint: "State and latency of each probe, or of those you pick.", body: (c) => <ProbeList only={c.probes} />,
+    form: (c, set) => <ProbePicker value={c.probes ?? []} set={(probes) => set({ probes })} />,
+  },
   pipelines: { label: "Pipelines", icon: CommandLineIcon, hint: "State of the latest CI/CD run of each repository.", body: () => <PipelineRows /> },
   containers: { label: "Stopped containers", icon: CubeIcon, hint: "Docker containers that are not running, and their host.", body: () => <StoppedList /> },
-  power: { label: "Power", icon: BoltIcon, hint: "Total draw of the plugs, from Meross or Home Assistant.", body: () => <PowerCard /> },
+  power: { label: "Power use", icon: BoltIcon, hint: "Total draw of the plugs, from Meross or Home Assistant.", body: () => <PowerCard /> },
   tempo: { label: "EDF Tempo", icon: BoltIcon, hint: "Today's colour, tomorrow's, and the days left this season.", body: () => <TempoCard /> },
   disks: { label: "Disk health", icon: CircleStackIcon, hint: "SMART health, temperature and remaining life of the disks.", body: () => <DiskAttention /> },
   logs: { label: "Recent logs", icon: DocumentTextIcon, hint: "The latest warnings and errors the agents sent.", flush: true, body: () => <RecentLogRows /> },
@@ -92,11 +96,30 @@ function ByGroup({ hosts, scope, onPick, th, edit }: { hosts: any[]; scope: stri
 }
 
 /** The probes and their latency, for the overview panel and for a card. */
-function ProbeList() {
-  const { data } = useApi<any[]>("/api/probes")
+function ProbeList({ only }: { only?: string[] }) {
+  const all = useApi<any[]>("/api/probes").data
+  const data = only?.length ? all?.filter((p) => only.includes(p.id)) : all
   return data?.length ? (
     <ul className="divide-y divide-line">{data.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{p.name}</span><Status cell level={p.up == null ? "off" : p.up ? "ok" : "crit"} label={p.up ? `${p.latency_ms.toFixed(0)} ms` : p.up == null ? "Pending" : "Down"} /></li>)}</ul>
   ) : <Empty>{t("No probes yet.")}</Empty>
+}
+
+/** The probes a card shows, picked one by one; none picked shows them all. */
+function ProbePicker({ value, set }: { value: string[]; set: (v: string[]) => void }) {
+  const { data } = useApi<any[]>("/api/probes", { poll: false })
+  return (
+    <fieldset className="col-span-full">
+      <legend className="mb-1.5 text-[13px] font-medium text-fg2">{t("Probes")}</legend>
+      <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
+        {(data ?? []).map((p) => {
+          const on = value.includes(p.id)
+          return <button key={p.id} type="button" aria-pressed={on} onClick={() => set(on ? value.filter((x) => x !== p.id) : [...value, p.id])}
+            className={`inline-flex h-9 items-center rounded-control border px-3 text-[13px] ${on ? "border-accent bg-accent-soft text-fg" : "border-line2 text-fg2 hover:border-accent hover:text-fg"}`}>{p.name}</button>
+        })}
+      </div>
+      <p className="mt-1.5 text-xs text-fg3">{t("None picked: every probe.")}</p>
+    </fieldset>
+  )
 }
 
 /** Block of the overview. It fetches its own data, so that it costs nothing while hidden. */
@@ -123,8 +146,21 @@ function PipelinesPanel({ edit }: { edit: any }) {
 }
 
 function PowerCard() {
-  const { data } = useApi<any>("/api/integrations/power")
-  return <Stat label="Total draw" value={`${(data?.total ?? 0).toFixed(0)} W`} sub={t("{n} plugs", { n: data?.plugs?.length ?? 0 })} />
+  const { data } = useApi<any>("/api/integrations/power", { every: 5000 })
+  const hours = useApi<PowerHours>("/api/integrations/power/hours")
+  const all = totals(hours.data)
+  const kwh = (v: number) => `${v.toFixed(v < 10 ? 2 : 1)} kWh`
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-medium tabular-nums"><span className="text-5xl leading-none">{(data?.total ?? 0).toFixed(0)}</span><span className="ml-1.5 text-xl text-fg2">W</span></p>
+      <div className="grid grid-cols-3 gap-3">
+        <Stat label="Today" value={kwh(all.day)} />
+        <Stat label="This week" value={kwh(all.week)} />
+        <Stat label="This month" value={kwh(all.month)} />
+      </div>
+      <p className="text-xs text-fg3">{t("{n} plugs", { n: data?.plugs?.length ?? 0 })}</p>
+    </div>
+  )
 }
 
 /** The colours of the day and the season left, for the overview panel and for a card. */
@@ -172,7 +208,6 @@ export function Overview() {
   const ids = visible.slice(0, 24).map((h) => h.id)
   const series = useApi<any>(!scope ? `/api/series?range=${range}` : ids.length ? `/api/series?range=${range}&hosts=${ids.join(",")}` : null)
   const alerts = useApi("/api/c/alerts?filter=open%3Dtrue&sort=-created&perPage=5")
-  const power = useApi("/api/integrations/power")
   const tempo = useApi("/api/integrations/tempo", { poll: false })
   const o = over.data
   const th = o?.thresholds ?? { warn: 75, crit: 90 }
@@ -235,9 +270,9 @@ export function Overview() {
     ) },
     { id: "groups", title: "By group", render: (edit: any) => <ByGroup hosts={all} scope={scope} onPick={setScope} th={th} edit={edit} /> },
     { id: "storage", title: "Storage", render: (edit: any) => <StoragePanel edit={edit} hosts={visible} allHosts={hosts.data ?? []} storage={o?.storage ?? []} th={th} /> },
-    { id: "power", title: "Power", render: (edit: any) => (
-      <Panel title={t("Power")} edit={edit}>
-        <Stat label="Total draw" value={`${(power.data?.total ?? 0).toFixed(0)} W`} sub={t("{n} plugs", { n: power.data?.plugs.length ?? 0 })} />
+    { id: "power", title: "Power use", render: (edit: any) => (
+      <Panel title={t("Power use")} edit={edit} actions={[{ label: "Open power use", onClick: () => navigate("/power") }]}>
+        <PowerCard />
       </Panel>
     ) },
     { id: "tempo", title: "EDF Tempo", render: (edit: any) => <TempoPanel edit={edit} tempo={tempo.data} error={tempo.error} /> },

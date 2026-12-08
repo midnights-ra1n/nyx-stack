@@ -234,12 +234,12 @@ Caddy and Traefik pass WebSockets on as they are. Agent binary downloads still u
 | Docker containers | When changed | Through `/var/run/docker.sock`, skipped if absent |
 | systemd services | Once a minute, when changed | Every loaded service: state, since when, main PID, memory, CPU share, restarts, start at boot, type, last result and unit file. Two `systemctl` calls, at most 400 services. Skipped without systemd |
 | VPN tunnels | Each report | Interface, type, address and traffic |
-| Pending system updates | Daily | At the hour set in the monitor |
+| Pending system updates | Daily | At the hour set in the monitor. With the CVEs each fixes and its severity: `dnf updateinfo`, or the Debian and Ubuntu changelogs of security updates (up to 40 per check). See [CVEs](monitoring.md#cves) |
 | SMART health and remaining life | Periodically | Physical hosts. Summarised as a simple state |
 | Logs | Once a minute, when there are new lines | Warnings and above, through journald |
 | Live logs | Every 2 s, only while someone watches this host | Info and above, nothing stored. See [live logs](monitoring.md#live-logs) |
 
-| Restart needed | Each report | `/run/reboot-required`, or a newer kernel in `/lib/modules` than the running one |
+| Restart needed | Each report | `/run/reboot-required`, or a newer kernel in `/lib/modules` than the running one. With what it waits for: `/run/reboot-required.pkgs`, `dnf needs-restarting -r` (run at the daily check), `kernel`. See [Restart urgency](monitoring.md#restart-urgency) |
 | Firewall | 5 min, and right after a change | Tool, default policy, incoming rules, ports open to the network. See [Firewall](#firewall) |
 
 Package managers supported for updates are apt and dnf.

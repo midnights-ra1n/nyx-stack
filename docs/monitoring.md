@@ -1,5 +1,15 @@
 # Monitoring
 
+## Navigation
+
+The sidebar keeps few entries: **Overview**, **Hosts** (with tabs for **Containers**,
+**Storage** and **Network**), **Charts**, **Map**, **Services** (with **Status pages**),
+**Power use**, then **Alerts**, **Updates** (with **Pipelines**) and **Logs**. A row of tabs
+on top of each list moves between the pages of an entry. **Go to** and the phone's **More**
+menu still list every page. The button at the left of the top bar hides the sidebar, and
+brings it back; the choice is kept on this device. In the desktop app, the title bar's own
+switch does it.
+
 ## Customizing the pages
 
 Every page made of blocks has a **Customize** button, in the **More** menu on a phone:
@@ -70,7 +80,8 @@ one request per host that has something to show, on each refresh.
 Host metrics over time come two ways, both under **Add a card**:
 
 - **Simple**: the **Metrics over time** card, built like [a chart of the Charts
-  page](#charts) from your groups of hosts and the metrics you add.
+  page](#charts) from your groups of hosts, or hosts picked one by one, and the metrics you
+  add.
 - **Advanced**: any chart type on the rows *Host metrics over time* or *Fleet load over
   time*, with everything the full editor has: filters on type, tags or values, functions,
   formulas, series, stacking, thresholds.
@@ -81,6 +92,9 @@ series per host. Picking **Metrics over time** again on a chart of these rows br
 its metrics, how it folds hosts, its look and its period; its filters are dropped. Both
 follow the period of the page unless they have their own. **One series per** offers no
 dates: they named every series after its year.
+
+The **Probes** card lists every probe with its state and response time, or only the probes
+picked in its form, one by one.
 
 ### Groups and averages
 
@@ -221,10 +235,82 @@ menu shows how many hosts have updates.
   its own **Update** button and magnifier to check it. Open a row with its arrow for its
   packages, security fixes first, each with the version it goes to. While a host updates,
   its row shows the step and a bar.
-- **By package** lists each pending package once, with the versions it goes to and every
-  host waiting for it: which hosts still need that `openssl` fix, at a glance.
+- **By package** lists each pending package once, with the versions it goes to, every
+  host waiting for it, its severity and the CVEs it fixes: which hosts still need that
+  `openssl` fix, at a glance.
+- **By CVE** lists each CVE the pending updates fix once, the most severe first, with the
+  packages that fix it and the hosts that wait for them.
 - The search box finds a host by its name or system, or by a package it waits for; in
-  **By package**, a package by name.
+  **By package**, a package or a CVE; in **By CVE**, a CVE, a package or a host.
+- While an update runs, a panel shows its progress, host by host. It runs on the server
+  and the agents, not in the page: leave the page or close the browser and it goes on. Every
+  page then says **N hosts updating** at the top, a link back here, until it ends. Once
+  every host has finished, the panel closes by itself after a few seconds; a failure stays
+  on that host's row, with its message.
+- Hosts waiting for a restart are listed under **To restart**, one per line, the most
+  urgent first, with what the restart waits for (`kernel`, `libc6`…), their system, how
+  urgent it is, and the CVEs whose fix only applies once restarted. See
+  [Restart urgency](#restart-urgency).
+
+### CVEs
+
+A package update shows the CVEs it fixes as chips under its name, with its severity. The
+agent reads them at its daily check, from the system's own sources, without any other
+service:
+
+- **Debian and Ubuntu**: for each security update, the changelog of its source package
+  (`apt-get changelog`), from the entries newer than the installed version. Their
+  `urgency=` gives the severity. Up to 40 changelogs per check, as each is a download from
+  the distribution's mirror; a library and its tools (`libssl3`, `openssl`) share one.
+- **RHEL, Fedora, Alma, Rocky**: `dnf updateinfo list --with-cve`, which names the CVEs of
+  each advisory and its severity (Critical, Important, Moderate, Low). A package with an
+  advisory counts as a security fix even when its repository does not say so.
+
+Each CVE chip carries its severity: a coloured dot and, when the NVD scored it, its CVSS
+score (`CVE-2024-6387 ● 8.1`); otherwise the severity of the update that fixes it, as the
+distribution rates it. **By CVE** says which one it shows (**NVD** or **distribution**) and
+sorts on it. The CVSS score is the CVE's own: the distribution's rating is that of the
+whole update, and Debian and Ubuntu often leave it at *medium*.
+
+The NVD score is known once the CVE was opened, or for all of them with **Settings,
+Monitoring, Daily maintenance, Look up the severity of CVEs at the NVD**. Off by default:
+when on, the monitor asks the NVD for one CVE every 7 seconds, which keeps under its limit
+of 5 requests in 30 seconds without a key, until each CVE of the pending updates is known.
+Only CVE ids are sent. Scores are kept in memory for a day; a CVE the NVD did not answer
+for is asked again after an hour.
+
+Click a CVE for its card: the affected component, the description, the CVSS score, **how
+it is exploited** in plain words (from where, with what account, whether someone must open
+a file, and what the attacker gains: read data, change it or run code, stop the service),
+whether CISA lists it as **exploited in the wild**, its weakness (CWE), its references, and
+the packages and hosts that fix it here. Links open it at the NVD, Debian, Ubuntu and
+Red Hat.
+
+The card is fetched by the monitor from the NVD (`services.nvd.nist.gov`), or from the CVE
+Program (`cveawg.mitre.org`) when the NVD has not scored it yet, only when you open it. Only
+the CVE id is sent. The answer is kept in memory for a day. A monitor without Internet
+access still lists the CVEs; only the card says it could not reach them.
+
+### Restart urgency
+
+A host that needs a restart says how soon, from what waits for it:
+
+| Level | When | Colour |
+| --- | --- | --- |
+| **Urgent restart** | It activates the fix of a flaw rated critical or high | Red |
+| **Restart soon** | A new kernel, or a library every process loads (glibc, OpenSSL, systemd, D-Bus, OpenSSH, microcode), whose fixes only apply after a restart | Amber |
+| **Restart recommended** | Anything else: restart when it suits you | Blue |
+
+The agent says what waits for the restart: `/run/reboot-required.pkgs` on Debian and
+Ubuntu, `dnf needs-restarting -r` on RHEL and Fedora, and `kernel` when a newer kernel is
+installed than the one running. The monitor matches it with the CVEs and severity of the
+updates it saw. It keeps them in memory until the host no longer needs a restart, so after
+a monitor restart an urgent restart reads as soon or recommended until the next check. An
+older agent says nothing of the kind: its hosts read **Restart needed**, as before.
+
+The **restart required** alert follows the level: critical for an urgent restart, warning
+otherwise. The sentence at the top of the page counts urgent restarts right after security
+fixes.
 - Tick hosts to act on them only: a bar at the bottom then offers **Check** and **Update**
   for the selection. Hosts offline, and containers watched from Proxmox without an agent,
   cannot be ticked.
@@ -253,6 +339,7 @@ by hand:
 | Field | Choices |
 | --- | --- |
 | Groups | **All hosts** and each group you made; **New group** makes one without leaving the form |
+| Hosts | Any host, picked one by one, beside or instead of groups: each is a line of its own. In the full editor, picked hosts become a filter on host names, with the hosts of the groups |
 | Metrics | CPU, memory, fullest disk, temperature, network in, network out, as many as you like |
 | Combine | Average of each group, highest of each group, or one line per host |
 | Look | Lines or areas |
@@ -522,6 +609,30 @@ host shows its fullest mount point, so closing it hides no problem. The list scr
 when it gets long. Its menu, **Choose mount points**, picks what to show, per mount point
 or per host. The choice is saved on this device, and new mount points show until you
 hide them. Alerts and the **Storage** page always cover every file system.
+
+## Power use
+
+**Power use** shows the plugs: Meross plugs the monitor reads itself, and those
+[Home Assistant](home-assistant.md) sends. It reads at a glance:
+
+- Four big figures: what the plugs draw **now**, refreshed every 5 seconds, and the kWh
+  drawn **today** (since midnight), **this week** (since Monday) and **this month** (since
+  the 1st).
+- The **EDF Tempo** days, as big tiles: today's colour, tomorrow's, and the blue, white and
+  red days left this season, once the RTE keys are set in **Settings**, **Integrations**.
+- **Today, hour by hour**, and **Day by day**: one bar per day of the last month, in the
+  day's Tempo colour, with the average day. A day runs from 06:00 to 06:00, as Tempo counts
+  it.
+- **Daily history**: each day of the last month, its colour, its kWh in peak and
+  off-peak hours, and its total.
+- One row per plug: its draw, voltage and current now, and its kWh today, this week and
+  this month. A plug that could not be read is named on top, with the reason.
+
+The monitor asks every Meross plug at once every 5 seconds, over the local network only,
+so one slow plug never holds back the others. It keeps one sample per plug every 5 minutes
+and counts what each plug drew since the last one, so the figures follow the plugs. The
+**Power use** card of the overview shows the same big figures. What the electricity costs
+is counted in the manager, under [Costs](manager.md#costs).
 
 ## SMART
 

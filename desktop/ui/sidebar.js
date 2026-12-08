@@ -7,6 +7,15 @@ const ICON_OF = {
   "manager:/": "overview", "manager:/hardware": "hardware", "manager:/virtual": "virtual", "manager:/racks": "racks",
   "manager:/ipam": "ipam", "manager:/map": "map", "manager:/dns": "dns", "manager:/work": "work",
   "manager:/planning": "planning", "manager:/journal": "journal", "manager:/settings": "settings",
+  "monitor:/power": "power", "manager:/costs": "costs", "manager:/backups": "box", "manager:/calendar": "planning", "manager:/runbooks": "runbooks",
+}
+/** Pages that are tabs of an entry, as on the servers' own sidebars: they light that entry. */
+const UNDER = {
+  "monitor:/containers": "monitor:/hosts", "monitor:/storage": "monitor:/hosts", "monitor:/network": "monitor:/hosts",
+  "monitor:/pages": "monitor:/services", "monitor:/pipelines": "monitor:/updates",
+  "manager:/virtual": "manager:/hardware", "manager:/components": "manager:/hardware", "manager:/racks": "manager:/hardware",
+  "manager:/discovery": "manager:/hardware", "manager:/labels": "manager:/hardware", "manager:/subscriptions": "manager:/costs",
+  "manager:/dns": "manager:/ipam", "manager:/cabling": "manager:/map", "manager:/vpn": "manager:/map", "manager:/journal": "manager:/runbooks",
 }
 let state = { active: "", width: 232, zoom: 1, status: {} }
 const WIDTH = { min: 180, max: 420, normal: 232 }
@@ -21,11 +30,13 @@ function item(to, label, iconName) {
 
 /** The entry on screen: the longest path that starts the page's, within its server. */
 function mark() {
-  const [which, path = ""] = state.active.split(/:(.*)/s)
+  const top = Object.keys(UNDER).find((k) => state.active === k || state.active.startsWith(k + "/"))
+  const active = top ? UNDER[top] : state.active
+  const [which, path = ""] = active.split(/:(.*)/s)
   let best = null
   for (const b of document.querySelectorAll(".side-item")) {
     const [w, p = ""] = b.dataset.to.split(/:(.*)/s)
-    const hit = b.dataset.to === state.active || (w === which && p !== "/" && (path === p || path.startsWith(p + "/")))
+    const hit = b.dataset.to === active || (w === which && p !== "/" && (path === p || path.startsWith(p + "/")))
     if (hit && (!best || b.dataset.to.length > best.dataset.to.length)) best = b
   }
   for (const b of document.querySelectorAll(".side-item")) {

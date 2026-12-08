@@ -17,7 +17,9 @@ Manager, **Settings, Integrations**. Tasks and calendar sync over CalDAV.
   retried at the next sync.
 - CalDAV cannot push to clients, so Nyx polls every 30 seconds. It only downloads data
   when the calendar's change tag moved, so an idle poll is one small request.
-- Calendar events are shown read-only. Edit them in Nextcloud.
+- Calendar events show in the manager's **Calendar**, never among the tasks. Those made
+  in Nyx are sent as events (`VEVENT`) and can be edited in Nyx; those made in another
+  calendar app are shown read-only: edit them there.
 - Task states and tags sync too: to do, in progress, done and cancelled are the
   `STATUS` values of a task, and tags are its `CATEGORIES`. A comma cannot be part of a
   tag: Nyx turns it into a space.

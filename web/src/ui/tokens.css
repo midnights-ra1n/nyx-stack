@@ -174,6 +174,9 @@ select.field {
 .map-stream-back { animation: nyx-flow var(--flow, 1.8s) linear infinite reverse; }
 .map-ping { transform-box: fill-box; transform-origin: center; animation: nyx-ping 1.6s ease-out infinite; }
 .map-breathe { transform-box: fill-box; transform-origin: center; animation: nyx-breathe 3.2s ease-in-out infinite; }
+/* A broken link or a device in trouble, blinking as on a real network screen, when asked for. */
+@keyframes nyx-blink { 50% { opacity: 0.2; } }
+.map-blink { animation: nyx-blink 1s steps(1, end) infinite; }
 
 /* Printing a sheet of labels prints its copy under <body> alone, from the top of page one.
    No page margin: browsers then leave out their header and footer (title, address, date). */

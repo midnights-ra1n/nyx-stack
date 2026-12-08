@@ -1,14 +1,18 @@
 //! The main window's own title bar: a bundled page above the server's page, in one window.
 //!
 //! The bar is a webview of its own, so the server's page stays untouched and keeps no IPC:
-//! only the bar may move, shrink, grow or close the window. macOS keeps its traffic lights,
-//! drawn over the bar; Windows and Linux get the bar's own buttons, in the Windows style.
+//! only the bar may move, shrink, grow or close the window. macOS keeps its own traffic lights,
+//! at their own place, over the bar; Windows and Linux get the bar's own buttons, in the Windows style.
 //! The window keeps its system shadow on all three.
 
 use tauri::utils::config::WindowConfig;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Rect};
 
-/// The bar's height, in points. Gone in full screen.
+/// The bar's height, in points. Gone in full screen. On macOS, that of the system's own title
+/// bar, so its buttons sit where macOS draws them in every other window.
+#[cfg(target_os = "macos")]
+pub const BAR: f64 = 28.0;
+#[cfg(not(target_os = "macos"))]
 pub const BAR: f64 = 38.0;
 pub const TITLEBAR: &str = "titlebar";
 pub const SIDEBAR: &str = "sidebar";
@@ -42,9 +46,8 @@ pub fn config(title: &str, visible: bool) -> WindowConfig {
     {
         c.title_bar_style = tauri::TitleBarStyle::Overlay;
         c.hidden_title = true;
-        // The traffic lights, centred in the bar. tao takes y as the height of their container
-        // less the buttons' own: measured, y = 12 puts their top 2 pt down, so the centre is BAR/2 + 2.
-        c.traffic_light_position = Some(tauri::utils::config::LogicalPosition { x: 14.0, y: BAR / 2.0 + 2.0 });
+        // The traffic lights stay where macOS puts them, drawn by macOS: moving them made them
+        // look unlike those of other windows. The bar takes the system title bar's height instead.
     }
     // Windows: no system frame; `shadow` keeps the shadow and the resize edges.
     #[cfg(target_os = "windows")]

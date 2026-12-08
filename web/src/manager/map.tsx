@@ -8,7 +8,7 @@ import { api, download, useApi, useStored } from "../ui/lib"
 import { ProxmoxIcon } from "../ui/brand-icons"
 import { Link, PageHeader } from "../ui/shell"
 import { ShareButton } from "./records"
-import { arrange, curve, type Flow, flows, frame, GEAR, H, type Live, liveOf, PAD, parents, rate, treePath, W } from "./map-layout"
+import { arrange, curve, type Flow, flows, frame, GEAR, H, type Live, liveOf, PAD, parents, rate, treeMid, treePath, W } from "./map-layout"
 
 const TYPE_ICONS: Record<string, any> = { internet: GlobeAltIcon, router: SignalIcon, firewall: ShieldCheckIcon, switch: ArrowsRightLeftIcon, ap: WifiIcon, server: ServerIcon, proxmox: ProxmoxIcon, physical: ServerIcon, nas: CircleStackIcon, vm: ComputerDesktopIcon, lxc: CubeIcon, docker: CubeTransparentIcon, vps: CloudArrowUpIcon, cloud: CloudIcon, iot: CpuChipIcon }
 export const TYPE_LABELS: Record<string, string> = { internet: "Internet", router: "Router", firewall: "Firewall", switch: "Switch", ap: "Access point", server: "Server", proxmox: "Proxmox", physical: "Physical", nas: "NAS", vm: "Virtual machine", lxc: "LXC container", docker: "Docker", vps: "VPS", cloud: "Cloud service", iot: "IoT device", other: "Other" }
@@ -54,6 +54,16 @@ function Inline({ label, value, onSave, placeholder }: { label: string; value?: 
 
 type Sel = { node: string } | { link: string } | { zone: string } | null
 
+/** A red cross on a link that is down. */
+function Cut({ at, className }: { at: { x: number; y: number }; className: string }) {
+  return (
+    <g transform={`translate(${at.x} ${at.y})`} className={`pointer-events-none ${className}`} aria-hidden>
+      <circle r={9} fill="var(--color-surface)" className="stroke-crit" strokeWidth={1.5} />
+      <path d="M-4 -4L4 4M4 -4L-4 4" className="stroke-crit" strokeWidth={2.2} strokeLinecap="round" />
+    </g>
+  )
+}
+
 /** Dots running along a link: what the device at its end receives, toward it, and what it sends, away. Faster and thicker as the traffic grows. */
 function Streams({ d, forward, f }: { d: string; forward: boolean; f: Flow }) {
   return <>{([["rx", forward, "stroke-info"], ["tx", !forward, "stroke-ok"]] as const).map(([k, fwd, cls]) => {
@@ -95,6 +105,7 @@ export function NetworkMap() {
   const [wire, setWire] = useState<{ from: string; x: number; y: number } | null>(null)
   const [kind, setKind] = useState("ethernet")
   const [liveOn, setLiveOn] = useStored("nyx.map.live", true)
+  const [blink, setBlink] = useStored("nyx.map.blink", false)
   // Polled like every live page; `null` without a linked monitor.
   const traffic = useApi<any[] | null>(liveOn ? "/api/monitor/traffic" : null)
 
@@ -114,6 +125,9 @@ export function NetworkMap() {
   const measured: any[] = (liveOn && traffic.data) || []
   const live: Record<string, Live> = liveOf(list, measured)
   const flow = flows(list, allLinks, parent, live)
+  // A link is cut when the monitor says one of its ends is offline: nothing passes through it.
+  const cut = (l: any) => live[l.source]?.state === "off" || live[l.target]?.state === "off"
+  const warn = blink ? "map-blink" : ""
   // Monitored machines the map does not show yet.
   const strays = measured.filter((h) => !Object.keys(liveOf(list, [h])).length)
   // Only the monitor says a device is up: the others stay neutral blue, not a green that would claim it.
@@ -372,8 +386,9 @@ export function NetworkMap() {
             const d = treePath(p, c)
             return (
               <g key={l.id} opacity={lit(a.id) && lit(b.id) ? 1 : 0.15}>
-                <path d={d} fill="none" className={on ? "stroke-accent" : "stroke-line2"} strokeWidth={on ? 2 : 1} />
-                {flow[l.id] && <Streams d={d} forward={flow[l.id].to === c.id} f={flow[l.id]} />}
+                <path d={d} fill="none" className={on ? "stroke-accent" : cut(l) ? "stroke-crit" : "stroke-line2"} strokeWidth={on || cut(l) ? 2 : 1} strokeDasharray={cut(l) ? "5 4" : undefined} />
+                {flow[l.id] && !cut(l) && <Streams d={d} forward={flow[l.id].to === c.id} f={flow[l.id]} />}
+                {cut(l) && <Cut at={treeMid(p, c)} className={warn} />}
               </g>
             )
           }
@@ -382,9 +397,10 @@ export function NetworkMap() {
           return (
             <g key={l.id} opacity={near ? (near.has(a.id) && near.has(b.id) && (a.id === hover || b.id === hover) ? 1 : 0.12) : found ? (lit(a.id) || lit(b.id) ? 1 : 0.2) : 1}>
               {on && <path d={c.d} fill="none" strokeWidth={6} className="stroke-accent/30" />}
-              <path d={c.d} fill="none" strokeWidth={l.cable ? 1.5 : k.width ?? 1.5} className={l.cable ? "stroke-fg3" : k.className} strokeDasharray={l.cable ? undefined : k.dash} />
-              {flow[l.id] && <Streams d={c.d} forward={flow[l.id].to === (c.fromB ? a.id : b.id)} f={flow[l.id]} />}
-              <path d={c.d} fill="none" stroke="transparent" strokeWidth={12} className="cursor-pointer" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSel({ link: l.id })}><title>{`${t(l.cable ? "Cable" : k.label)}${l.label ? ` · ${l.label}` : ""}`}</title></path>
+              <path d={c.d} fill="none" strokeWidth={cut(l) ? 2 : l.cable ? 1.5 : k.width ?? 1.5} className={cut(l) ? "stroke-crit" : l.cable ? "stroke-fg3" : k.className} strokeDasharray={cut(l) ? "5 4" : l.cable ? undefined : k.dash} />
+              {cut(l) && <Cut at={{ x: c.mx, y: c.my }} className={warn} />}
+              {flow[l.id] && !cut(l) && <Streams d={c.d} forward={flow[l.id].to === (c.fromB ? a.id : b.id)} f={flow[l.id]} />}
+              <path d={c.d} fill="none" stroke="transparent" strokeWidth={12} className="cursor-pointer" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSel({ link: l.id })}><title>{`${t(l.cable ? "Cable" : k.label)}${l.label ? ` · ${l.label}` : ""}${cut(l) ? ` · ${t("Link down")}` : ""}`}</title></path>
               {l.label && <text x={c.mx} y={c.my - 6} textAnchor="middle" className="pointer-events-none fill-fg2 text-xs" stroke="var(--color-surface)" strokeWidth={3} paintOrder="stroke">{l.label}</text>}
               {flow[l.id] && <text x={c.mx} y={c.my + (l.label ? 10 : 4)} textAnchor="middle" className="pointer-events-none fill-fg text-[11px] font-medium tabular-nums" stroke="var(--color-surface)" strokeWidth={3} paintOrder="stroke">{flowText(flow[l.id])}</text>}
             </g>
@@ -400,6 +416,7 @@ export function NetworkMap() {
               onPointerEnter={() => !drag.current && !wire && setHover(n.id)} onPointerLeave={() => setHover(undefined)}>
               <title>{`${n.name}${n.ip ? ` · ${n.ip}` : ""}${n.type ? ` · ${t(TYPE_LABELS[n.type] ?? n.type)}` : ""}${lv ? ` · ${t(LIVE_LABEL[lv.state] ?? lv.state)}` : ""}${moving ? ` · ${t("received {rx}, sent {tx}", { rx: rate(lv.rx), tx: rate(lv.tx) })}` : ""}`}</title>
               {found?.includes(n.id) && <rect x={-5} y={-5} width={W + 10} height={H + 10} rx={13} fill="none" strokeWidth={2} strokeDasharray="5 4" className="stroke-accent" />}
+              {lv && (lv.state === "off" || lv.state === "crit") && blink && <rect x={-4} y={-4} width={W + 8} height={H + 8} rx={13} fill="none" strokeWidth={2} className={`stroke-crit ${warn}`} />}
               <rect width={W} height={H} rx={10} strokeWidth={on ? 2 : 1} strokeDasharray={lv?.state === "off" ? "4 3" : undefined} className={`fill-raised ${on ? "stroke-accent" : lv && lv.state !== "ok" ? (lv.state === "off" ? "stroke-off" : `stroke-${lv.state}`) : host ? "stroke-accent/60 group-hover:stroke-accent" : "stroke-line2 group-hover:stroke-fg3"}`} />
               {lv && <circle cx={W - 10} cy={10} r={3.5} fill={`var(--color-${lv.state})`} />}
               <g className={FAMILY[n.type] ?? "text-fg2"}>
@@ -475,6 +492,7 @@ export function NetworkMap() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg2">
               <Check label="Live traffic" checked={liveOn} onChange={(e) => setLiveOn(e.target.checked)} />
+              {liveOn && <Check label="Blink on trouble" checked={blink} onChange={(e) => setBlink(e.target.checked)} />}
               {liveOn && traffic.data === null && <span className="text-fg3">{t("Link a monitor in Settings to see the traffic.")}</span>}
               {liveOn && traffic.error && <span className="text-crit">{traffic.error}</span>}
               {liveOn && traffic.data && <>

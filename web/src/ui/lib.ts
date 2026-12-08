@@ -107,7 +107,7 @@ export const AUTH_LOST = "nyx:auth-lost"
  * while the tab is hidden, and the old data stays on screen until the fresh data
  * arrives when the user comes back, the network returns or the device wakes up.
  */
-export function useApi<T = any>(path: string | null, opts: { poll?: boolean } = {}) {
+export function useApi<T = any>(path: string | null, opts: { poll?: boolean; every?: number } = {}) {
   return useLoad<T>(path, () => api<T>(path!), opts)
 }
 
@@ -123,11 +123,13 @@ export function sharedGet<T = any>(path: string): Promise<T> {
 }
 
 /** `useApi` for anything that loads: `key` names what `load` fetches, and a new key loads again. */
-export function useLoad<T = any>(path: string | null, load: () => Promise<T>, opts: { poll?: boolean } = {}) {
+/** `every` (ms) polls at its own pace, whatever the page's refresh setting. */
+export function useLoad<T = any>(path: string | null, load: () => Promise<T>, opts: { poll?: boolean; every?: number } = {}) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState<string>()
   const [updated, setUpdated] = useState<Date>()
-  const ms = useRefresh()
+  const refresh = useRefresh()
+  const ms = opts.every ?? refresh
   const live = useRef(path)
   live.current = path
   const loader = useRef(load)

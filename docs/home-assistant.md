@@ -14,7 +14,7 @@ Nyx then shows each plug live on the monitor, keeps its history, and the
 - [Requirements](#requirements)
 - [Install](#install)
 - [Set up](#set-up)
-- [Names: matching the manager's devices](#names-matching-the-managers-devices)
+- [Names](#names)
 - [Change the plugs sent](#change-the-plugs-sent)
 - [Update](#update)
 - [Remove](#remove)
@@ -127,7 +127,7 @@ Within a few seconds the plugs show on the monitor: the **Power** panel of the o
 it on with **Customize** if it is hidden), and the **Power plugs** dataset in charts, wall
 displays and status pages.
 
-## Names: matching the manager's devices
+## Names
 
 Each plug is sent under the **name of its Home Assistant device**, as you renamed it
 (Settings, Devices and services, Devices) or as the integration that made it named it. A
@@ -135,8 +135,8 @@ device that has several of the ticked power sensors, such as a power strip with 
 outlet, sends each outlet under the **name of its sensor** instead, and without the energy
 counter, which could belong to any outlet.
 
-To price a plug in the [manager's costs](manager.md#costs), open the device in the manager,
-**Management, Power**, and type that name in **Plug**. Case does not matter.
+That name is the plug's name on the monitor's [Power use](monitoring.md#power-use) page and
+in the [manager's costs](manager.md#costs), which price every plug.
 
 If Nyx also reads a [Meross plug directly](integrations.md#meross-plugs) under the same name,
 both sources feed one plug and their readings mix. Keep each plug in one place: either read

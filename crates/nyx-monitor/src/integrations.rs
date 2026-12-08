@@ -355,37 +355,44 @@ fn meross_get(key: &str, namespace: &str, payload: Value) -> Value {
 }
 
 /// The plug at `ip` must be the one registered: addresses change, a MAC does not.
-async fn check_mac(app: &App, key: &str, ip: &str, mac: &str) -> anyhow::Result<()> {
-    let reply: Value = app.http.post(format!("http://{ip}/config")).json(&meross_get(key, "Appliance.System.All", json!({}))).timeout(Duration::from_secs(5)).send().await.context("cannot reach the plug")?.json().await.context("unexpected answer")?;
+async fn check_mac(http: &reqwest::Client, key: &str, ip: &str, mac: &str) -> anyhow::Result<()> {
+    let reply: Value = http.post(format!("http://{ip}/config")).json(&meross_get(key, "Appliance.System.All", json!({}))).timeout(Duration::from_secs(5)).send().await.context("cannot reach the plug")?.json().await.context("unexpected answer")?;
     let found = mac_digits(reply["payload"]["all"]["system"]["hardware"]["macAddress"].as_str().unwrap_or_default());
     anyhow::ensure!(!found.is_empty(), "the plug did not tell its MAC address");
     anyhow::ensure!(found == mac, "another device answers at this address (MAC {found})");
     Ok(())
 }
 
-/// Local HTTP only, so readings never leave the LAN.
+/// One plug's reading, or why there is none.
+async fn read_plug(http: reqwest::Client, key: String, ip: String, mac: String) -> Result<crate::power::Reading, String> {
+    // A plug saved before MACs were asked for is read as it always was.
+    if !mac.is_empty() {
+        check_mac(&http, &key, &ip, &mac).await.map_err(|e| format!("{e:#}"))?;
+    }
+    let body = meross_request(&key, &random_hex(16), Utc::now().timestamp());
+    let r = http.post(format!("http://{ip}/config")).json(&body).timeout(Duration::from_secs(5)).send().await
+        .map_err(|e| format!("cannot reach the plug: {}", e.without_url()))?;
+    r.json::<Value>().await.ok().as_ref().and_then(reading).ok_or_else(|| "unexpected reply: is the key still valid? Sign in again.".to_string())
+}
+
+/// Local HTTP only, so readings never leave the LAN. Every plug is asked at once, so one
+/// slow or unplugged plug never delays the others.
 pub async fn poll_power(app: &App) -> anyhow::Result<()> {
     let Some(cfg) = app.core.pb.setting("meross").await? else { return Ok(()) };
-    let key = cfg["key"].as_str().unwrap_or_default();
-    let (mut readings, mut problems) = (vec![], HashMap::new());
+    let key = cfg["key"].as_str().unwrap_or_default().to_string();
+    let mut set = tokio::task::JoinSet::new();
     for plug in cfg["plugs"].as_array().into_iter().flatten() {
-        let (name, ip) = (plug["name"].as_str().unwrap_or("plug"), plug["ip"].as_str().unwrap_or_default());
-        let mac = mac_digits(plug["mac"].as_str().unwrap_or_default());
-        // A plug saved before MACs were asked for is read as it always was.
-        if !mac.is_empty() {
-            if let Err(e) = check_mac(app, key, ip, &mac).await {
-                problems.insert(name.to_string(), format!("{e:#}"));
-                continue;
-            }
-        }
-        let body = meross_request(key, &random_hex(16), Utc::now().timestamp());
-        let res = app.http.post(format!("http://{ip}/config")).json(&body).timeout(Duration::from_secs(5)).send().await;
-        match res {
-            Ok(r) => match r.json::<Value>().await.ok().as_ref().and_then(reading) {
-                Some(w) => readings.push((name.to_string(), w)),
-                None => { problems.insert(name.to_string(), "unexpected reply: is the key still valid? Sign in again.".into()); }
-            },
-            Err(e) => { problems.insert(name.to_string(), format!("cannot reach the plug: {}", e.without_url())); }
+        let name = plug["name"].as_str().unwrap_or("plug").to_string();
+        let (ip, mac) = (plug["ip"].as_str().unwrap_or_default().to_string(), mac_digits(plug["mac"].as_str().unwrap_or_default()));
+        let (http, key) = (app.http.clone(), key.clone());
+        set.spawn(async move { (name, read_plug(http, key, ip, mac).await) });
+    }
+    let (mut readings, mut problems) = (vec![], HashMap::new());
+    while let Some(done) = set.join_next().await {
+        match done {
+            Ok((name, Ok(r))) => readings.push((name, r)),
+            Ok((name, Err(e))) => { problems.insert(name, e); }
+            Err(e) => eprintln!("meross: {e}"),
         }
     }
     let (mut st, at) = (app.lock(), crate::power::now());
@@ -429,6 +436,38 @@ pub async fn power_days(app: &App) -> anyhow::Result<Value> {
     Ok(json!(energy_days(rows).into_iter().map(|(day, [hp, hc])| json!({"day": day, "hp": hp, "hc": hc})).collect::<Vec<_>>()))
 }
 
+/// kWh per plug and per hour, `(plug, unix start of the hour, kWh)`, from `(plug, time, watts, samples merged)`.
+fn energy_hours(rows: impl IntoIterator<Item = (String, DateTime<Utc>, f64, f64)>) -> Vec<(String, i64, f64)> {
+    let mut hours: BTreeMap<(String, i64), f64> = BTreeMap::new();
+    for (plug, t, watts, n) in rows {
+        *hours.entry((plug, t.timestamp().div_euclid(3600) * 3600)).or_default() += watts * n.max(1.0) * SAMPLE_HOURS / 1000.0;
+    }
+    hours.into_iter().map(|((plug, t), kwh)| (plug, t, kwh)).collect()
+}
+
+/// Each plug's kWh per hour over the last 32 days, enough for the current week and month,
+/// and what each live plug drew since the last sample was written, in Wh.
+pub async fn power_hours(app: &App) -> anyhow::Result<Value> {
+    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Utc::now() - TimeDelta::days(32))));
+    let mut rows = vec![];
+    app.core.pb.each("power_samples", &filter, "t", "plug,t,watts,n", |r| {
+        let Some(t) = r["t"].as_str().and_then(|t| DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()) else { return };
+        rows.push((r["plug"].as_str().unwrap_or_default().to_string(), t.to_utc(), r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
+    }).await?;
+    let hours: Vec<Value> = energy_hours(rows).into_iter().map(|(plug, t, kwh)| json!({"plug": plug, "t": t, "kwh": kwh})).collect();
+    let (st, now) = (app.lock(), crate::power::now());
+    let pending: serde_json::Map<String, Value> = st.power.iter().filter(|(_, p)| p.live(now)).map(|(n, p)| (n.clone(), json!(p.wh))).collect();
+    Ok(json!({"hours": hours, "pending": pending, "now": now}))
+}
+
+async fn days(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
+    power_days(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
+}
+
+async fn hours(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
+    power_hours(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
+}
+
 async fn power(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     let (st, now) = (app.lock(), crate::power::now());
     let live: Vec<_> = st.power.iter().filter(|(_, p)| p.live(now)).collect();
@@ -444,6 +483,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/integrations/tempo", get(tempo))
         .route("/api/integrations/tempo/calendar", post(tempo_calendar_now))
         .route("/api/integrations/power", get(power))
+        .route("/api/integrations/power/hours", get(hours))
+        .route("/api/integrations/power/days", get(days))
         .route("/api/integrations/meross/login", post(meross_login))
         .with_state(app)
 }
@@ -482,6 +523,19 @@ mod tests {
             let (start, end) = calendar_window(today);
             assert!((end - start).num_days() <= 366, "{today}");
         }
+    }
+
+    #[test]
+    fn energy_is_summed_per_plug_and_hour() {
+        let t = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        let rows = vec![("a".to_string(), t("2026-12-08T10:05:00Z"), 1200.0, 1.0), ("a".to_string(), t("2026-12-08T10:55:00Z"), 1200.0, 1.0), ("a".to_string(), t("2026-12-08T11:00:00Z"), 600.0, 12.0), ("b".to_string(), t("2026-12-08T10:10:00Z"), 60.0, 1.0)];
+        let h = energy_hours(rows);
+        let at = t("2026-12-08T10:00:00Z").timestamp();
+        assert_eq!(h.len(), 3);
+        assert_eq!((h[0].0.as_str(), h[0].1), ("a", at));
+        assert!((h[0].2 - 0.2).abs() < 1e-9, "{h:?}");
+        assert!((h[1].2 - 0.6).abs() < 1e-9, "{h:?}");
+        assert!((h[2].2 - 0.005).abs() < 1e-9, "{h:?}");
     }
 
     #[test]

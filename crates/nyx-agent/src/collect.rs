@@ -197,7 +197,7 @@ impl Collector {
             progress: self.progress.clone(),
             ..Report::default()
         };
-        r.reboot_required = packages::reboot_required(&r.kernel);
+        (r.reboot_required, r.reboot_for) = packages::reboot_required(&r.kernel);
 
         if self.slow.due() {
             r.containers = changed(&mut self.containers, docker_containers(&mut self.container_cpu));

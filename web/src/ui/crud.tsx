@@ -30,11 +30,11 @@ export interface Col {
   /** Picking a value another record has copies these fields of that record into the empty ones, such as a model's maker. */
   fills?: string[]
   /** In the form only while another field holds one of these values. */
-  when?: { key: string; in: string[] }
+  when?: When | When[] | ((row: Record<string, any>) => boolean)
   /** Tab of the record page, for this field and the next ones. */
   tab?: string
   /** Options of a select whose value differs from what it shows, such as a record id. */
-  choices?: { value: string; label: string }[]
+  choices?: { value: string; label: string; group?: string }[]
   /** An editor of its own in the form, across the whole width, for a value kept as text. */
   input?: (value: string, set: (v: string) => void) => ReactNode
   /** Shown under the field, from the values being typed: a consequence of the choice. */
@@ -54,13 +54,13 @@ function Tiles({ col, value, onChange }: { col: Col; value: string; onChange: (v
   return (
     <fieldset className="col-span-full">
       <legend className="mb-1 text-[13px] text-fg2">{t(col.label)}</legend>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+      <div className="flex flex-wrap gap-2">
         {col.options?.map((o) => {
           const I = col.icons![o]
           return (
-            <label key={o} className={`flex h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-box border text-[13px] has-focus-visible:outline-2 has-focus-visible:outline-accent ${value === o ? "border-accent bg-accent-soft text-accent" : "border-line2 bg-raised text-fg2 hover:border-fg3"}`}>
+            <label key={o} className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border pl-3 pr-4 text-[13px] whitespace-nowrap transition-colors max-sm:h-11 has-focus-visible:outline-2 has-focus-visible:outline-accent ${value === o ? "border-accent bg-accent-soft text-fg" : "border-line2 text-fg2 hover:border-fg3 hover:text-fg"}`}>
               <input type="radio" className="sr-only" name={col.key} checked={value === o} onChange={() => onChange(o)} />
-              <I className="size-5" aria-hidden />{t(col.choices?.find((c) => c.value === o)?.label ?? o)}
+              <I className={`size-4 shrink-0 ${value === o ? "text-accent" : "text-fg3"}`} aria-hidden />{t(col.choices?.find((c) => c.value === o)?.label ?? o)}
             </label>
           )
         })}
@@ -76,6 +76,23 @@ export function groups(cols: Col[]) {
     if (out.length === 0 || (c.section && c.section !== out[out.length - 1].title)) out.push({ title: c.section, cols: [] })
     out[out.length - 1].cols.push(c)
   }
+  return out
+}
+
+/**
+ * The sections of an add form as its steps: a section of fewer than `min` fields joins the one
+ * before it (the first joins the next), so that adding goes through a few full steps.
+ */
+export function mergeSteps(parts: { title?: string; cols: Col[] }[], min = 3) {
+  const out: { title?: string; cols: Col[] }[] = []
+  let carry: Col[] = []
+  parts.forEach((p, i) => {
+    const cols = [...carry, ...p.cols]
+    carry = []
+    if (!out.length && cols.length < min && i < parts.length - 1) carry = cols
+    else if (out.length && p.cols.length < min) out[out.length - 1].cols.push(...cols)
+    else out.push({ title: p.title, cols })
+  })
   return out
 }
 
@@ -128,6 +145,11 @@ export function Stepper({ steps, at, onPick, vertical }: { steps: string[]; at: 
     </ol>
   )
 }
+
+type When = { key: string; in: string[] }
+/** Whether a field shows for this record: every condition of its `when` must hold. */
+export const visibleIn = (c: Col, row: Record<string, any>) =>
+  !c.when || (typeof c.when === "function" ? c.when(row) : [c.when].flat().every((w) => w.in.includes(row[w.key] ?? "")))
 
 /** The first wrong field in `box`, shown to the user: true when there is one. */
 function reportInvalid(box: Element | null | undefined) {
@@ -184,7 +206,7 @@ function useRecord(all: Col[], row: any | null, collection: string, defaults?: a
   const [form, setForm] = useState<any>(() => Object.fromEntries(cols.map((c) => [c.key, toInput(c, (row ?? defaults)?.[c.key])])))
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }))
   // Hidden fields are left out of the save, so switching the category back finds them again.
-  const visible = cols.filter((c) => !c.when || c.when.in.includes(form[c.when.key]))
+  const visible = cols.filter((c) => visibleIn(c, form))
   const save = () => {
     // A new record also takes the defaults no field shows, such as the device a port belongs to.
     const body = { ...(row ? {} : defaults), ...Object.fromEntries(visible.map((c) => [c.key, fromInput(c, form[c.key])])) }
@@ -236,13 +258,14 @@ export function nextNames(rows: any[], key = "name") {
 export function RecordForm({ cols, row, collection, onDone, title, defaults, rows = [], onSaved }: { cols: Col[]; row: any | null; collection: string; onDone: () => void; title: string; defaults?: any; rows?: any[]; onSaved?: (rec: any) => void }) {
   const { form, set, visible, save } = useRecord(cols, row, collection, defaults)
   const [error, setError] = useState("")
-  const parts = groups(visible)
+  const parts = row ? groups(visible) : mergeSteps(groups(visible))
   // Adding goes one section at a time; editing shows them all, to change one field fast.
   const steps = useSteps(parts.length, !row)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (steps.held()) return
-    try { onSaved?.(await save()); onDone() } catch (err) { setError((err as Error).message) }
+    // Not `onSaved?.(await save())`: with no onSaved, the argument, and so the save, would be skipped.
+    try { const rec = await save(); onSaved?.(rec); onDone() } catch (err) { setError((err as Error).message) }
   }
   return (
     <Editor title={title} onCancel={onDone} onSubmit={submit} error={error} {...steps.editor(parts.map((g, i) => g.title ?? (i ? "More" : "General")))}>
@@ -320,7 +343,7 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
   const pick = (id: string) => { setTab(id); window.history.replaceState(window.history.state, "", `#${encodeURIComponent(id)}`) }
   const open = extra.find((x) => x.id === tab)
   // A new record is filled in steps, one section of the form after the other.
-  const parts = formTabs.flatMap((x) => groups(visible.filter((c) => x.cols.includes(c))).map((g) => ({ title: g.title ?? x.id, cols: g.cols })))
+  const parts = mergeSteps(formTabs.flatMap((x) => groups(visible.filter((c) => x.cols.includes(c))).map((g, i) => ({ title: g.title ?? (i ? undefined : x.id), cols: g.cols })))).map((g) => ({ title: g.title ?? "More", cols: g.cols }))
   const wizard = !row && parts.length > 1
   const [at, setAt] = useState(0)
   const stepAt = Math.min(at, parts.length - 1)
@@ -397,7 +420,8 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
         </div>
       </div>
       {/* Stays in reach on a long form, without covering it. The form keeps its values while another tab is open. */}
-      <footer className="sticky bottom-0 z-10 -mx-1 mt-4 flex flex-wrap items-center gap-3 border-t border-line bg-bg/95 px-1 py-3 backdrop-blur">
+      {/* -mb-16 takes back the page's bottom padding, so nothing shows under the bar once scrolled to the end. */}
+      <footer className="sticky bottom-0 z-10 -mx-1 mt-4 -mb-16 max-sm:mb-0 flex flex-wrap items-center gap-3 border-t border-line bg-bg/95 px-1 py-3 backdrop-blur">
         {wizard && stepAt > 0 && <Button onClick={() => go(stepAt - 1)}>{t("Previous")}</Button>}
         <Button variant="primary" type="submit" form={formId} disabled={busy}>{row ? t("Save") : wizard ? t(stepAt < parts.length - 1 ? "Next" : "Finish adding") : t(`Add ${singular}`)}</Button>
         <Button onClick={() => navigate(path)}>{t(row ? "Back" : "Cancel")}</Button>
@@ -479,7 +503,7 @@ export function RowDetails({ cols, row, skip = [], children }: { cols: Col[]; ro
   const keys = new Set(skip)
   const fields = cols.filter((c) => {
     // PocketBase stores an unset number as 0: it reads as empty here.
-    const keep = !c.listOnly && !c.input && !keys.has(c.key) && !!String(row[c.key] ?? "").trim() && row[c.key] !== 0 && (!c.when || c.when.in.includes(row[c.when.key]))
+    const keep = !c.listOnly && !c.input && !keys.has(c.key) && !!String(row[c.key] ?? "").trim() && row[c.key] !== 0 && visibleIn(c, row)
     keys.add(c.key)
     return keep
   })

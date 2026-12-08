@@ -7,6 +7,7 @@ import { api, type Level, levelSoft, levelText, useApi } from "../ui/lib"
 import { Link, PageHeader } from "../ui/shell"
 import { allTags, hasTag, TagList, tagOptions } from "../ui/tags"
 import { FleetUpdates, HostIcon, hostType, noAgent, useUpdatePolling } from "./hosts"
+import { byCve, CveCard, CveChip, CveList, CveScores, SEVERITY, severityLabel, urgencyOf, useCveSeverity } from "./cve"
 
 /** Hosts an update can reach: online, with an agent of their own. */
 export const reachable = (h: any) => h.status !== "off" && !!h.agent_version
@@ -30,18 +31,20 @@ export const FILTERS: { id: string; label: string; level?: Level; keep: (h: any)
   { id: "all", label: "All", keep: () => true },
 ]
 
-interface Pkg { name: string; version: string; security: boolean }
+interface Pkg { name: string; version: string; security: boolean; cves?: string[]; severity?: string }
 interface HostPkgs { id: string; name: string; packages: Pkg[] }
 
 /** Pending packages across the fleet, one row each: security fixes first, then the most widespread. */
 export function byPackage(rows: HostPkgs[]) {
-  const all = new Map<string, { name: string; versions: string[]; hosts: { id: string; name: string }[]; security: boolean }>()
+  const all = new Map<string, { name: string; versions: string[]; hosts: { id: string; name: string }[]; security: boolean; cves: string[]; severity: string }>()
   for (const h of rows) {
     for (const p of h.packages ?? []) {
-      const e = all.get(p.name) ?? { name: p.name, versions: [], hosts: [], security: false }
+      const e = all.get(p.name) ?? { name: p.name, versions: [], hosts: [], security: false, cves: [], severity: "" }
       if (p.version && !e.versions.includes(p.version)) e.versions.push(p.version)
       e.hosts.push({ id: h.id, name: h.name })
       e.security ||= p.security
+      for (const c of p.cves ?? []) if (!e.cves.includes(c)) e.cves.push(c)
+      if ((SEVERITY[p.severity ?? ""]?.rank ?? 0) > (SEVERITY[e.severity]?.rank ?? 0)) e.severity = p.severity ?? ""
       all.set(p.name, e)
     }
   }
@@ -53,7 +56,9 @@ export function headline(hosts: any[]): { level: Level; text: string } {
   const sum = (f: (h: any) => number) => hosts.reduce((n, h) => n + (f(h) || 0), 0)
   const count = (f: (h: any) => boolean) => hosts.filter(f).length
   const [security, packages, restart, agents] = [sum((h) => h.security), sum((h) => h.updates), count((h) => !!h.reboot_required), count((h) => !!h.agent_outdated)]
+  const urgent = count((h) => h.restart?.urgency === "urgent")
   if (security) return { level: "crit", text: t(security === 1 ? "1 security fix on {h} hosts" : "{n} security fixes on {h} hosts", { n: security, h: count((h) => h.security > 0) }) }
+  if (urgent) return { level: "crit", text: t(urgent === 1 ? "1 urgent restart" : "{n} urgent restarts", { n: urgent }) }
   if (restart) return { level: "warn", text: t(restart === 1 ? "1 host to restart" : "{n} hosts to restart", { n: restart }) }
   if (packages) return { level: "info", text: t(packages === 1 ? "1 package waiting on {h} hosts" : "{n} packages waiting on {h} hosts", { n: packages, h: count((h) => h.updates > 0) }) }
   if (agents) return { level: "info", text: t(agents === 1 ? "1 agent out of date" : "{n} agents out of date", { n: agents }) }
@@ -62,19 +67,32 @@ export function headline(hosts: any[]): { level: Level; text: string } {
 
 const HEAD_ICON: Record<string, typeof CheckBadgeIcon> = { crit: ShieldExclamationIcon, warn: WrenchScrewdriverIcon, info: ArrowUpCircleIcon, ok: CheckBadgeIcon }
 
-function PackageList({ packages, query }: { packages: Pkg[]; query: string }) {
+/** Severity, as the distribution gives it. */
+const Severity = ({ s }: { s?: string }) => (s && SEVERITY[s] ? <Status level={SEVERITY[s].level} label={SEVERITY[s].label} /> : null)
+
+/** A CVE's own severity and score when known, else the distribution's, said as such. */
+function CveSeverity({ id, distro }: { id: string; distro: string }) {
+  const s = useCveSeverity(id, distro)
+  if (!s.label) return <span className="text-fg3">—</span>
+  return <span className="flex items-center gap-2"><Status level={s.level} label={severityLabel(s)} /><span className="text-xs text-fg3">{t(s.nvd ? "NVD" : "distribution")}</span></span>
+}
+
+function PackageList({ packages, query, onCve }: { packages: Pkg[]; query: string; onCve: (id: string) => void }) {
   const q = query.trim().toLowerCase()
-  const list = [...packages].sort((a, b) => Number(b.security) - Number(a.security) || a.name.localeCompare(b.name))
+  const list = [...packages].sort((a, b) => Number(b.security) - Number(a.security) || (SEVERITY[b.severity ?? ""]?.rank ?? 0) - (SEVERITY[a.severity ?? ""]?.rank ?? 0) || a.name.localeCompare(b.name))
   if (!list.length) return <p className="text-[13px] text-fg3">{t("No pending updates known.")}</p>
   return (
     <ul className="grid max-h-80 grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-x-6 overflow-auto">
       {list.map((p) => (
-        <li key={p.name} className={`flex items-center justify-between gap-3 border-b border-line/60 py-1.5 ${q && p.name.toLowerCase().includes(q) ? "bg-accent-soft" : ""}`}>
-          <Mono className="truncate">{p.name}</Mono>
-          <span className="flex shrink-0 items-center gap-2">
-            <Mono className="text-xs text-fg3">{p.version}</Mono>
-            {p.security && <Status level="crit" label="Security" />}
+        <li key={p.name} className={`flex flex-col gap-1 border-b border-line/60 py-1.5 ${q && (p.name.toLowerCase().includes(q) || p.cves?.some((c) => c.toLowerCase().includes(q))) ? "bg-accent-soft" : ""}`}>
+          <span className="flex items-center justify-between gap-3">
+            <Mono className="truncate">{p.name}</Mono>
+            <span className="flex shrink-0 items-center gap-2">
+              <Mono className="text-xs text-fg3">{p.version}</Mono>
+              {p.severity ? <Severity s={p.severity} /> : p.security && <Status level="crit" label="Security" />}
+            </span>
           </span>
+          <CveList ids={p.cves} onOpen={onCve} distro={p.severity} />
         </li>
       ))}
     </ul>
@@ -82,8 +100,8 @@ function PackageList({ packages, query }: { packages: Pkg[]; query: string }) {
 }
 
 /** One host: what waits on it, and buttons to act on it alone. */
-function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUpdate }: {
-  h: any; all: any[]; packages?: Pkg[]; query: string; picked: boolean; onPick: () => void; onTag: (tag: string) => void; onCheck: () => void; onUpdate: () => void
+function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUpdate, onCve }: {
+  h: any; all: any[]; packages?: Pkg[]; query: string; picked: boolean; onPick: () => void; onTag: (tag: string) => void; onCheck: () => void; onUpdate: () => void; onCve: (id: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const running = h.update && !h.update.done
@@ -108,7 +126,7 @@ function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUp
           {h.status === "off" && <Status level="off" label="Offline" />}
           {h.security > 0 && <Status level="crit" label={t(h.security === 1 ? "1 security fix" : "{n} security fixes", { n: h.security })} />}
           {h.updates > 0 && <span className="rounded-md bg-raised px-2 py-0.5 text-xs font-medium text-fg2">{t(h.updates === 1 ? "1 package" : "{n} packages", { n: h.updates })}</span>}
-          {h.reboot_required && <Status level="warn" label="Restart needed" />}
+          {h.reboot_required && <span title={t(urgencyOf(h).hint)}><Status level={urgencyOf(h).level} label={urgencyOf(h).label} /></span>}
           {h.agent_outdated && <Status level="warn" label="Old agent" />}
           {h.status !== "off" && !todo(h) && <Status level="ok" label="Up to date" />}
         </div>
@@ -125,7 +143,7 @@ function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUp
         </div>
       </div>
       {h.update?.error && <p className="mx-4 mb-3 max-h-24 overflow-auto rounded-box bg-crit-soft p-2 font-mono text-[13px] whitespace-pre-wrap text-crit">{h.update.error}</p>}
-      {open && <div className="border-t border-line/60 bg-bg/40 px-4 py-3 sm:pl-16">{packages ? <PackageList packages={packages} query={query} /> : <p className="text-fg3">{t("Loading…")}</p>}</div>}
+      {open && <div className="border-t border-line/60 bg-bg/40 px-4 py-3 sm:pl-16">{packages ? <PackageList packages={packages} query={query} onCve={onCve} /> : <p className="text-fg3">{t("Loading…")}</p>}</div>}
     </li>
   )
 }
@@ -134,6 +152,7 @@ function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUp
 export function Updates() {
   const hosts = useApi<any[]>("/api/hosts")
   const lists = useApi<HostPkgs[]>("/api/updates")
+  const scores = useApi<Record<string, { severity: string; score: number | null }>>("/api/cves")
   const maintenance = useApi("/api/settings/maintenance", { poll: false })
   const [tag, setTag] = useState("")
   const [filter, setFilter] = useState("todo")
@@ -141,6 +160,7 @@ export function Updates() {
   const [query, setQuery] = useState("")
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [note, setNote] = useState("")
+  const [cve, setCve] = useState<string | null>(null)
   const all = (hosts.data ?? []).filter((h) => !noAgent(h))
   const updating = all.some((h) => h.update && !h.update.done)
   useUpdatePolling(updating, hosts.reload)
@@ -152,7 +172,12 @@ export function Updates() {
   const rows = tagged.filter(keep)
     .filter((h) => !q || h.name.toLowerCase().includes(q) || (h.os ?? "").toLowerCase().includes(q) || pkgsOf[h.id]?.some((p) => p.name.toLowerCase().includes(q)))
     .sort((a, b) => updateRank(a) - updateRank(b) || b.updates - a.updates || a.name.localeCompare(b.name))
-  const packages = byPackage((lists.data ?? []).filter((l) => tagged.some((h) => h.id === l.id))).filter((p) => !q || p.name.toLowerCase().includes(q))
+  const mine = (lists.data ?? []).filter((l) => tagged.some((h) => h.id === l.id))
+  const packages = byPackage(mine).filter((p) => !q || p.name.toLowerCase().includes(q) || p.cves.some((c) => c.toLowerCase().includes(q)))
+  // Worst first, by the CVE's own severity when the NVD gave one.
+  const rank = (c: { id: string; severity: string }) => SEVERITY[scores.data?.[c.id]?.severity.toLowerCase() ?? c.severity]?.rank ?? 0
+  const cves = byCve(mine).sort((a, b) => rank(b) - rank(a) || (scores.data?.[b.id]?.score ?? 0) - (scores.data?.[a.id]?.score ?? 0))
+  const shownCves = cves.filter((c) => !q || c.id.toLowerCase().includes(q) || c.packages.some((p) => p.toLowerCase().includes(q)) || c.hosts.some((h) => h.name.toLowerCase().includes(q)))
   const chosen = all.filter((h) => picked.has(h.id) && reachable(h))
   const waiting = tagged.filter((h) => reachable(h) && (h.updates > 0 || h.agent_outdated))
   const head = headline(tagged)
@@ -174,7 +199,7 @@ export function Updates() {
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   return (
-    <>
+    <CveScores.Provider value={scores.data ?? {}}>
       <PageHeader title={t("Updates")} subtitle="Where the fleet stands, then each host or each package. Security fixes come first." onRefresh={() => { hosts.reload(); lists.reload() }}
         variables={<Variable label="Tag" value={tag} onChange={setTag} options={tagOptions(allTags(all))} />} />
       <ErrorNote>{hosts.error || lists.error}</ErrorNote>
@@ -214,8 +239,8 @@ export function Updates() {
       <FleetUpdates hosts={all} />
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <Tabs tabs={[{ id: "hosts", label: t("By host") }, { id: "packages", label: t("By package") }]} value={view} onChange={setView} />
-        <SearchInput placeholder={t(view === "hosts" ? "Host, system or package" : "Package")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Tabs tabs={[{ id: "hosts", label: t("By host") }, { id: "packages", label: t("By package") }, { id: "cves", label: cves.length ? t("By CVE ({n})", { n: cves.length }) : t("By CVE") }]} value={view} onChange={setView} />
+        <SearchInput placeholder={t(view === "hosts" ? "Host, system or package" : view === "cves" ? "CVE, package or host" : "Package or CVE")} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
 
       {view === "hosts" ? (
@@ -232,16 +257,31 @@ export function Updates() {
               <ul>
                 {rows.map((h) => (
                   <HostRow key={h.id} h={h} all={all} packages={lists.data && (pkgsOf[h.id] ?? [])} query={query} picked={picked.has(h.id)} onPick={() => toggle(h.id)} onTag={setTag}
-                    onCheck={() => check([h])} onUpdate={() => update([h])} />
+                    onCheck={() => check([h])} onUpdate={() => update([h])} onCve={setCve} />
                 ))}
               </ul>
             </>
           )}
         </Panel>
+      ) : view === "cves" ? (
+        <Panel title={t(shownCves.length === 1 ? "1 CVE" : "{n} CVEs", { n: shownCves.length })} flush>
+          {shownCves.length === 0 ? <div className="px-4 pb-4"><Empty>{t(q ? "No CVE matches." : "No CVE named by the pending updates. Agents from this version read them from dnf, or from the Debian and Ubuntu changelogs, at their daily check.")}</Empty></div> : (
+            <Table head={["CVE", "Severity", "Fixed by", "Hosts"]}>
+              {shownCves.map((c) => (
+                <tr key={c.id}>
+                  <Td><CveChip id={c.id} onOpen={setCve} /></Td>
+                  <Td><CveSeverity id={c.id} distro={c.severity} /></Td>
+                  <Td><Mono className="text-fg2">{c.packages.join(", ")}</Mono></Td>
+                  <Td><span className="flex flex-wrap gap-x-2 gap-y-0.5">{c.hosts.map((h) => <Link key={h.id} to={`/hosts/${h.id}`} className="text-fg2 hover:text-accent">{h.name}</Link>)}</span></Td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Panel>
       ) : (
         <Panel title={t(packages.length === 1 ? "1 package" : "{n} packages", { n: packages.length })} flush>
           {packages.length === 0 ? <div className="px-4 pb-4"><Empty>{t(q ? "No package matches." : "No pending package.")}</Empty></div> : (
-            <Table head={["Package", "New version", "Hosts", "Security"]}>
+            <Table head={["Package", "New version", "Hosts", "Security", "CVEs"]}>
               {packages.map((p) => (
                 <tr key={p.name}>
                   <Td><Mono>{p.name}</Mono></Td>
@@ -251,7 +291,8 @@ export function Updates() {
                       {p.hosts.map((h) => <Link key={h.id} to={`/hosts/${h.id}`} className="text-fg2 hover:text-accent">{h.name}</Link>)}
                     </span>
                   </Td>
-                  <Td>{p.security ? <Status level="crit" label="Security" /> : <span className="text-fg3">—</span>}</Td>
+                  <Td>{p.severity ? <Severity s={p.severity} /> : p.security ? <Status level="crit" label="Security" /> : <span className="text-fg3">—</span>}</Td>
+                  <Td><CveList ids={p.cves} onOpen={setCve} max={3} distro={p.severity} /></Td>
                 </tr>
               ))}
             </Table>
@@ -259,6 +300,7 @@ export function Updates() {
         </Panel>
       )}
 
+      {cve && <CveCard id={cve} uses={cves.find((c) => c.id === cve)} onClose={() => setCve(null)} />}
       {chosen.length > 0 && (
         <div role="region" aria-label={t("Selection")} className="sticky bottom-4 z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-3 rounded-panel border border-line2 bg-surface px-4 py-2 shadow-lg">
           <span className="font-medium">{t("{n} selected", { n: chosen.length })}</span>
@@ -267,6 +309,6 @@ export function Updates() {
           <Button variant="ghost" onClick={() => setPicked(new Set())}>{t("Clear")}</Button>
         </div>
       )}
-    </>
+    </CveScores.Provider>
   )
 }

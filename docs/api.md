@@ -90,7 +90,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/overview` | Session | Fleet summary |
+| GET | `/api/overview` | Session | Fleet summary: hosts online, alerts, `hosts_to_update`, `hosts_updating` (updates still running), containers, average load |
 | GET, POST | `/api/hosts` | Session | List hosts, or add one. `parent` must be a physical or Proxmox host, and a name can only be used once. Each host carries its `vpn` tunnels |
 | GET, DELETE | `/api/hosts/{id}` | Session | Host details, or delete it. Its LXC containers go with it, other children stay at the top level |
 | PATCH | `/api/hosts/{id}` | Session | `{"name": "NAS"}` renames the host in Nyx, not on the machine; names are unique, ignoring case. `{"muted": true}` keeps the host out of alerts and notifications and closes its open alerts quietly, `false` brings it back. `{"tags": ["lab", "prod"]}` replaces its tags. `{"mcp_hidden": true}` leaves it out of the MCP server's answers. `{"alerting": {"checks": ["offline", "cpu", "disk"], "warn": 85, "crit": 95, "temp_warn": 0, "temp_crit": 0, "offline_min": 10, "ignore": ["/boot/efi"]}}` sets what it alerts on: `checks` among `offline`, `cpu`, `mem`, `swap`, `disk`, `temp`, `smart`, `services`, `containers`, `vpn`, `updates` and `reboot` (left out, the defaults: all but `cpu`, `swap` and `reboot`), thresholds at 0 keep the global ones, `offline_min` delays the offline alert and `ignore` names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out |
@@ -111,8 +111,12 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/probes/{id}/series` | Session | Latency or SNMP history, `?metric=&range=` |
 | GET | `/api/integrations/tempo` | Session | EDF Tempo days |
 | POST | `/api/integrations/tempo/calendar` | Session | Send the season's Tempo days to the Nextcloud calendar. Returns `{"sent": n}` |
-| GET | `/api/updates` | Session | Pending packages of each host: `[{"id", "name", "packages": [{"name", "version", "security"}]}]` |
+| GET | `/api/updates` | Session | Pending packages of each host: `[{"id", "name", "packages": [{"name", "version", "security", "cves", "severity"}]}]`. `cves` (the CVE ids the update fixes) and `severity` (`critical`, `high`, `medium` or `low`) are left out when unknown |
+| GET | `/api/cves` | Session | The severity and CVSS score of every CVE the monitor has read: `{"CVE-…": {"severity", "score"}}`, `severity` as the NVD writes it (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`). See [CVEs](monitoring.md#cves) |
+| GET | `/api/cve/{id}` | Session | What a CVE is, fetched from the NVD (or the CVE Program when the NVD has not scored it) when asked, kept in memory for a day: `{"id", "source", "description", "published", "score", "severity", "vector", "attack": {"vector", "complexity", "privileges", "interaction"}, "impact": {"confidentiality", "integrity", "availability"}, "cwes", "products", "exploited", "references"}`. `exploited` is CISA's entry (`{"added", "due", "action", "name"}`) or null. 400 for an id that is not `CVE-YYYY-NNNN` or that neither source knows |
 | GET | `/api/integrations/power` | Session | Plugs drawing now (`name`, `watts`, `volts`, `amps`, `source`), with `problems` for Meross plugs that could not be read |
+| GET | `/api/integrations/power/days` | Session | The plugs' kWh per Tempo day over the last year: `[{"day", "hp", "hc"}]`, peak and off-peak |
+| GET | `/api/integrations/power/hours` | Session | Each plug's kWh per hour over the last 32 days, `{"hours": [{"plug", "t", "kwh"}], "pending": {plug: Wh}, "now"}`: `t` is the hour's start in Unix seconds, `pending` what each live plug drew since its last sample |
 | POST | `/api/integrations/power/push` | Home Assistant token | `{"plugs": [{"name", "watts", "kwh"?, "volts"?, "amps"?}]}`: readings from Home Assistant. `kwh` is a counter that only grows. An empty list checks the token |
 | POST | `/api/integrations/power/token` | Browser | Create the Home Assistant token, replacing the old one |
 | POST | `/api/integrations/meross/login` | Session | `{email, password}`: signs in to Meross, keeps the account key and not the password |
@@ -134,6 +138,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/link/overview` | Link | Fleet health for the manager's dashboard |
 | GET | `/api/link/tempo` | Link | EDF Tempo summary for the manager's dashboard, with the season's decided days in `days` |
 | GET | `/api/link/traffic` | Link | Each host's and agent-less guest's `state`, `rx` and `tx` (bytes per second), with `name`, `hostname`, `ip`, `kind` and `parent` (a name), for the live network map |
+| GET | `/api/link/power_hours` | Link | The same as `/api/integrations/power/hours`, for the manager's costs |
 | GET | `/api/link/power_days` | Link | Plugs' kWh per Tempo day over the last year: `[{"day", "hp", "hc"}]`, off-peak from 22:00 to 06:00 Paris time |
 | GET | `/api/link/pipelines` | Link | CI/CD pipelines for the manager's dashboard |
 | GET | `/api/link/results/{id}` | Link | Result of a command |
@@ -163,7 +168,11 @@ published by Docker. `"op": "save"` writes the live iptables rules to the boot f
 `"op": "persist"` installs `iptables-persistent` or `iptables-services` first. See
 [Firewall](agent.md#firewall).
 
-Each host in `/api/hosts` carries `reboot_required`, and `update` once one was sent:
+Each host in `/api/hosts` carries `reboot_required`, and with it `restart`:
+`{"urgency", "for", "cves"}`. `urgency` is `urgent` (it activates a fix rated critical or
+high), `soon` (a new kernel or core library), `recommended`, or empty from agents that do
+not say what waits for the restart; `for` lists the packages (and `kernel`) it waits for;
+`cves` the CVEs it puts to work. It also carries `update` once one was sent:
 `{"started", "done", "pct", "step", "error"}`, kept in memory.
 
 ## Manager
@@ -176,14 +185,16 @@ Each host in `/api/hosts` carries `reboot_required`, and `update` once one was s
 | POST | `/api/ipam/simulate` | Session | A ping, `{"from", "destination"}`, each a machine name or an address. Returns `status`, `summary`, `destination`, and `request` and `reply` with their `hops` (`device`, `ip`, `detail`, `level`) |
 | GET | `/api/ipam/topology` | Session | The recorded machines as a network: `segments` with their `hosts`, `routers` with a link per segment, and machines `outside` every subnet |
 | POST | `/api/dns/check` | Session | Resolves every A, AAAA and CNAME record: `[{id, resolved, problems}]` |
-| GET | `/api/dns/sync` | Session | The last sync with NextDNS and the reverse proxies: `{at, report: [{target, label, imported, updated, pushed, removed, errors}]}` |
+| GET | `/api/dns/sync` | Session | The last sync with NextDNS: `{at, report: [{target, label, imported, updated, pushed, removed, errors}]}` |
 | POST | `/api/dns/sync` | Session | Runs that sync now and returns the same. It also runs every 5 minutes |
 | GET | `/api/ipam/subnet/{id}` | Session | Calculator figures, addresses, nested subnets, free ranges and addresses known elsewhere but not recorded |
 | POST | `/api/ipam/scan/{id}` | Session | Ping an IPv4 subnet of /22 or smaller once. Stamps `last_seen` on recorded addresses that answer and returns `alive` |
 | GET | `/api/ipam/calc?cidr=` | Session | Subnet calculator for any prefix |
-| GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines`, `/api/monitor/power_days`, `/api/monitor/traffic` | Session | Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, `null` without a link |
+| GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines`, `/api/monitor/power_days`, `/api/monitor/power_hours`, `/api/monitor/traffic` | Session | Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, `null` without a link |
 | GET | `/api/map/export/{format}` | Session | `svg`, `drawio`, `mermaid`, `dot` or `json` |
 | POST | `/api/map/import` | Session | Add the inventory's devices and guests to the map, guests linked to what they run on |
-| GET, POST | `/api/tasks` | Session | List tasks, or create one |
-| PATCH, DELETE | `/api/tasks/{id}` | Session | Change or delete a task. `status` is `todo`, `doing`, `done` or `cancelled`, `tags` is comma separated. Syncs to Nextcloud |
+| POST | `/api/costs/cre` | Session | Read the regulated prices from the CRE's open data now, for the option and power in the `costs` setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off |
+| GET, POST | `/api/tasks` | Session | List tasks, or create one. With `"kind": "event"`, the new record is a calendar event: `due` is its start, `00:00` for all day |
+| GET | `/api/events` | Session | Calendar events, from Nextcloud or made in Nyx, by start: `[{id, title, description, due, uid}]`. Those whose `uid` is empty or starts with `nyx-` are edited and deleted through `/api/tasks/{id}` |
+| PATCH, DELETE | `/api/tasks/{id}` | Session | Change or delete a task, or an event made in Nyx. `status` is `todo`, `doing`, `done` or `cancelled`, `tags` is comma separated. Syncs to Nextcloud |
 | POST | `/api/sync` | Session | Sync Nextcloud now |

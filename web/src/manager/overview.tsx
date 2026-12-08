@@ -1,4 +1,4 @@
-import { BoltIcon, ShieldCheckIcon, CodeBracketSquareIcon, HeartIcon } from "@heroicons/react/24/outline"
+import { BanknotesIcon, BoltIcon, ShieldCheckIcon, CodeBracketSquareIcon, HeartIcon } from "@heroicons/react/24/outline"
 import { BarGauge, Empty, ErrorNote, Meter, Panel, Stat, Status, Table, Td, Skeleton } from "../ui/components"
 import { Dashboard } from "../ui/dashboard"
 import { fmt, type Level, useApi } from "../ui/lib"
@@ -10,6 +10,7 @@ import { PipelineList } from "../ui/pipelines"
 import { TempoTiles } from "../ui/tempo"
 import { NextDns } from "../ui/nextdns"
 import { ProgressSummary } from "./progress"
+import { EnergyCostCard } from "./assets"
 import { t, tn } from "../ui/i18n"
 
 export const deployLevel = (s: string): Level => (s === "ok" ? "ok" : s === "failed" ? "crit" : s === "running" ? "info" : "off")
@@ -48,6 +49,7 @@ const KINDS: Record<string, CardKind> = {
   nextdns: { label: "NextDNS", icon: ShieldCheckIcon, hint: "Queries and blocked queries, with a period to pick. The API key is set in Settings.", body: () => <NextDns /> },
   pipelines: { label: "Pipelines", icon: CodeBracketSquareIcon, hint: "State of the latest CI/CD run of each repository. Read from the linked monitor, where the pipelines are set.",
     body: () => <FromMonitor what="pipelines">{(rows) => <PipelineList rows={rows} />}</FromMonitor> },
+  energy: { label: "Energy costs", icon: BanknotesIcon, hint: "What the electricity costs today, this week and this month, from the plugs of the linked monitor and the prices set under Costs.", body: () => <EnergyCostCard /> },
   monitoring: { label: "Monitoring", icon: HeartIcon, hint: "Hosts online, open alerts and average load, from the linked monitor.", body: () => <Monitoring /> },
 }
 

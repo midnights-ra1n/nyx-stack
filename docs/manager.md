@@ -2,14 +2,26 @@
 
 ## Navigation and language
 
-The menu follows GLPI's: **Assets** (overview, hardware, components, places, virtual,
-[discovery](#discovery), [licences and subscriptions](#licences-and-subscriptions),
-[backups](#backups), [costs](#costs), [labels](#labels)), **Network** (IPAM, [DNS](#dns),
-network map, [cabling](#cabling), VPN links) and **Work** ([all work](#work), tasks,
-interventions, deployments, decisions, planning, [runbooks](#runbooks) and journal). Click
-a group's heading to fold it; the group of the open page always stays open, and the
-choice is kept on this device. Every page starts with its path, such as *Home › Assets ›
-Hardware*.
+The menu follows GLPI's, kept short: related pages share one entry, with a row of tabs on
+top of each of them to move between them.
+
+| Group | Entry | Its tabs |
+| --- | --- | --- |
+| Assets | Overview | |
+| | Inventory | Inventory, Virtual, Components, Places, [Discovery](#discovery), [Labels](#labels) |
+| | [Costs](#costs) | Costs, [Licences and subscriptions](#licences-and-subscriptions) |
+| | [Backups](#backups) | |
+| Network | IPAM | IPAM, [DNS](#dns) |
+| | Network map | Network map, [Cabling](#cabling), VPN links |
+| Work | [Work](#work) | |
+| | [Calendar](#calendar) | |
+| | [Runbooks](#runbooks) | Runbooks, Journal |
+
+The tabs show on the lists; a record's own page keeps its own tabs. **Go to** and the
+phone's **More** menu still list every page. A line under the logo and one over
+**Settings** set the menu apart. Click a group's heading to fold it; the group of the open
+page always stays open, and the choice is kept on this device. Every page starts with its
+path, such as *Home › Assets › Hardware*.
 
 ### Go to
 
@@ -21,7 +33,9 @@ up to fifty per kind.
 
 The interface is in English and French. It follows the browser's language at first;
 the language menu at the bottom of the sidebar, under **More** on a phone, or on the
-sign-in screen changes it. The choice is kept on this device.
+sign-in screen changes it. The choice is kept on this device. The button at the left of the top bar hides the sidebar, and
+brings it back; the choice is kept on this device. In the desktop app, the title bar's own
+switch does it.
 
 ## Inventory
 
@@ -57,9 +71,10 @@ The tree is meant to be worked in, not only read:
 ### Components
 
 **Components** lists the parts inside the hardware, after GLPI's components: hard disks,
-SSDs, CPUs, memory, GPUs, network cards, power supplies. Each has a manufacturer, model,
+SSDs, CPUs, memory, GPUs and network cards. Each has a manufacturer, model,
 capacity (such as `8 TB` or `32 GB DDR4-3200 ECC`), serial number, the device it is
-**fitted in** and its slot, purchase and warranty dates, and a status:
+**fitted in** and its slot, or the stock place it is **stored in**, a **quantity**,
+purchase and warranty dates, and a status:
 
 | Status | Meaning |
 | --- | --- |
@@ -69,7 +84,40 @@ capacity (such as `8 TB` or `32 GB DDR4-3200 ECC`), serial number, the device it
 
 The tiles on top count each type; filter by device or status, or select several rows to
 change them at once, for example to decommission them. A device's page lists its parts
-under **Components**, where you add one already fitted in it.
+under **Components**, where you add one already fitted in it, take one from the stock
+with **Fit from stock**, or put one back in stock.
+
+#### Stock
+
+The **Stock** tab of **Components** shows the spare parts, by **stock place**: a drawer, a
+box or a cupboard, each with its location. **Add stock place** makes one; **Add to stock**
+adds a part kept there. A part in stock is fitted in nothing and not decommissioned.
+
+- **Quantity** counts identical parts in one record, such as four sticks of memory.
+- **Warn below** marks the part as **low stock** when the quantity falls under it; the low
+  ones are listed on top of the tab.
+- **Fit in a machine** takes one out of stock into a device: the last one moves, else one is
+  split off into a record of its own and the quantity drops by one.
+- Deleting a stock place keeps its parts in stock, under **In stock, no place**.
+
+#### Phones
+
+Phones are a category of their own in the inventory. **Kind of phone** picks between two:
+
+| Kind | Its fields |
+| --- | --- |
+| **SIP desk phone** (the default), such as an Alcatel-Lucent, Mitel, Yealink, Snom, Grandstream or Poly | Phone number, **extension**, **phone system** (the PABX or IPBX it belongs to, see below), **SIP server** (the address it registers to: a provider, or the phone system's), management address (its web page), firmware |
+| **Mobile phone** | Phone number, **IMEI** (dial `*#06#` to show it), RAM, storage, OS |
+
+The phone number and the IMEI are left out of [shared links](#shared-links), as the price
+and the notes are. A phone saved before the choice existed reads as a SIP phone.
+
+**Phone systems.** A PABX or IPBX is either an appliance, saved in the inventory with the
+category **Phone system** (an Alcatel-Lucent OXO Connect or OmniPCX, a Mitel MiVoice, a
+Panasonic KX…), or software in a VM or container (FreePBX, 3CX, Asterisk, Wazo), saved in
+the virtual inventory. A desk phone's **Phone system** field lists both, appliances first.
+The phone system's own page then lists its phones under **Links**, with their extension,
+model and status. A phone system has a management address like a server or a switch.
 
 ### Filling in faster
 
@@ -135,9 +183,6 @@ tabs on the left as in GLPI:
 The address keeps the tab, such as `/hardware/<id>#Management`, to share or bookmark it.
 Global search leads straight to these pages. **Label** prints its [QR label](#labels) and
 **Share** makes a [read-only link](#shared-links).
-
-The **Management** tab also holds **Power**: the device's **average draw** in watts, or the
-name of the **Meross plug** that measures it in the monitor, for the [costs](#costs).
 
 ### Network ports
 
@@ -273,31 +318,53 @@ Each device and guest has a **Backups** tab with its own.
 
 ## Costs
 
-What the homelab costs each month and each year:
+What the homelab costs, counted live from what the Meross plugs of the
+[linked monitor](deployment.md#linking-manager-and-monitor) measure:
 
-- **Electricity**, per device in service: its draw measured by the Meross plug named on
-  its page (through the linked monitor), else the **average draw** typed there, times the
-  hours of a month and the price of a kWh. Plugs that no device names are counted too.
-- **Subscriptions**: the monthly share of each [licence or subscription](#licences-and-subscriptions).
+- **Today**, **This week** and **This month**: the electricity drawn since midnight, since
+  Monday and since the 1st, in kWh and in money. Each hour is priced at the rate it was
+  drawn at: with **EDF Tempo**, its day's colour and whether it falls in peak or off-peak
+  hours. What the plugs drew since their last sample counts too, so the figures move as the
+  page refreshes.
+- **Electricity**: one row per plug, its draw now and its cost today, this week and this month.
+- **Subscriptions per month**: the monthly share of each [licence or subscription](#licences-and-subscriptions).
+
+The monitor keeps one sample per plug every 5 minutes; the manager reads them per hour
+(`/api/monitor/power_hours`), for the last 32 days.
 
 Enter the price of a kWh under **Prices** on the same page, and the currency. With **EDF
-Tempo** ticked, enter the peak and off-peak price of each colour. Off-peak hours run from
-22:00 to 06:00, and a Tempo day from 06:00 to 06:00, as EDF counts them; the times are
-taken in Paris, whatever the server's time zone. A colour's single price from an older
-version stands for both. The monthly estimate averages a year of 300 blue, 43 white and
-22 red days, with 16 peak and 8 off-peak hours each. That average is right for a year,
-not for a given month: winter holds every red day. So, with a
-[linked monitor](deployment.md#linking-manager-and-monitor), the page also tells today's
-colour and prices, and what the day costs at the current draw, and the same for tomorrow
-once RTE has published it.
+Tempo** ticked, enter the peak and off-peak price of each colour. RTE publishes the colour
+of each day, not the prices. To keep the prices current without typing them:
+
+- Tick **Keep the prices up to date from the CRE** and give your **subscribed power** in
+  kVA (on your bill or your Linky). Twice a day, the manager reads the regulated tariffs,
+  EDF's *Tarif Bleu* taxes included, that the CRE (the French energy regulator) publishes as
+  open data: `Option_Tempo.csv` with Tempo ticked, else `Option_Base.csv`, from
+  [its dataset on data.gouv.fr](https://www.data.gouv.fr/datasets/5d31900f8b4c41338237ac8f).
+  It takes the row with no end date for your power and fills the prices, writing only when
+  they changed. **Update now** reads them at once; the page tells since when they are in
+  force.
+- This is the only request the costs make outside your network, and it is off by default.
+  It sends nothing about you: it downloads a public file.
+- With a market offer, whose prices are not regulated, leave it unticked and type yours.
+  Unticking it keeps the last prices, ready to edit. The CRE lists Tempo from 9 kVA.
+Off-peak hours run from 22:00 to 06:00, and a Tempo day from 06:00 to 06:00, as EDF counts
+them, in the browser's time zone. A colour's single price from an older version stands for
+both. An hour whose colour is not known takes the average of a year of 300 blue, 43 white
+and 22 red days. The page also tells today's colour and prices, and tomorrow's colour once
+RTE has published it.
 
 **Electricity history** prices what the Meross plugs measured, day by day, as far back as
 the monitor's retention keeps it: a bar per day for the last month, coloured by its Tempo
 colour, and a row per month with its kWh, its off-peak kWh and its cost. Each day costs
 its own colour's peak and off-peak prices. RTE gives the colours of the current season
 only (from 1 September), so earlier days take the yearly average; without Tempo, every
-day takes the single price. Devices with only an average draw are left out of the
-history, which counts what was measured.
+day takes the single price.
+
+The plugs themselves, their draw now and their kWh, are on the monitor's
+[Power use](monitoring.md#power-use) page. The **Energy costs** card, under **Add a card**
+on the [overview](#overview), shows today, this week and this month in big figures, and the
+draw and price of a kWh now.
 
 ## Labels
 
@@ -412,9 +479,10 @@ Hardware and virtual assets are added and edited on a page of their own (**Add h
 leads to `/hardware/new`), never in a window. Each heading of the form is a panel, and
 **Save** stays at the bottom of the screen on long forms.
 
-Adding goes **one section at a time**: the steps are listed on the left, **Next** checks
+Adding goes **one step at a time**: the steps are listed on the left, **Next** checks
 the fields of the step before moving on, **Previous** goes back, and the last step has
-**Finish**. Enter moves to the next step too. Any step can be picked in the list; a
+**Finish**. A section of fewer than three fields joins the step before it, so adding
+hardware takes four steps at most: identity, specifications, where it is, purchase. Enter moves to the next step too. Any step can be picked in the list; a
 required field left empty brings back its step when finishing. Every form opened above a
 list (components, IPAM, work, tasks…) does the same when it has more than one section.
 Editing a record shows every section at once, to change one field fast.
@@ -633,6 +701,12 @@ the map, shows what flows through the network, refreshed with the page:
   Proxmox guest the monitor knows and the map does not show, linked to its Proxmox host
   when that is on the map. Press **Arrange** afterwards to place them.
 
+A link is **cut** when the monitor says one of its ends is offline: it turns red and dashed,
+with a red cross in its middle, and no traffic runs along it. Its tooltip says **Link
+down**. Tick **Blink on trouble** to make the crosses blink, with a red frame blinking
+around each device offline or critical, as on a network operations screen. It is off by
+default, kept on this device, and the system's *reduce motion* setting stops it.
+
 The tree and by-type views take the states too. Untick **Live traffic** for a still map;
 the choice is kept on this device.
 
@@ -706,34 +780,24 @@ value, zone and the server that holds them (Pi-hole, AdGuard Home, Unbound, the 
   resolver and lists those that do not resolve, resolve to another address, point to an
   address the IPAM lacks, or to one the IPAM gives to another machine.
 
-### NextDNS and reverse proxies
+### NextDNS
 
-The DNS records can be kept in step, both ways, with the rewrites of a NextDNS profile and
-with the hosts of a reverse proxy: Nginx Proxy Manager, Caddy or Zoraxy. Set them up in
-**Settings**, **Integrations**. The sync runs every 5 minutes, after each change on the
-**DNS** page, and with **Sync now**.
-
-- **NextDNS**: tick **Sync the local DNS entries with the rewrites** under NextDNS. Every
-  A, AAAA and CNAME record whose **Kept in** is NextDNS is a rewrite of the profile, and
-  every rewrite is a record here.
-- **A reverse proxy**: give its address and account. A record with a **Reverse proxy**
-  and a **Backend** (`http://10.0.0.20:8080`) is a host of that proxy, forwarding to the
-  backend, and each host of the proxy is a record here. The records it brings point to
-  the **Address its names point to** and are kept in its **DNS server for its names**:
-  say NextDNS, and a host added in the proxy gets its local DNS entry in the same pass.
+The DNS records can be kept in step, both ways, with the rewrites of a NextDNS profile:
+tick **Sync the local DNS entries with the rewrites** under NextDNS, in **Settings**,
+**Integrations**. Every A, AAAA and CNAME record whose **Kept in** is NextDNS is a rewrite
+of the profile, and every rewrite is a record here. The sync runs every 5 minutes, after
+each change on the **DNS** page, and with **Sync now**.
 
 Each side keeps what it changed. Nyx remembers what both sides held at the last sync, so a
-record changed here goes to the other side, a rewrite or host changed there comes here,
-and a deletion on one side is made on the other. When both sides changed the same name,
-Nyx wins. When a name is on both sides the first time, the other side wins, so linking a
-proxy never overwrites it. A side that suddenly lists nothing deletes nothing here.
+record changed here goes to NextDNS, a rewrite changed there comes here, and a deletion on
+one side is made on the other. When both sides changed the same name, Nyx wins. When a
+name is on both sides the first time, NextDNS wins, so linking it never overwrites it. A
+profile that suddenly lists nothing deletes nothing here. A changed rewrite is deleted and
+made again, as NextDNS cannot edit one.
 
-| Side | How Nyx reaches it | What to know |
-| --- | --- | --- |
-| NextDNS | Its API, with the API key | A changed rewrite is deleted and made again, as NextDNS cannot edit one |
-| Nginx Proxy Manager | Its API, with an email and password | New hosts have no certificate: add one in its interface. Prefer a user with only the proxy hosts permission |
-| Caddy | Its admin API, which has no password | It answers localhost only by default: set `admin 0.0.0.0:2019` with `origins` naming the manager, and keep the port on a trusted network. Changes go to the running configuration: with a Caddyfile, start Caddy with `--resume` or the next reload undoes them. New routes go first in the server listening on :443, or the one named in the settings |
-| Zoraxy | Its web API, signed in as a user, with its CSRF token | A host whose name is an alias of a rule changes the whole rule |
+Local domain names belong to the inventory: record them here, beside the virtual assets
+that answer them. Nyx no longer drives reverse proxies (Nginx Proxy Manager, Caddy,
+Zoraxy); the records they brought stay, as plain DNS records.
 
 ## Cabling
 
@@ -753,11 +817,15 @@ The tunnels agents report, and their state, are on the monitor: see
 
 ## Work
 
-**All work** holds everything to do on the homelab in one table: **tasks**, **interventions**
-on the devices of the inventory, **deployments** and **decisions**. Each kind also has its
-own entry in the sidebar; the tabs on top switch between them and count what is still to
-do in each. Above the table, four figures sum up the page: what is to do, what is late,
-what is due within 7 days and what was finished in the last 30 days.
+The sidebar's **Work** group has four entries: **Work**, **Calendar**, **Runbooks** and
+**Journal**.
+
+**Work** holds everything to do on the homelab in one table: **tasks**, **interventions**
+on the devices of the inventory, **deployments** and **decisions**. The tabs on top switch
+between the kinds and count what is still to do in each. Above the table, four figures sum
+up the page: what is to do, what is late, what is due within 7 days and what was finished in
+the last 30 days. Calendar events are never counted here: they live in the
+[calendar](#calendar).
 
 - The four figures are filters too: click **Late**, for example, to list only what is
   late, and click it again to go back. A row late gets a red mark on its left edge.
@@ -772,8 +840,7 @@ what is due within 7 days and what was finished in the last 30 days.
   and its checklist, whose steps tick right there, for tasks (synced to Nextcloud as
   usual) and interventions.
 - Tick rows to act on them together: **Move to** a state when they are all of one kind,
-  **Mark finished** (done, succeeded or accepted), or **Delete**. Calendar events cannot
-  be ticked.
+  **Mark finished** (done, succeeded or accepted), or **Delete**.
 - Change the state from the menu on each row, which also works from the keyboard and on
   a phone. A past due date on something still open shows as late.
 - Type a title in the field above the table and press Enter to add one at once, of the
@@ -788,8 +855,7 @@ failed) gets today as its done date, unless it has one.
 
 Tasks can stand alone or sync with Nextcloud: see
 [integrations.md](integrations.md#nextcloud). **Sync** fetches the changes at once. A task
-is to do, in progress, done or cancelled; a cancelled task gets no reminder. Calendar
-events only appear in the table, until their day has passed. A reminder goes out a day
+is to do, in progress, done or cancelled; a cancelled task gets no reminder. A reminder goes out a day
 before a task is due. Change the delay, and how early ending warranties appear on the
 overview, in **Settings, General, Reminders**.
 
@@ -833,11 +899,22 @@ says what it is about, by when to decide, the **context**, the **options conside
 the **decision and its consequences**. A proposed decision with a date to decide by gets a
 reminder ahead of it, as tasks do.
 
-### Planning
+### Calendar
 
-Every open item that has a date, of every kind, grouped by **Late**, **Today**, **Next 7
-days**, **Next 30 days** and **Later**. Change the state from each row or click the title
-to edit it. The subtitle counts the open items with no date, which do not show here.
+A month calendar, Monday first: the events of the [Nextcloud](integrations.md#nextcloud)
+calendar, those made here, and every task, intervention, deployment and decision on its due
+day, each with its icon. Late items are red, finished ones struck through. **Today** and the
+arrows move between months.
+
+Click a day to open its agenda beside the month: everything on that day, and **Event** and
+**Task** to add one on it. **Add** adds any other kind of work on the day picked.
+
+An **event** has a title, a day, a time (empty for all day) and a description. Events made
+here are sent to Nextcloud as calendar events (`VEVENT`), all day or one hour long, and can
+be edited and deleted here. Events made in another calendar app are only shown: change them
+there, and Nyx follows at the next sync. Events are not tasks: they are not counted in
+**Work**, in the sidebar's badge, in the progress or in the reminders. The API lists them
+apart, under `GET /api/events`; `GET /api/tasks` returns tasks only.
 
 ### Journal
 

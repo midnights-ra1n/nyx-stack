@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 11] = ["link", "nextcloud", "proxmox", "nextdns", "updates", "reminders", "dashboard", "costs", "proxy_npm", "proxy_caddy", "proxy_zoraxy"];
+const SETTINGS: [&str; 8] = ["link", "nextcloud", "proxmox", "nextdns", "updates", "reminders", "dashboard", "costs"];
 
 /// Days from the `reminders` setting, kept above zero so a blank field keeps the default.
 async fn lead_days(app: &App, key: &str, default: i64) -> anyhow::Result<i64> {
@@ -105,7 +105,7 @@ async fn scan(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -
 /// Fleet health, EDF Tempo, CI/CD pipelines, the agents' facts or the plugs' draw (now or per day) from the
 /// linked monitor, `null` without a link.
 async fn from_monitor(_: Session, State(app): State<Arc<App>>, Path(what): Path<String>) -> ApiResult<Json<Value>> {
-    if !["overview", "tempo", "pipelines", "hosts", "power", "power_days", "traffic"].contains(&what.as_str()) {
+    if !["overview", "tempo", "pipelines", "hosts", "power", "power_days", "power_hours", "traffic"].contains(&what.as_str()) {
         return Err(ApiError::not_found());
     }
     Ok(Json(link::get(&app, &what).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?.unwrap_or(Value::Null)))
@@ -169,7 +169,7 @@ async fn overview(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Val
     let (subnets, addresses, _) = ipam_data(&app).await?;
     let report = ipam::report(&subnets, &addresses);
     let soon = pb_date(Utc::now() + Duration::days(7));
-    let tasks = pb.list_page("tasks", &[("filter", &format!("done = false && due != '' && due <= {}", pb_quote(&soon))), ("sort", "due"), ("perPage", "6")]).await?;
+    let tasks = pb.list_page("tasks", &[("filter", &format!("{TASK} && done = false && due != '' && due <= {}", pb_quote(&soon))), ("sort", "due"), ("perPage", "6")]).await?;
     let deployments = pb.list_page("deployments", &[("sort", "-created"), ("perPage", "6")]).await?;
     let warranty = pb.list_page("hardware", &[("filter", &format!("warranty_until != '' && warranty_until <= {}", pb_quote(&pb_date(Utc::now() + Duration::days(lead_days(&app, "warranty_days", 60).await?))))), ("perPage", "6")]).await?;
     let mut categories: std::collections::BTreeMap<String, (u64, u64)> = Default::default();
@@ -182,7 +182,7 @@ async fn overview(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Val
         "categories": categories.into_iter().map(|(name, (total, active))| json!({"name": name, "total": total, "in_service": active})).collect::<Vec<_>>(),
         "addresses": addresses.len(), "vlans": count("vlans", "").await?, "running_deploys": count("deployments", "status = 'running'").await?,
         "hardware": count("hardware", "").await?, "virtual": count("virtual_assets", "").await?,
-        "open_tasks": count("tasks", "done = false").await?, "open_interventions": count("interventions", OPEN_INTERVENTION).await?,
+        "open_tasks": count("tasks", OPEN_TASK).await?, "open_interventions": count("interventions", OPEN_INTERVENTION).await?,
         "subnets": report["subnets"], "conflicts": report["conflicts"], "tasks": tasks["items"], "deployments": deployments["items"], "warranty": warranty["items"],
         "linked": link::config(&app).await?.is_some(),
     })))
@@ -203,6 +203,9 @@ struct TaskBody {
     /// Comma separated, as iCalendar categories are.
     #[serde(default)]
     tags: String,
+    /// `event` for a calendar event, else a task. Only read when it is created.
+    #[serde(default)]
+    kind: String,
 }
 
 impl TaskBody {
@@ -219,24 +222,35 @@ impl TaskBody {
     }
 }
 
+/// Tasks and calendar events share the `tasks` collection; a task is anything but an event.
+const TASK: &str = "kind != 'event'";
+const OPEN_TASK: &str = "kind != 'event' && done = false";
+
 /// Tasks skip the generic CRUD: every write must reach Nextcloud right away.
 async fn tasks(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
-    let rows = app.core.pb.list("tasks", "", "done,due").await?;
+    let rows = app.core.pb.list("tasks", TASK, "done,due").await?;
+    Ok(Json(json!(rows)))
+}
+
+/// Calendar events, from Nextcloud or made here, by date.
+async fn events(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
+    let rows = app.core.pb.list("tasks", "kind = 'event'", "due").await?;
     Ok(Json(json!(rows)))
 }
 
 async fn create_task(_: Session, State(app): State<Arc<App>>, Json(b): Json<TaskBody>) -> ApiResult<Json<Value>> {
     let mut body = b.fields()?;
-    body["kind"] = "task".into();
+    body["kind"] = if b.kind == "event" { "event" } else { "task" }.into();
     let rec = app.core.pb.create("tasks", &body).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     nextcloud::push_now(&app, &rec).await;
     Ok(Json(rec))
 }
 
-/// Calendar events are shown but owned by Nextcloud: writing one back would turn it into a task.
+/// Events made in another calendar app are only shown: Nyx would lose what it does not read of
+/// them, such as their end or their repeats. Those made here are Nyx's to edit.
 async fn writable_task(app: &App, id: &str) -> ApiResult<Value> {
     let task = nextcloud::find_task(app, id).await?.ok_or_else(ApiError::not_found)?;
-    if task["kind"] == "event" {
+    if task["kind"] == "event" && !nextcloud::made_here(task["uid"].as_str().unwrap_or_default()) {
         return Err(ApiError::bad_request("calendar events are edited in Nextcloud"));
     }
     Ok(task)
@@ -299,7 +313,7 @@ pub async fn reminders(app: &App) -> anyhow::Result<()> {
     let pb = &app.core.pb;
     let now = pb_date(Utc::now());
     let soon = pb_quote(&pb_date(Utc::now() + Duration::days(lead_days(app, "task_days", 1).await?)));
-    for t in pb.list("tasks", &format!("done = false && due != '' && due <= {soon} && reminded_at = ''"), "").await? {
+    for t in pb.list("tasks", &format!("{TASK} && done = false && due != '' && due <= {soon} && reminded_at = ''"), "").await? {
         notify::emit(&app.core, "task", "info", &format!("Task due: {}", t["title"].as_str().unwrap_or_default()), &on_day("Due on", &t["due"]), "").await;
         pb.update("tasks", t["id"].as_str().unwrap_or_default(), &json!({"reminded_at": now})).await?;
     }
@@ -328,6 +342,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/map/export/{format}", get(map_export))
         .route("/api/map/import", post(map_import))
         .route("/api/tasks", get(tasks).post(create_task))
+        .route("/api/events", get(events))
         .route("/api/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/api/sync", post(sync_now))
         .route("/api/settings/{key}", get(get_setting).put(put_setting))
@@ -362,7 +377,7 @@ pub fn mcp_tools(app: Arc<App>) -> mcp::Tools {
                     "list_virtual" => Ok(json!(pb.list("virtual_assets", "", "name").await?)),
                     "ipam_report" => { let (s, a, _) = ipam_data(&app).await?; Ok(ipam::report(&s, &a)) }
                     "list_deployments" => Ok(pb.list_page("deployments", &[("sort", "-created"), ("perPage", "50")]).await?["items"].clone()),
-                    "list_tasks" => Ok(json!(pb.list("tasks", "done = false", "due").await?)),
+                    "list_tasks" => Ok(json!(pb.list("tasks", &format!("{TASK} && done = false"), "due").await?)),
                     "list_interventions" => Ok(json!(pb.list("interventions", OPEN_INTERVENTION, "scheduled_at").await?)),
                     "list_vpn_links" => Ok(json!(pb.list("vpn_links", "", "name").await?)),
                     "list_decisions" => Ok(json!(pb.list("decisions", "", "-created").await?)),
@@ -387,7 +402,7 @@ mod tests {
     use super::*;
 
     fn body(status: &str, done: bool, tags: &str) -> TaskBody {
-        TaskBody { title: "t".into(), description: String::new(), due: String::new(), done, status: status.into(), tags: tags.into() }
+        TaskBody { title: "t".into(), description: String::new(), due: String::new(), done, status: status.into(), tags: tags.into(), kind: String::new() }
     }
 
     #[test]

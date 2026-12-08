@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { bulkFields, cellValue, type Col, columnChoices, csvRecords, guessMapping, nextNames, tabsOf } from "./crud"
+import { bulkFields, cellValue, type Col, columnChoices, csvRecords, guessMapping, mergeSteps, nextNames, tabsOf } from "./crud"
 
 const COLS: Col[] = [
   { key: "category", label: "Category", type: "select", options: ["Server"], formOnly: true },
@@ -64,5 +64,16 @@ describe("CSV import", () => {
   })
   it("leaves out empty cells and unmapped columns", () => {
     expect(csvRecords([["nas", "", "ignored"]], ["name", "serial", ""], cols)).toEqual([{ name: "nas" }])
+  })
+})
+
+describe("steps of an add form", () => {
+  const f = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${n}${i}`, label: "x" }))
+  it("joins short sections to their neighbour", () => {
+    const steps = mergeSteps([{ cols: f(1) }, { title: "Identity", cols: f(4) }, { title: "Where", cols: f(5) }, { title: "Notes", cols: f(1) }, { title: "Purchase", cols: f(5) }, { title: "Warranty", cols: f(2) }])
+    expect(steps.map((s) => [s.title, s.cols.length])).toEqual([["Identity", 5], ["Where", 6], ["Purchase", 7]])
+  })
+  it("keeps a lone short section", () => {
+    expect(mergeSteps([{ title: "Only", cols: f(1) }]).map((s) => s.cols.length)).toEqual([1])
   })
 })

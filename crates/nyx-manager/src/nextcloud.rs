@@ -119,6 +119,30 @@ pub fn parse_ics(text: &str) -> Option<Entry> {
     (!e.uid.is_empty()).then_some(e)
 }
 
+/// An event made in Nyx: its uid is Nyx's, or it has not reached Nextcloud yet.
+pub fn made_here(uid: &str) -> bool {
+    uid.is_empty() || uid.starts_with("nyx-")
+}
+
+/// An event on a day, or at a time for an hour, as calendar apps make them by default.
+pub fn build_vevent(uid: &str, title: &str, description: &str, start: &str) -> String {
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let mut lines = vec!["BEGIN:VCALENDAR".to_string(), "VERSION:2.0".into(), "PRODID:-//Nyx//Manager//EN".into(), "BEGIN:VEVENT".into(), format!("UID:{uid}"), format!("DTSTAMP:{stamp}"), format!("SUMMARY:{}", escape(title))];
+    if !description.is_empty() {
+        lines.push(format!("DESCRIPTION:{}", escape(description)));
+    }
+    let at = pb_to_ics(start);
+    if let Some(day) = at.strip_suffix("T000000Z") {
+        let next = chrono::NaiveDate::parse_from_str(day, "%Y%m%d").ok().and_then(|d| d.succ_opt()).map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default();
+        lines.extend([format!("DTSTART;VALUE=DATE:{day}"), format!("DTEND;VALUE=DATE:{next}")]);
+    } else if !at.is_empty() {
+        let end = chrono::NaiveDateTime::parse_from_str(&at, "%Y%m%dT%H%M%SZ").map(|t| (t + chrono::TimeDelta::hours(1)).format("%Y%m%dT%H%M%SZ").to_string()).unwrap_or_default();
+        lines.extend([format!("DTSTART:{at}"), format!("DTEND:{end}")]);
+    }
+    lines.extend(["END:VEVENT".to_string(), "END:VCALENDAR".into(), String::new()]);
+    lines.join("\r\n")
+}
+
 pub fn build_vtodo(uid: &str, title: &str, description: &str, due: &str, status: &str, tags: &str) -> String {
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
     let mut lines = vec!["BEGIN:VCALENDAR".to_string(), "VERSION:2.0".into(), "PRODID:-//Nyx//Manager//EN".into(), "BEGIN:VTODO".into(), format!("UID:{uid}"), format!("DTSTAMP:{stamp}"), format!("SUMMARY:{}", escape(title))];
@@ -227,14 +251,15 @@ pub async fn sync(app: &App) -> anyhow::Result<()> {
 async fn push(app: &App, d: &Dav, t: &Value) -> anyhow::Result<()> {
     let s = |k: &str| t[k].as_str().unwrap_or_default();
     // From the record, not random: a retry after a lost answer must hit the same event.
-    let uid = if s("uid").is_empty() { format!("nyx-task-{}", s("id")) } else { s("uid").to_string() };
+    let event = s("kind") == "event";
+    let uid = if !s("uid").is_empty() { s("uid").to_string() } else if event { format!("nyx-event-{}", s("id")) } else { format!("nyx-task-{}", s("id")) };
     let href = if s("href").is_empty() { format!("{}{uid}.ics", d.base) } else { format!("{}{}", d.origin, s("href")) };
     // Tasks from before states existed only have `done`.
     let status = if s("status").is_empty() && t["done"].as_bool().unwrap_or(false) { "done" } else { s("status") };
-    let ics = build_vtodo(&uid, s("title"), s("description"), s("due"), status, s("tags"));
+    let ics = if event { build_vevent(&uid, s("title"), s("description"), s("due")) } else { build_vtodo(&uid, s("title"), s("description"), s("due"), status, s("tags")) };
     let res = app.http.put(&href).basic_auth(&d.user, Some(&d.password)).header("content-type", "text/calendar; charset=utf-8").body(ics).send().await?;
     if !res.status().is_success() {
-        bail!("Nextcloud refused the task: {}", res.status());
+        bail!("Nextcloud refused the {}: {}", if event { "event" } else { "task" }, res.status());
     }
     let etag = res.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("pending").to_string();
     let path = reqwest::Url::parse(&href)?.path().to_string();
@@ -274,6 +299,16 @@ mod tests {
         let ics = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:abc\r\nSUMMARY:Replace\\, the\r\n  disk\r\nDESCRIPTION:line1\\nline2\r\nDUE;VALUE=DATE:20261110\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
         let e = parse_ics(ics).unwrap();
         assert_eq!(e, Entry { uid: "abc".into(), title: "Replace, the disk".into(), description: "line1\nline2".into(), due: "2026-11-10 00:00:00.000Z".into(), done: true, kind: "task".into(), status: "done".into(), tags: "".into() });
+    }
+
+    #[test]
+    fn events_made_here_are_all_day_or_last_an_hour() {
+        let day = build_vevent("nyx-event-1", "Swap UPS", "", "2026-12-31 00:00:00.000Z");
+        assert!(day.contains("BEGIN:VEVENT\r\n") && day.contains("DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101\r\n"), "{day}");
+        let hour = build_vevent("nyx-event-2", "Call", "", "2026-12-08 14:30:00.000Z");
+        assert!(hour.contains("DTSTART:20261208T143000Z\r\nDTEND:20261208T153000Z\r\n"), "{hour}");
+        assert_eq!(parse_ics(&hour).unwrap().kind, "event");
+        assert!(made_here("") && made_here("nyx-event-2") && !made_here("abc@nextcloud"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { byMonth, dayCost, disksSummary, fillPatch, fromAgent, fromProxmox, kwhPerMonth, kwhPrice, monthly, tempoPrice, restoreState } from "./assets"
+import { byMonth, dayCost, disksSummary, fillPatch, fromAgent, fromProxmox, kwhPrice, monthly, tempoPrice, restoreState } from "./assets"
 import { cablesOf, parseHosts } from "./network"
 import { impactOf, pbq } from "./records"
 
@@ -43,7 +43,6 @@ describe("costs", () => {
     expect(kwhPrice({ tempo: true, blue: 0.365, white: 0.365, red: 0.365 })).toBeCloseTo(0.365)
     expect(tempoPrice({ blue: 0.16, red: 0.75 }, "RED")).toBe(0.75)
     expect(tempoPrice({ blue: 0.16 }, null)).toBe(0)
-    expect(kwhPerMonth(100)).toBeCloseTo(73.06, 1)
   })
 
   it("prices peak and off-peak hours at the day's colour", () => {

@@ -45,6 +45,6 @@ img { -webkit-user-drag: none; flex: none; }
 .side-toggle:hover { background: var(--hover); opacity: 1; }
 .side-toggle:focus-visible { outline: 2px solid #e38b4f; outline-offset: 0; }
 .side-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; }
-.mac .side-toggle { position: absolute; left: 80px; top: 7px; margin: 0; }
+.mac .side-toggle { position: absolute; left: 76px; top: 2px; margin: 0; }
 
 @media (prefers-reduced-motion: reduce) { .buttons button { transition: none; } }

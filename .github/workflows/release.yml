@@ -94,8 +94,10 @@ jobs:
         include:
           - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          - { runner: macos-15, target: aarch64-apple-darwin }
-          - { runner: macos-15, target: x86_64-apple-darwin }
+          # macos-26: Xcode 26's SDK. macOS draws the Liquid Glass window buttons and corners
+          # only for apps built with it; with the SDK 15 of macos-15 they keep the old look.
+          - { runner: macos-26, target: aarch64-apple-darwin }
+          - { runner: macos-26, target: x86_64-apple-darwin }
           - { runner: windows-2022, target: x86_64-pc-windows-msvc }
           # WiX makes no arm64 MSI: the NSIS installer only, which the updater uses anyway.
           - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, bundles: nsis }
@@ -127,6 +129,11 @@ jobs:
       # again for the saved passwords. Self-signed (desktop/tools/macos-signing-cert.sh), it
       # changes nothing for Gatekeeper. Without the secret the release stops: an ad-hoc build
       # would make every Mac ask for the keychain again after the update.
+      - if: runner.os == 'macOS'
+        run: |
+          sdk=$(xcrun --show-sdk-version)
+          echo "macOS SDK $sdk"
+          [ "${sdk%%.*}" -ge 26 ] || { echo "::error::macOS SDK $sdk: the app needs the SDK 26 or newer for the system's Liquid Glass window buttons."; exit 1; }
       - if: runner.os == 'macOS'
         env:
           P12: ${{ secrets.MACOS_SIGNING_P12 }}

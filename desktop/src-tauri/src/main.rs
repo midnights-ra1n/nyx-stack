@@ -477,32 +477,30 @@ const MONITOR_PAGES: &[(&str, &str, &str)] = &[
     ("Hosts", "/hosts", "CmdOrCtrl+Shift+H"),
     ("Add a host…", "/hosts/new", ""),
     ("", "", ""),
-    ("Containers", "/containers", ""),
-    ("Services", "/services", ""),
     ("Charts", "/charts", ""),
     ("Map", "/map", ""),
-    ("Storage", "/storage", ""),
+    ("Services", "/services", ""),
+    ("Power use", "/power", ""),
     ("", "", ""),
     ("Alerts", "/alerts", "CmdOrCtrl+Shift+A"),
     ("Updates", "/updates", "CmdOrCtrl+Shift+U"),
     ("Logs", "/logs", ""),
-    ("Status pages", "/pages", ""),
     ("", "", ""),
     ("Monitoring settings", "/settings", ""),
 ];
+// The same short list as the servers' own sidebars: the other pages are tabs on top of these.
 const MANAGER_PAGES: &[(&str, &str, &str)] = &[
     ("Overview", "/", "CmdOrCtrl+2"),
     ("Inventory", "/hardware", "CmdOrCtrl+Shift+I"),
-    ("Virtual machines and containers", "/virtual", ""),
-    ("Places and racks", "/racks", ""),
+    ("Costs", "/costs", ""),
+    ("Backups", "/backups", ""),
     ("", "", ""),
     ("IP addresses", "/ipam", ""),
     ("Network map", "/map", ""),
-    ("DNS", "/dns", ""),
     ("", "", ""),
-    ("Tasks and deployments", "/work", "CmdOrCtrl+Shift+T"),
-    ("Planning", "/planning", ""),
-    ("Journal", "/journal", ""),
+    ("Work", "/work", "CmdOrCtrl+Shift+T"),
+    ("Calendar", "/calendar", ""),
+    ("Runbooks", "/runbooks", ""),
     ("", "", ""),
     ("Manager settings", "/settings", ""),
 ];
@@ -1172,7 +1170,7 @@ mod tests {
     #[test]
     fn every_menu_page_is_translated() {
         // Same word in both languages.
-        let same = ["Services", "DNS", "Planning", "Journal"];
+        let same = ["Services"];
         for (label, _, _) in MONITOR_PAGES.iter().chain(MANAGER_PAGES).filter(|p| !p.0.is_empty()) {
             assert!(same.contains(label) || i18n::t("fr", label) != *label, "no French for {label}");
         }

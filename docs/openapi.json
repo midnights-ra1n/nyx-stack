@@ -1254,7 +1254,7 @@
           "Manager"
         ],
         "summary": "Monitor: Fleet summary · Manager: Inventory summary",
-        "description": "Monitor: Fleet summary\n\nAccess: Session.\n\nManager: Inventory summary\n\nAccess: Session.",
+        "description": "Monitor: Fleet summary: hosts online, alerts, hosts_to_update, hosts_updating (updates still running), containers, average load\n\nAccess: Session.\n\nManager: Inventory summary\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -2019,7 +2019,73 @@
           "Monitor"
         ],
         "summary": "Pending packages of each host",
-        "description": "Pending packages of each host: [{\"id\", \"name\", \"packages\": [{\"name\", \"version\", \"security\"}]}]\n\nAccess: Session.",
+        "description": "Pending packages of each host: [{\"id\", \"name\", \"packages\": [{\"name\", \"version\", \"security\", \"cves\", \"severity\"}]}]. cves (the CVE ids the update fixes) and severity (critical, high, medium or low) are left out when unknown\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/cves": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The severity and CVSS score of every CVE the monitor has read",
+        "description": "The severity and CVSS score of every CVE the monitor has read: {\"CVE-…\": {\"severity\", \"score\"}}, severity as the NVD writes it (CRITICAL, HIGH, MEDIUM, LOW). See CVEs\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/cve/{id}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "What a CVE is, fetched from the NVD (or the CVE Program when the NVD has not scored it) when asked, kept in memory for a",
+        "description": "What a CVE is, fetched from the NVD (or the CVE Program when the NVD has not scored it) when asked, kept in memory for a day: {\"id\", \"source\", \"description\", \"published\", \"score\", \"severity\", \"vector\", \"attack\": {\"vector\", \"complexity\", \"privileges\", \"interaction\"}, \"impact\": {\"confidentiality\", \"integrity\", \"availability\"}, \"cwes\", \"products\", \"exploited\", \"references\"}. exploited is CISA's entry ({\"added\", \"due\", \"action\", \"name\"}) or null. 400 for an id that is not CVE-YYYY-NNNN or that neither source knows\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "session": []
@@ -2048,6 +2114,62 @@
         ],
         "summary": "Plugs drawing now (name, watts, volts, amps, source), with problems for Meross plugs that could not be read",
         "description": "Plugs drawing now (name, watts, volts, amps, source), with problems for Meross plugs that could not be read\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/integrations/power/days": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The plugs' kWh per Tempo day over the last year",
+        "description": "The plugs' kWh per Tempo day over the last year: [{\"day\", \"hp\", \"hc\"}], peak and off-peak\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/integrations/power/hours": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Each plug's kWh per hour over the last 32 days, {\"hours\": [{\"plug\", \"t\", \"kwh\"}], \"pending\": {plug",
+        "description": "Each plug's kWh per hour over the last 32 days, {\"hours\": [{\"plug\", \"t\", \"kwh\"}], \"pending\": {plug: Wh}, \"now\"}: t is the hour's start in Unix seconds, pending what each live plug drew since its last sample\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -2807,6 +2929,31 @@
         }
       }
     },
+    "/api/link/power_hours": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The same as /api/integrations/power/hours, for the manager's costs",
+        "description": "The same as /api/integrations/power/hours, for the manager's costs\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/link/power_days": {
       "get": {
         "tags": [
@@ -3207,8 +3354,8 @@
         "tags": [
           "Manager"
         ],
-        "summary": "The last sync with NextDNS and the reverse proxies",
-        "description": "The last sync with NextDNS and the reverse proxies: {at, report: [{target, label, imported, updated, pushed, removed, errors}]}\n\nAccess: Session.",
+        "summary": "The last sync with NextDNS: {at, report",
+        "description": "The last sync with NextDNS: {at, report: [{target, label, imported, updated, pushed, removed, errors}]}\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3385,8 +3532,8 @@
         "tags": [
           "Manager"
         ],
-        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3413,8 +3560,8 @@
         "tags": [
           "Manager"
         ],
-        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3441,8 +3588,8 @@
         "tags": [
           "Manager"
         ],
-        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3469,8 +3616,36 @@
         "tags": [
           "Manager"
         ],
-        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/monitor/power_hours": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3497,8 +3672,8 @@
         "tags": [
           "Manager"
         ],
-        "summary": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo or CI/CD pipelines from the linked monitor, null without a link\n\nAccess: Session.",
+        "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3596,39 +3771,13 @@
         }
       }
     },
-    "/api/tasks": {
-      "get": {
-        "tags": [
-          "Manager"
-        ],
-        "summary": "List tasks, or create one",
-        "description": "List tasks, or create one\n\nAccess: Session.",
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "apiToken": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
+    "/api/costs/cre": {
       "post": {
         "tags": [
           "Manager"
         ],
-        "summary": "List tasks, or create one",
-        "description": "List tasks, or create one\n\nAccess: Session.",
+        "summary": "Read the regulated prices from the CRE's open data now, for the option and power in the costs setting, and return the se",
+        "description": "Read the regulated prices from the CRE's open data now, for the option and power in the costs setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3660,13 +3809,105 @@
         }
       }
     },
+    "/api/tasks": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "List tasks, or create one",
+        "description": "List tasks, or create one. With \"kind\": \"event\", the new record is a calendar event: due is its start, 00:00 for all day\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "List tasks, or create one",
+        "description": "List tasks, or create one. With \"kind\": \"event\", the new record is a calendar event: due is its start, 00:00 for all day\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Calendar events, from Nextcloud or made in Nyx, by start",
+        "description": "Calendar events, from Nextcloud or made in Nyx, by start: [{id, title, description, due, uid}]. Those whose uid is empty or starts with nyx- are edited and deleted through /api/tasks/{id}\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/tasks/{id}": {
       "patch": {
         "tags": [
           "Manager"
         ],
-        "summary": "Change or delete a task",
-        "description": "Change or delete a task. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
+        "summary": "Change or delete a task, or an event made in Nyx",
+        "description": "Change or delete a task, or an event made in Nyx. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
         "parameters": [
           {
             "name": "id",
@@ -3711,8 +3952,8 @@
         "tags": [
           "Manager"
         ],
-        "summary": "Change or delete a task",
-        "description": "Change or delete a task. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
+        "summary": "Change or delete a task, or an event made in Nyx",
+        "description": "Change or delete a task, or an event made in Nyx. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
         "parameters": [
           {
             "name": "id",

@@ -9,8 +9,8 @@ describe("work items", () => {
     expect(fromDeployment({ id: "d", name: "v2", status: "failed" }).open).toBe(false)
     expect(fromDeployment({ id: "d", name: "v2" })).toMatchObject({ state: "planned", open: true })
   })
-  it("keeps calendar events read-only, and behind us once their day has passed", () => {
-    expect(fromTask({ id: "e", title: "Meeting", kind: "event", due: "2000-01-01 10:00:00.000Z" })).toMatchObject({ readOnly: true, open: false })
+  it("reads a task, its source and its checklist", () => {
+    expect(fromTask({ id: "n", title: "Synced", uid: "abc", done: false })).toMatchObject({ open: true, from: "Nextcloud" })
     expect(fromTask({ id: "t", title: "Rack", description: "- [x] a\n- [ ] b", done: false })).toMatchObject({ state: "todo", open: true, checklist: { done: 1, total: 2 } })
   })
 })

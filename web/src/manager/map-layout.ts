@@ -69,6 +69,13 @@ export function treePath(p: { x: number; y: number }, c: { x: number; y: number 
   return `M${p.x + W / 2} ${p.y + H / 2}L${c.x + W / 2} ${c.y + H / 2}`
 }
 
+/** Where a tree link's mark goes: on its last stretch, before the child's card. */
+export function treeMid(p: { x: number; y: number }, c: { x: number; y: number }) {
+  const rail = p.x + INDENT / 2
+  if (c.x > rail && c.y > p.y + H) return { x: (rail + c.x) / 2, y: c.y + H / 2 }
+  return { x: (p.x + c.x) / 2 + W / 2, y: (p.y + c.y) / 2 + H / 2 }
+}
+
 /** A link between two cards that bends instead of crossing them straight. */
 export function curve(a: { x: number; y: number }, b: { x: number; y: number }) {
   const [x1, y1, x2, y2] = [a.x + W / 2, a.y + H / 2, b.x + W / 2, b.y + H / 2]

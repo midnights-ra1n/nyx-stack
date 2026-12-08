@@ -1,8 +1,8 @@
 import "../ui/tokens.css"
-import { ArrowPathIcon, BellIcon, ChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, BellIcon, BoltIcon, ChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
-import { App, mount, type NavConfig } from "../ui/shell"
+import { App, Link, mount, type NavConfig } from "../ui/shell"
 import { PageEditor, PagesList } from "./display/editor"
 import { DisplayPage } from "./display/viewer"
 import { Storage } from "./disks"
@@ -11,6 +11,7 @@ import { MapPage } from "./map"
 import { Alerts, Containers, Network, SearchPage } from "./pages"
 import { AddHostPage, HostDetail, Hosts } from "./hosts"
 import { Overview } from "./overview"
+import { Power } from "./power"
 import { Pipelines } from "./pipelines"
 import { Charts } from "./charts"
 import { Updates } from "./updates"
@@ -31,6 +32,7 @@ function route(path: string) {
   if (path === "/containers") return <Containers />
   if (path === "/network") return <Network />
   if (path === "/storage") return <Storage />
+  if (path === "/power") return <Power />
   if (path === "/alerts") return <Alerts />
   if (path === "/pipelines") return <Pipelines />
   if (path === "/logs") return <Logs />
@@ -51,26 +53,30 @@ function useNav(): NavConfig {
     groups: [
       { label: "Monitoring", items: [
         { to: "/", label: "Overview", icon: Squares2X2Icon },
-        { to: "/hosts", label: "Hosts", icon: ServerStackIcon },
+        { to: "/hosts", label: "Hosts", icon: ServerStackIcon, sub: [{ to: "/containers", label: "Containers" }, { to: "/storage", label: "Storage" }, { to: "/network", label: "Network" }] },
         { to: "/charts", label: "Charts", icon: ChartBarIcon },
         { to: "/map", label: "Map", icon: MapIcon },
-        { to: "/services", label: "Services", icon: QueueListIcon },
-        { to: "/containers", label: "Containers", icon: CubeIcon },
-        { to: "/network", label: "Network", icon: GlobeAltIcon },
-        { to: "/storage", label: "Storage", icon: CircleStackIcon },
+        { to: "/services", label: "Services", icon: QueueListIcon, sub: [{ to: "/pages", label: "Status pages" }] },
+        { to: "/power", label: "Power use", icon: BoltIcon },
       ] },
       { label: "Operations", items: [
         { to: "/alerts", label: "Alerts", icon: BellIcon, badge: data?.alerts },
-        { to: "/updates", label: "Updates", icon: ArrowPathIcon, badge: data?.hosts_to_update || undefined },
-        { to: "/pipelines", label: "Pipelines", icon: CodeBracketSquareIcon },
+        { to: "/updates", label: "Updates", icon: ArrowPathIcon, badge: data?.hosts_to_update || undefined, sub: [{ to: "/pipelines", label: "Pipelines" }] },
         { to: "/logs", label: "Logs", icon: CommandLineIcon },
-        { to: "/pages", label: "Status pages", icon: PresentationChartBarIcon },
       ] },
     ],
     footer: data && (
-      <div className={`flex items-center gap-2 text-xs ${off ? "text-warn" : "text-fg3"}`}>
-        {off > 0 && <ExclamationTriangleIcon className="size-4" aria-hidden />}
-        {t("{online} of {total} agents online", { online: data.hosts_online, total: data.hosts_total })}
+      <div className="flex items-center gap-4 text-xs">
+        {/* Updates run on the server and the agents: this says so on every page, until they end. */}
+        {data.hosts_updating > 0 && (
+          <Link to="/updates" className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-accent hover:underline">
+            <ArrowPathIcon className="size-3.5 animate-spin" aria-hidden />{t(data.hosts_updating === 1 ? "1 host updating" : "{n} hosts updating", { n: data.hosts_updating })}
+          </Link>
+        )}
+        <span className={`flex items-center gap-2 ${off ? "text-warn" : "text-fg3"}`}>
+          {off > 0 && <ExclamationTriangleIcon className="size-4" aria-hidden />}
+          {t("{online} of {total} agents online", { online: data.hosts_online, total: data.hosts_total })}
+        </span>
       </div>
     ),
   }

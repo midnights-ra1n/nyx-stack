@@ -137,7 +137,7 @@ async fn qr(_: Session, Query(q): Query<QrQuery>) -> ApiResult<Response> {
 /// What a share may show.
 const SHAREABLE: [&str; 3] = ["hardware", "virtual_assets", "map"];
 /// Never shown through a share: money, notes and management access.
-const PRIVATE: [&str; 9] = ["price", "supplier", "order_number", "invoice_number", "notes", "mgmt_ip", "plug", "collectionId", "collectionName"];
+const PRIVATE: [&str; 11] = ["price", "supplier", "order_number", "invoice_number", "notes", "mgmt_ip", "plug", "imei", "phone_number", "collectionId", "collectionName"];
 
 #[derive(Deserialize)]
 struct NewShare {

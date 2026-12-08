@@ -8,7 +8,7 @@ use nyx_srv::{notify, pb_date, Core};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     sync::{Arc, Mutex},
 };
 
@@ -116,11 +116,14 @@ pub struct Maintenance {
     pub agent_beta: bool,
     /// How long metrics and resolved alerts are kept.
     pub retention_days: u32,
+    /// Ask the NVD, in the background, for the severity of every CVE the pending updates fix.
+    /// Off by default: it sends their ids to the NVD without anyone opening them.
+    pub cve_lookup: bool,
 }
 
 impl Default for Maintenance {
     fn default() -> Self {
-        Self { check_hour: 4, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS }
+        Self { check_hour: 4, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS, cve_lookup: false }
     }
 }
 
@@ -185,6 +188,38 @@ pub struct Live {
     pub services: Vec<nyx_proto::Service>,
     pub logs: VecDeque<String>,
     pub series: VecDeque<Point>,
+    /// The CVEs and severity of each package update seen, kept after it is installed until the
+    /// host no longer needs a restart: they tell how urgent that restart is. Memory only.
+    // shortcut: a monitor restart forgets them, and a pending restart then reads as soon or recommended; persist them if that matters.
+    pub fixes: HashMap<String, (Vec<String>, String)>,
+}
+
+/// The kernel and the libraries every process loads: only a restart puts their fixes to work.
+const KERNEL: [&str; 6] = ["kernel", "linux-image", "linux-modules", "linux-signed", "pve-kernel", "proxmox-kernel"];
+const CORE: [&str; 13] = ["glibc", "libc6", "libc-bin", "openssl", "libssl", "systemd", "libsystemd", "dbus", "openssh", "microcode", "intel-microcode", "amd64-microcode", "linux-firmware"];
+
+fn kernel_like(name: &str) -> bool {
+    KERNEL.iter().any(|k| name == *k || name.starts_with(&format!("{k}-")))
+}
+
+/// How soon a pending restart should happen, and the CVEs it puts to work:
+/// - `urgent`: it activates a fix rated critical or high;
+/// - `soon`: it activates a new kernel or core library, whose fixes wait for it;
+/// - `recommended`: anything else, or nothing known about it.
+pub fn restart_urgency(why: &[String], fixes: &HashMap<String, (Vec<String>, String)>) -> (&'static str, Vec<String>) {
+    let (mut cves, mut severe, mut core) = (BTreeSet::new(), false, false);
+    for w in why {
+        let kernel = kernel_like(w);
+        core |= kernel || CORE.iter().any(|c| w == c || w.starts_with(c));
+        for (name, (ids, severity)) in fixes {
+            if name == w || (kernel && kernel_like(name)) {
+                cves.extend(ids.iter().cloned());
+                severe |= severity == "critical" || severity == "high";
+            }
+        }
+    }
+    let level = if severe { "urgent" } else if core { "soon" } else { "recommended" };
+    (level, cves.into_iter().collect())
 }
 
 /// Log lines of a host someone is watching. In memory only, dropped when they leave.
@@ -912,7 +947,15 @@ impl State {
         }
         if let Some(u) = r.updates.take() {
             new_updates = !u.is_empty() && u != live.updates;
+            for p in u.iter().filter(|p| !p.cves.is_empty()) {
+                live.fixes.insert(p.name.clone(), (p.cves.clone(), p.severity.clone()));
+            }
             live.updates = u;
+        }
+        if !r.reboot_required {
+            // Restarted, or nothing waits: only the fixes still to install matter now.
+            let pending: HashSet<&str> = live.updates.iter().map(|p| p.name.as_str()).collect();
+            live.fixes.retain(|name, _| pending.contains(name.as_str()));
         }
         for line in r.logs.drain(..) {
             if live.logs.len() == LOG_LINES { live.logs.pop_front(); }
@@ -1032,7 +1075,13 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
         push("temp".into(), "temperature", held("temp", t, th.temp_warn, th.temp_crit), format!("{}: temperature at {t:.0} °C", h.name), format!("Warning from {:.0} °C, critical from {:.0} °C.", th.temp_warn, th.temp_crit));
     }
     if a.on("reboot") && r.reboot_required {
-        push("reboot".into(), "update", "warn", format!("{}: restart required", h.name), "A kernel or system library update waits for a restart.".into());
+        let (urgency, cves) = restart_urgency(&r.reboot_for, &live.fixes);
+        let fixes = if cves.is_empty() { String::new() } else { format!(" It puts to work the fixes of {}.", cves.iter().take(5).cloned().collect::<Vec<_>>().join(", ")) };
+        match urgency {
+            "urgent" if !r.reboot_for.is_empty() => push("reboot".into(), "update", "crit", format!("{}: urgent restart", h.name), format!("Restart as soon as you can: the update it waits for fixes a critical or high-severity flaw.{fixes}")),
+            "soon" if !r.reboot_for.is_empty() => push("reboot".into(), "update", "warn", format!("{}: restart soon", h.name), format!("A new kernel or core library waits for a restart: its fixes only apply once restarted.{fixes}")),
+            _ => push("reboot".into(), "update", "warn", format!("{}: restart required", h.name), "A kernel or system library update waits for a restart.".into()),
+        }
     }
     for v in live.vpn.iter().filter(|v| a.on("vpn") && !v.up && !a.ignores(&v.iface)) {
         push(format!("vpn:{}", v.iface), "state", "warn", format!("{}: VPN {} ({}) is down", h.name, v.iface, v.kind), "The tunnel carries no traffic.".into());
@@ -1069,6 +1118,20 @@ mod tests {
         assert_eq!(lasted(125 * 60), "2 h 05 min");
         assert_eq!(lasted(30 * 3600), "30 h 00 min");
         assert_eq!(lasted(50 * 3600), "2 days");
+    }
+
+    #[test]
+    fn a_restart_is_as_urgent_as_the_fixes_it_puts_to_work() {
+        let fixes: HashMap<String, (Vec<String>, String)> = [
+            ("linux-image-6.8.0-50-generic".to_string(), (vec!["CVE-2024-1".to_string()], "high".to_string())),
+            ("curl".to_string(), (vec!["CVE-2024-2".to_string()], "medium".to_string())),
+        ].into();
+        let why = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(restart_urgency(&why(&["kernel"]), &fixes), ("urgent", vec!["CVE-2024-1".to_string()]), "any kernel package stands for the kernel");
+        assert_eq!(restart_urgency(&why(&["libc6"]), &fixes).0, "soon");
+        assert_eq!(restart_urgency(&why(&["curl"]), &fixes), ("recommended", vec!["CVE-2024-2".to_string()]));
+        assert_eq!(restart_urgency(&why(&["dbus-user-session"]), &HashMap::new()).0, "soon");
+        assert_eq!(restart_urgency(&why(&["nginx"]), &HashMap::new()).0, "recommended");
     }
 
     fn host() -> Host {

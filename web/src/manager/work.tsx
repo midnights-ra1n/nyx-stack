@@ -1,8 +1,8 @@
-import { ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, CalendarDaysIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, Dropdown, IconButton, Input, Panel, Progress, SearchInput, Select, Stat, Status, Table, Tabs, Td, TextArea, Variable, ask } from "../ui/components"
 import { type Col, Editor, EditorGroup, GroupRow, ownClick, RecordForm, RowDetails, Unfold, useSteps } from "../ui/crud"
-import { t } from "../ui/i18n"
+import { lang, t } from "../ui/i18n"
 import { api, fmt, isOverdue, type Level, sortRows, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader, Section } from "../ui/shell"
 import { splitTags, TagInput, TagList, tagOptions } from "../ui/tags"
@@ -38,19 +38,15 @@ export interface WorkItem {
   target?: string
   /** Where it comes from, when not from Nyx. */
   from?: string
-  /** Calendar events: shown, but owned by Nextcloud. */
-  readOnly?: boolean
   checklist?: { done: number; total: number }
   row: any
 }
 
 export const fromTask = (x: any): WorkItem => {
   const list = splitChecklist(x.description).items
-  const event = x.kind === "event"
   return {
     id: x.id, kind: "task", title: x.title, state: x.status || (x.done ? "done" : "todo"), tags: splitTags(x.tags), due: x.due,
-    // A calendar event is behind us once its day has passed.
-    open: event ? !isOverdue(x.due) : !x.done, readOnly: event, from: event ? "Calendar" : x.uid ? "Nextcloud" : "",
+    open: !x.done, from: x.uid ? "Nextcloud" : "",
     checklist: { done: list.filter((i) => i.done).length, total: list.length }, row: x,
   }
 }
@@ -212,9 +208,9 @@ function Kanban({ items, states, onMove, onOpen, onPick }: { items: WorkItem[]; 
   )
 }
 
-function TaskForm({ row, onDone }: { row: any | null; onDone: () => void }) {
+function TaskForm({ row, defaults, onDone }: { row: any | null; defaults?: any; onDone: () => void }) {
   const split = splitChecklist(row?.description)
-  const [f, setF] = useState({ title: row?.title ?? "", notes: split.notes, due: row?.due?.slice(0, 10) ?? "", status: row ? fromTask(row).state : "todo", tags: row?.tags?.replaceAll(",", ", ") ?? "" })
+  const [f, setF] = useState({ title: row?.title ?? "", notes: split.notes, due: row?.due?.slice(0, 10) ?? defaults?.due ?? "", status: row ? fromTask(row).state : "todo", tags: row?.tags?.replaceAll(",", ", ") ?? "" })
   const [items, setItems] = useState<Item[]>(split.items)
   const [error, setError] = useState("")
   const steps = useSteps(3, !row)
@@ -251,7 +247,7 @@ function TaskForm({ row, onDone }: { row: any | null; onDone: () => void }) {
 /** The form of any kind of work: a task with its checklist, or a record of the other two. */
 function WorkForm({ kind, row, defaults, onDone }: { kind: Kind; row: any | null; defaults?: any; onDone: () => void }) {
   const assets = useAssets()
-  if (kind === "task") return <TaskForm row={row} onDone={onDone} />
+  if (kind === "task") return <TaskForm row={row} defaults={defaults} onDone={onDone} />
   const title = row ? t("Edit {name}", { name: row.title ?? row.name }) : t(KINDS[kind].add)
   if (kind === "decision") return <RecordForm cols={DECISION_COLS} row={row} collection="decisions" title={title} defaults={{ status: "proposed", ...defaults }} onDone={onDone} />
   return kind === "intervention"
@@ -285,7 +281,7 @@ function useWork() {
   const deployments = useApi("/api/c/deployments?sort=-created&perPage=500")
   const decisions = useApi("/api/c/decisions?sort=-created&perPage=500")
   return {
-    all: [...(tasks.data ?? []).map(fromTask), ...(interventions.data?.items ?? []).map(fromIntervention), ...(deployments.data?.items ?? []).map(fromDeployment), ...(decisions.data?.items ?? []).map(fromDecision)],
+    all: [...(tasks.data ?? []).map(fromTask), ...(interventions.data?.items ?? []).map(fromIntervention), ...(deployments.data?.items ?? []).map(fromDeployment), ...(decisions.data?.items ?? []).map(fromDecision)] as WorkItem[],
     reload: () => { tasks.reload(); interventions.reload(); deployments.reload(); decisions.reload() },
     loading: !tasks.data && !tasks.error,
     error: tasks.error || interventions.error || deployments.error || decisions.error,
@@ -294,10 +290,10 @@ function useWork() {
 
 /** The figures above the work, each also a filter: what is left, late, due this week, and got done. */
 const FOCUS: Record<string, (w: WorkItem, today: number) => boolean> = {
-  todo: (w) => w.open && !w.readOnly,
-  late: (w) => w.open && !w.readOnly && isOverdue(w.due),
-  week: (w, today) => w.open && !w.readOnly && dayOf(w.due) >= today && dayOf(w.due) < today + 7 * DAY,
-  done: (w, today) => !w.open && !w.readOnly && dayOf(closedOn(w)) >= today - 30 * DAY,
+  todo: (w) => w.open,
+  late: (w) => w.open && isOverdue(w.due),
+  week: (w, today) => w.open && dayOf(w.due) >= today && dayOf(w.due) < today + 7 * DAY,
+  done: (w, today) => !w.open && dayOf(closedOn(w)) >= today - 30 * DAY,
 }
 function Summary({ items, focus, onFocus }: { items: WorkItem[]; focus?: string; onFocus?: (f: string) => void }) {
   const today = new Date().setHours(0, 0, 0, 0)
@@ -321,7 +317,7 @@ export function periodOf(w: WorkItem, today = new Date().setHours(0, 0, 0, 0)) {
   return d < today + DAY ? "Today" : d < today + 8 * DAY ? "Next 7 days" : d < today + 31 * DAY ? "Next 30 days" : "Later"
 }
 const PERIODS = ["Late", "Today", "Next 7 days", "Next 30 days", "Later", "Earlier", "No date"]
-export const stateLabel = (w: WorkItem) => (w.readOnly ? "Event" : KINDS[w.kind].states.find((s) => s.id === w.state)?.label ?? w.state)
+export const stateLabel = (w: WorkItem) => KINDS[w.kind].states.find((s) => s.id === w.state)?.label ?? w.state
 
 /** Work under headings: by kind, state, target or due period, in a steady order. Untranslated labels. */
 export function groupWork(items: WorkItem[], by: string, today?: number): [string, WorkItem[]][] {
@@ -348,7 +344,7 @@ function WorkDetails({ w, onSaved }: { w: WorkItem; onSaved: () => void }) {
   return (
     <RowDetails cols={[...cols, { key: "created", label: "Created", type: "date" }, { key: "updated", label: "Updated", type: "date" }]} row={w.row}
       skip={["title", "name", "asset", "target", "scope", "status", "scheduled_at", "tags", "notes", "checklist"]}>
-      {items.length > 0 && !w.readOnly && (
+      {items.length > 0 && (
         <fieldset className="flex flex-col gap-1">
           <legend className="mb-1 text-[13px] text-fg3">{t("Checklist")}</legend>
           {items.map((it, i) => (
@@ -410,16 +406,16 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
   // A summary tile picked overrides the To do / Finished choice: it says itself which it shows.
   const shown = matching.filter((w) => focus ? FOCUS[focus](w, today) : show === "all" || (show === "open") === w.open)
   const tags = [...new Set(mine.flatMap((w) => w.tags))].sort()
-  const pending = all.filter((w) => w.open && !w.readOnly)
+  const pending = all.filter((w) => w.open)
   const late = pending.filter((w) => isOverdue(w.due)).length
   const count = (k: Kind | "") => pending.filter((w) => !k || w.kind === k).length
   const value = (w: WorkItem) => (order.col === TITLE ? w.title : order.col === TARGET ? w.target : order.col === STATE ? KINDS[w.kind].states.findIndex((s) => s.id === w.state) : order.col === TAGS ? w.tags.join() : order.col === WHO ? w.row.owner : w.due)
   const sorted = sortRows(shown, value, order.desc)
   const chosen = sorted.filter((w) => selected.has(keyOf(w)))
-  const editable = sorted.filter((w) => !w.readOnly)
+  const editable = sorted
   const quickKind = KINDS[kind || "task"]
 
-  const open = (w: WorkItem) => !w.readOnly && setEdit({ kind: w.kind, row: w.row })
+  const open = (w: WorkItem) => setEdit({ kind: w.kind, row: w.row })
   const remove = async (w: WorkItem) => { if (await ask(t("Delete {name}?", { name: w.title }), { action: "Delete", danger: true })) run(() => api(pathOf(w), { method: "DELETE" })) }
   const add = (e: React.FormEvent) => {
     e.preventDefault()
@@ -447,7 +443,7 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
         </div>
         <ErrorNote>{error}</ErrorNote>
         {chosen.length > 0 && !(kind && view === "board") && <WorkBulk items={chosen} onRun={run} onClear={() => setSelected(new Set())} />}
-        {kind && view === "board" ? <Kanban items={matching.filter((w) => !w.readOnly)} states={KINDS[kind].states} onMove={(w, s) => run(() => moveTo(w, s))} onOpen={open} onPick={setTag} /> : (
+        {kind && view === "board" ? <Kanban items={matching} states={KINDS[kind].states} onMove={(w, s) => run(() => moveTo(w, s))} onOpen={open} onPick={setTag} /> : (
           <Panel title={t(kind ? KINDS[kind].label : "Everything to do")} flush loading={loading}>
             <form onSubmit={add} className="flex gap-2 px-4 pb-3">
               <input aria-label={t(quickKind.add)} placeholder={t(quickKind.quick)} value={quick} onChange={(e) => setQuick(e.target.value)} className="field h-9 max-sm:h-11 flex-1 rounded-control border border-line2 bg-raised px-4 placeholder:text-fg3 max-sm:text-base" />
@@ -461,29 +457,27 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
                   ...(name && folded.includes(`${group}:${name}`) ? [] : rows.flatMap((w) => {
                   const I = KINDS[w.kind].icon, k = keyOf(w), late = w.open && isOverdue(w.due)
                   return [
-                    <tr key={k} className={`${w.readOnly ? "" : "cursor-pointer hover:bg-raised"} ${selected.has(k) ? "bg-accent-soft/40" : ""}`} onClick={(e) => { if (!ownClick(e)) open(w) }}>
+                    <tr key={k} className={`cursor-pointer hover:bg-raised ${selected.has(k) ? "bg-accent-soft/40" : ""}`} onClick={(e) => { if (!ownClick(e)) open(w) }}>
                       <Td className={`w-16 whitespace-nowrap ${late ? "shadow-[inset_3px_0_0_var(--color-crit)]" : ""}`}><span className="flex items-center gap-1">
-                        <input type="checkbox" aria-label={t("Select {name}", { name: w.title })} className="size-4 accent-accent" disabled={w.readOnly} checked={selected.has(k)} onChange={() => flip(setSelected, k)} />
+                        <input type="checkbox" aria-label={t("Select {name}", { name: w.title })} className="size-4 accent-accent" checked={selected.has(k)} onChange={() => flip(setSelected, k)} />
                         <Unfold open={unfolded.has(k)} name={w.title} onClick={() => flip(setUnfolded, k)} />
                       </span></Td>
                       <Td className={w.open ? "font-medium" : "text-fg3"}>
                         <span className="flex items-center gap-2">
                           {!kind && <I className="size-4 shrink-0 text-fg3" aria-label={t(KINDS[w.kind].label)} />}
-                          {w.readOnly ? w.title : <button type="button" className="min-h-9 max-sm:min-h-11 text-left hover:text-accent" onClick={() => open(w)}>{w.title}</button>}
+                          <button type="button" className="min-h-9 max-sm:min-h-11 text-left hover:text-accent" onClick={() => open(w)}>{w.title}</button>
                         </span>
                         {w.from && <span className="block text-xs font-normal text-fg3">{t(w.from)}</span>}
                         <Checklist item={w} />
                       </Td>
                       <Td className="text-fg2">{w.target ? <Link to={`/search?q=${encodeURIComponent(w.target)}`} className="hover:text-accent">{w.target}</Link> : "—"}</Td>
-                      <Td>{w.readOnly ? <span className="text-fg3">{t("Event")}</span> : <StateSelect item={w} onMove={(s) => run(() => moveTo(w, s))} />}</Td>
+                      <Td><StateSelect item={w} onMove={(s) => run(() => moveTo(w, s))} /></Td>
                       <Td className="text-[13px]"><Due item={w} /></Td>
                       <Td className="text-fg2">{w.row.owner || "—"}</Td>
                       <Td><TagList tags={w.tags} onPick={setTag} /></Td>
                       <Td className="w-24 whitespace-nowrap text-right">
-                        {!w.readOnly && <>
-                          <IconButton label="Edit" icon={PencilSquareIcon} onClick={() => open(w)} />
-                          <IconButton label="Delete" icon={TrashIcon} onClick={() => remove(w)} />
-                        </>}
+                        <IconButton label="Edit" icon={PencilSquareIcon} onClick={() => open(w)} />
+                        <IconButton label="Delete" icon={TrashIcon} onClick={() => remove(w)} />
                       </Td>
                     </tr>,
                     unfolded.has(k) && <tr key={`${k}:more`}><Td colSpan={HEAD.length} className="bg-bg/60 pl-14"><WorkDetails w={w} onSaved={reload} /></Td></tr>,
@@ -511,11 +505,11 @@ function Timeline({ groups, empty, onOpen, onMove }: { groups: [string, WorkItem
             <li key={`${w.kind}${w.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
               <span className="grid size-8 shrink-0 place-items-center rounded-control bg-raised"><I className="size-4 text-fg2" aria-label={t(KINDS[w.kind].label)} /></span>
               <span className="min-w-0 flex-1">
-                {w.readOnly ? <span className="font-medium">{w.title}</span> : <button type="button" className="min-h-9 text-left font-medium hover:text-accent" onClick={() => onOpen(w)}>{w.title}</button>}
+                <button type="button" className="min-h-9 text-left font-medium hover:text-accent" onClick={() => onOpen(w)}>{w.title}</button>
                 {(w.target || w.from) && <span className="block truncate text-xs text-fg3">{[w.target, w.from && t(w.from)].filter(Boolean).join(" · ")}</span>}
               </span>
               {w.tags.length > 0 && <TagList tags={w.tags} />}
-              {onMove && !w.readOnly ? <StateSelect item={w} onMove={(x) => onMove(w, x)} /> : s && <Status cell level={s.level} label={s.label} />}
+              {onMove ? <StateSelect item={w} onMove={(x) => onMove(w, x)} /> : s && <Status cell level={s.level} label={s.label} />}
               <span className="w-36 text-right text-[13px] max-sm:w-auto">{onMove ? <Due item={w} /> : <span className="text-fg2">{fmt.date(closedOn(w))}</span>}</span>
             </li>
           )
@@ -525,28 +519,141 @@ function Timeline({ groups, empty, onOpen, onMove }: { groups: [string, WorkItem
   ))}</>
 }
 
-/** One page over the dated work of every kind: what is late, then what comes, by period. */
-export function Planning() {
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+/** The day and the time of a stored date, as written: calendar times are wall-clock times. */
+const dayPart = (v?: string) => (v ?? "").slice(0, 10)
+const timePart = (v?: string) => { const hm = (v ?? "").slice(11, 16); return hm && hm !== "00:00" ? hm : "" }
+
+/** An event made here, or one to make: a title on a day, at a time or all day long. */
+function EventForm({ row, day, onDone }: { row: any | null; day: string; onDone: () => void }) {
+  const [f, setF] = useState({ title: row?.title ?? "", day: dayPart(row?.due) || day, time: timePart(row?.due), description: row?.description ?? "" })
+  const [error, setError] = useState("")
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const body = { title: f.title, description: f.description, due: `${f.day} ${f.time || "00:00"}:00.000Z`, kind: "event" }
+    try { await api(row ? `/api/tasks/${row.id}` : "/api/tasks", { method: row ? "PATCH" : "POST", body }); onDone() } catch (err) { setError((err as Error).message) }
+  }
+  const remove = async () => {
+    if (!await ask(t("Delete {name}?", { name: row.title }), { action: "Delete", danger: true })) return
+    try { await api(`/api/tasks/${row.id}`, { method: "DELETE" }); onDone() } catch (err) { setError((err as Error).message) }
+  }
+  return (
+    <Editor title={row ? t("Edit {name}", { name: row.title }) : "Add event"} onCancel={onDone} onSubmit={save} error={error}
+      footer={row && <Button variant="danger" onClick={remove}><TrashIcon className="size-5" aria-hidden />{t("Delete")}</Button>}>
+      <EditorGroup title={t("Event")}>
+        <div className="col-span-full"><Input label="Title" required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
+        <Input label="Day" type="date" required value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} />
+        <Input label="Time" type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} hint="Empty: all day." />
+        <div className="col-span-full"><TextArea label="Description" rows={3} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
+      </EditorGroup>
+    </Editor>
+  )
+}
+
+/** One entry of the calendar: an event, or dated work of any kind. */
+interface Entry { key: string; title: string; day: string; time: string; icon: Icon; event: boolean; done: boolean; late: boolean; open: () => void }
+
+/**
+ * A month calendar: the events of the linked Nextcloud calendar and those made here, with the
+ * tasks, interventions, deployments and decisions on their due day. A day opens its agenda,
+ * where anything can be added on that day.
+ */
+export function Calendar() {
   const { all, reload, error } = useWork()
-  const [edit, setEdit] = useState<{ kind: Kind; row: any }>()
-  const [note, setNote] = useState("")
-  const today = new Date().setHours(0, 0, 0, 0)
-  const dated = sortRows(all.filter((w) => w.open && w.due), (w) => w.due)
-  const within = (from: number, to: number) => dated.filter((w) => dayOf(w.due) >= today + from * DAY && dayOf(w.due) < today + to * DAY)
-  const groups: [string, WorkItem[]][] = [
-    ["Late", dated.filter((w) => isOverdue(w.due))], ["Today", within(0, 1)], ["Next 7 days", within(1, 8)],
-    ["Next 30 days", within(8, 31)], ["Later", within(31, Infinity)],
+  const events = useApi<any[]>("/api/events")
+  const today = isoDay(new Date())
+  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
+  const [day, setDay] = useState(today)
+  const [edit, setEdit] = useState<{ kind: Kind; row: any | null; defaults?: any }>()
+  const [event, setEvent] = useState<any | null | undefined>()
+  const refresh = () => { reload(); events.reload() }
+  const entries: Entry[] = [
+    ...(events.data ?? []).map((x): Entry => ({ key: `e${x.id}`, title: x.title, day: dayPart(x.due), time: timePart(x.due), icon: CalendarDaysIcon, event: true, done: false, late: false,
+      open: () => setEvent(x) })),
+    ...all.filter((w) => w.due).map((w): Entry => ({ key: `${w.kind}${w.id}`, title: w.title, day: dayPart(w.due), time: "", icon: KINDS[w.kind].icon, event: false, done: !w.open,
+      late: w.open && isOverdue(w.due), open: () => setEdit({ kind: w.kind, row: w.row }) })),
   ]
-  const undated = all.filter((w) => w.open && !w.due && !w.readOnly).length
-  const move = async (w: WorkItem, s: string) => { try { await moveTo(w, s); reload() } catch (e) { setNote((e as Error).message) } }
+  const on = (d: string) => sortRows(entries.filter((e) => e.day === d), (e) => `${e.event ? 0 : 1}${e.time || "  "}${e.title}`)
+  // Six weeks from the Monday on or before the 1st, so every month has the same height.
+  const first = new Date(month)
+  first.setDate(1 - ((month.getDay() + 6) % 7))
+  const cells = Array.from({ length: 42 }, (_, i) => { const d = new Date(first); d.setDate(first.getDate() + i); return d })
+  const weekdays = cells.slice(0, 7).map((d) => d.toLocaleDateString(lang, { weekday: "short" }))
+  const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
+  const goToday = () => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setDay(today) }
+  const picked = on(day)
+  const chip = (e: Entry) => {
+    const I = e.icon
+    return (
+      <button key={e.key} type="button" onClick={(ev) => { ev.stopPropagation(); e.open() }} title={[e.time, e.title].filter(Boolean).join(" ")}
+        className={`flex w-full min-w-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-5 ${e.event ? "bg-accent-soft text-fg hover:bg-accent/30" : "hover:bg-raised"} ${e.done ? "text-fg3 line-through" : e.late ? "text-crit" : ""}`}>
+        {!e.event && <I className="size-3 shrink-0 text-fg3" aria-hidden />}
+        {e.time && <span className="shrink-0 font-mono text-[11px] text-fg2">{e.time}</span>}
+        <span className="truncate">{e.title}</span>
+      </button>
+    )
+  }
   return <>
-    <PageHeader title={t("Planning")} subtitle={note || t("{n} without a date", { n: undated })} onRefresh={reload} />
-    {edit && <WorkForm key={edit.row.id} kind={edit.kind} row={edit.row} onDone={() => { setEdit(undefined); reload() }} />}
-    <Section>
-      <Summary items={all} />
-      <ErrorNote>{error}</ErrorNote>
-      <Timeline groups={groups} empty="Nothing planned. Give a due date to tasks, interventions, deployments or decisions to see them here." onOpen={(w) => setEdit({ kind: w.kind, row: w.row })} onMove={move} />
-    </Section>
+    <PageHeader title={t("Calendar")} subtitle={t("{n} without a date", { n: all.filter((w) => w.open && !w.due).length })} onRefresh={refresh} actions={<>
+      <Button onClick={() => setEvent(null)}><CalendarDaysIcon className="size-5" aria-hidden />{t("Add event")}</Button>
+      <AddButton kind="" onAdd={(k) => setEdit({ kind: k, row: null, defaults: k === "task" ? { due: day } : { scheduled_at: day } })} />
+    </>} />
+    {edit && <WorkForm key={`${edit.kind}${edit.row?.id ?? "new"}`} kind={edit.kind} row={edit.row} defaults={edit.defaults} onDone={() => { setEdit(undefined); refresh() }} />}
+    {event !== undefined && (event && event.uid && !event.uid.startsWith("nyx-")
+      ? <Panel title={event.title} actions={[{ label: "Close", onClick: () => setEvent(undefined) }]}>
+          <p className="text-fg2">{[fmt.date(event.due), timePart(event.due)].filter(Boolean).join(" · ")}</p>
+          {event.description && <div className="mt-2 max-w-3xl text-[13px]"><Markdown source={event.description} /></div>}
+          <p className="mt-3 text-xs text-fg3">{t("Made in another calendar app: change it there, Nyx follows.")}</p>
+        </Panel>
+      : <EventForm key={event?.id ?? `new${day}`} row={event} day={day} onDone={() => { setEvent(undefined); refresh() }} />)}
+    <ErrorNote>{error || events.error}</ErrorNote>
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <section aria-label={t("Calendar")} className="rounded-panel border border-line bg-surface">
+        <header className="flex items-center gap-2 border-b border-line px-4 py-2">
+          <h2 className="flex-1 text-[15px] font-medium first-letter:uppercase">{month.toLocaleDateString(lang, { month: "long", year: "numeric" })}</h2>
+          <Button onClick={goToday}>{t("Today")}</Button>
+          <IconButton label="Previous month" icon={ChevronLeftIcon} onClick={() => shift(-1)} />
+          <IconButton label="Next month" icon={ChevronRightIcon} onClick={() => shift(1)} />
+        </header>
+        <div className="grid grid-cols-7 border-b border-line text-center text-xs text-fg3">{weekdays.map((w) => <div key={w} className="py-1.5">{w}</div>)}</div>
+        <div className="grid grid-cols-7">
+          {cells.map((d, i) => {
+            const iso = isoDay(d), items = on(iso), out = d.getMonth() !== month.getMonth()
+            return (
+              <div key={iso} role="button" tabIndex={0} aria-pressed={iso === day} aria-label={t("{day}, {n} items", { day: d.toLocaleDateString(lang, { dateStyle: "full" }), n: items.length })}
+                onClick={() => setDay(iso)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDay(iso) } }}
+                className={`flex min-h-28 min-w-0 cursor-pointer flex-col gap-0.5 p-1 outline-none max-md:min-h-16 ${i % 7 ? "border-l border-line" : ""} ${i >= 7 ? "border-t border-line" : ""} ${iso === day ? "bg-accent-soft/40" : "hover:bg-raised/50"} focus-visible:outline-2 focus-visible:outline-accent`}>
+                <span className={`mb-0.5 grid size-6 place-items-center rounded-full text-xs ${iso === today ? "bg-accent font-medium text-accent-ink" : out ? "text-fg3" : "text-fg2"}`}>{d.getDate()}</span>
+                <div className="flex min-w-0 flex-col gap-0.5 max-md:hidden">
+                  {items.slice(0, 3).map(chip)}
+                  {items.length > 3 && <span className="px-1 text-xs text-fg3">{t("{n} more", { n: items.length - 3 })}</span>}
+                </div>
+                {items.length > 0 && <span className="flex gap-0.5 px-1 md:hidden" aria-hidden>{items.slice(0, 4).map((e) => <span key={e.key} className={`size-1.5 rounded-full ${e.event ? "bg-accent" : "bg-fg3"}`} />)}</span>}
+              </div>
+            )
+          })}
+        </div>
+      </section>
+      <Panel title={new Date(`${day}T12:00:00`).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" })} flush>
+        {picked.length === 0 ? <div className="px-4 pb-4"><Empty>{t("Nothing on this day.")}</Empty></div> : (
+          <ul className="divide-y divide-line">
+            {picked.map((e) => { const I = e.icon; return (
+              <li key={e.key}>
+                <button type="button" onClick={e.open} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-raised">
+                  <I className={`size-4 shrink-0 ${e.event ? "text-accent" : "text-fg3"}`} aria-hidden />
+                  <span className={`min-w-0 flex-1 truncate ${e.done ? "text-fg3 line-through" : e.late ? "text-crit" : ""}`}>{e.title}</span>
+                  <span className="text-xs text-fg3">{e.time || (e.event ? t("All day") : "")}</span>
+                </button>
+              </li>
+            ) })}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
+          <Button onClick={() => setEvent(null)}><PlusIcon className="size-5" aria-hidden />{t("Event")}</Button>
+          <Button onClick={() => setEdit({ kind: "task", row: null, defaults: { due: day } })}><PlusIcon className="size-5" aria-hidden />{t("Task")}</Button>
+        </div>
+      </Panel>
+    </div>
   </>
 }
 
@@ -554,7 +661,7 @@ export function Planning() {
 export function Journal() {
   const { all, reload, error } = useWork()
   const [edit, setEdit] = useState<{ kind: Kind; row: any }>()
-  const done = sortRows(all.filter((w) => !w.open && !w.readOnly && closedOn(w)), closedOn, true)
+  const done = sortRows(all.filter((w) => !w.open && closedOn(w)), closedOn, true)
   const groups = new Map<string, WorkItem[]>()
   for (const w of done) {
     const month = new Date(dayOf(closedOn(w))).toLocaleDateString(undefined, { month: "long", year: "numeric" })

@@ -39,6 +39,11 @@ fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
         "disk": r.and_then(|r| r.disks.iter().map(|d| pct(d.used, d.total)).reduce(f32::max)),
         "agent_outdated": !h.agent_version.is_empty() && h.agent_version != st.agent_target(),
         "reboot_required": r.is_some_and(|r| r.reboot_required),
+        // How soon, and why: empty from agents that do not say what waits for the restart.
+        "restart": r.filter(|r| r.reboot_required).map(|r| {
+            let (urgency, cves) = live.map(|l| crate::state::restart_urgency(&r.reboot_for, &l.fixes)).unwrap_or(("recommended", vec![]));
+            json!({"urgency": if r.reboot_for.is_empty() { "" } else { urgency }, "for": r.reboot_for, "cves": cves})
+        }),
         "update": h.update.as_ref().map(|u| u.to_json(now, h.last_seen, r.and_then(|r| r.progress.as_ref()))),
         "containers_running": live.map_or(0, |l| l.containers.iter().filter(|c| c.state == "running").count()),
         "containers_total": live.map_or(0, |l| l.containers.len()),
@@ -100,6 +105,8 @@ pub fn overview_json(app: &App, mcp: bool) -> Value {
         "hosts_online": online, "hosts_total": hosts.len(),
         "alerts": alerts.len(), "alerts_crit": crit,
         "hosts_to_update": hosts.iter().filter(|h| h.live.as_ref().is_some_and(|l| !l.updates.is_empty())).count(),
+        // Hosts whose update is still running, so every page can say so, not only the updates page.
+        "hosts_updating": hosts.iter().filter(|h| h.updating(now)).count(),
         "containers_running": running, "containers_total": total,
         "availability_7d": st.uptime.availability(probes, Local::now().date_naive(), 7),
         "cpu": if n > 0.0 { cpu / n } else { 0.0 }, "mem": if n > 0.0 { mem / n } else { 0.0 },

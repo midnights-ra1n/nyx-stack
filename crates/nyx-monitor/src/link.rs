@@ -104,6 +104,12 @@ async fn power_days(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResul
     integrations::power_days(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
 }
 
+/// The plugs' kWh per hour over the last 32 days, for the manager's live costs.
+async fn power_hours(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    authorize(&app, &headers).await?;
+    integrations::power_hours(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
+}
+
 /// Shown once; only the hash is kept.
 async fn new_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let token = random_hex(32);
@@ -119,6 +125,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/link/hosts", get(hosts))
         .route("/api/link/power", get(power))
         .route("/api/link/power_days", get(power_days))
+        .route("/api/link/power_hours", get(power_hours))
         .route("/api/link/traffic", get(traffic))
         .route("/api/link/token", post(new_token))
         .with_state(app)

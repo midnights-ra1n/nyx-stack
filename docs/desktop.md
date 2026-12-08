@@ -168,8 +168,10 @@ Windows and Linux do not tie the item to the app's signature and never ask.
 The main window has the app's own title bar instead of the system's: the Nyx mark, the
 title of the page on screen, and room to drag the window (a double click maximizes it). Its
 colour is set under **Settings, System, Title bar colour**; dark text replaces light text on
-a light colour. On macOS the usual red, yellow and green buttons sit on its left and the
-title is centred. On Windows and Linux it ends with minimize, maximize and close buttons in
+a light colour. On macOS the red, yellow and green buttons are the system's own, drawn and
+placed by macOS as in any native window (same size, glyphs on hover, full screen on the
+green one); the bar is 28 points high, the height of a standard macOS title bar, so they sit
+centred in it, and the sidebar switch comes right after them. The title is centred. On Windows and Linux it ends with minimize, maximize and close buttons in
 the Windows 11 style. The window keeps the system's shadow on all three: on Linux, GTK draws
 the frame itself (shadow and resize edges) with a title bar of zero height. The bar hides in
 full screen.
@@ -182,10 +184,15 @@ same window: the server's page is not changed, and gets no IPC.
 | Nyx | About Nyx, Check for updates…, Settings…, Setup assistant…, Quit Nyx (plus Services and Hide on macOS) | `Ctrl+,`, `Ctrl+Q` |
 | Edit | Undo, Redo, Cut, Copy, Paste, Select all | the usual ones |
 | View | Home, Show or hide the sidebar, Back, Forward, Reload, Zoom in, Zoom out, Actual size, Open in the browser, Full screen | `Ctrl+Shift+D`, `Ctrl+Shift+S`, `Ctrl+[`, `Ctrl+]`, `Ctrl+R`, `Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl+Shift+O`, `F11` |
-| Monitoring | Overview, Hosts, Add a host…, Containers, Services, Charts, Map, Storage, Alerts, Updates, Logs, Status pages, Monitoring settings | `Ctrl+1`, `Ctrl+Shift+H`, `Ctrl+Shift+A`, `Ctrl+Shift+U` |
-| Manager | Overview, Inventory, Virtual machines and containers, Places and racks, IP addresses, Network map, DNS, Tasks and deployments, Planning, Journal, Manager settings | `Ctrl+2`, `Ctrl+Shift+I`, `Ctrl+Shift+T` |
+| Monitoring | Overview, Hosts, Add a host…, Charts, Map, Services, Power use, Alerts, Updates, Logs, Monitoring settings | `Ctrl+1`, `Ctrl+Shift+H`, `Ctrl+Shift+A`, `Ctrl+Shift+U` |
+| Manager | Overview, Inventory, Costs, Backups, IP addresses, Network map, Work, Calendar, Runbooks, Manager settings | `Ctrl+2`, `Ctrl+Shift+I`, `Ctrl+Shift+T` |
 | Window | Minimize, Maximize, Always on top, Close window | `Ctrl+M`, `Ctrl+W` |
 | Help | Nyx documentation, What's new, Nyx on GitHub, Report a problem, Show the settings folder | |
+
+The menus follow the web interface's own navigation: pages that are a tab of another (Containers,
+Storage and Network under Hosts, Status pages under Services, Virtual, Places and DNS under
+Inventory or IP addresses, Journal under Runbooks) are reached from that page, and the sidebar
+lights its parent while you are on one.
 
 A server's menu is greyed out until its address is set. The zoom applies to every page and
 is kept between launches.
@@ -330,7 +337,16 @@ The only request that leaves your network is the one to GitHub, with a generic
 ## Build
 
 You need Rust, the [Tauri CLI](https://tauri.app/start/) (`cargo install tauri-cli
---version "^2"`) and, on Linux, the WebKitGTK headers:
+--version "^2"`), on macOS Xcode 26 or newer, and, on Linux, the WebKitGTK headers.
+
+macOS draws its Liquid Glass window buttons and rounder corners only for an app built with
+the macOS 26 SDK or newer; built with an older one, the same window gets the old buttons.
+`xcrun --show-sdk-version` tells which one a build uses, and `otool -l` on the app's binary
+shows it under `LC_BUILD_VERSION` (`sdk`). Releases are built on GitHub's `macos-26`
+runners, and the workflow stops when the SDK is older. The app still runs on macOS 11 and
+newer.
+
+On Linux:
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev

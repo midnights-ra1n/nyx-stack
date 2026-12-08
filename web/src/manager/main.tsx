@@ -1,5 +1,5 @@
 import "../ui/tokens.css"
-import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon, ClipboardDocumentListIcon, CpuChipIcon, DocumentTextIcon, GlobeAltIcon, KeyIcon, LinkIcon, LockClosedIcon, MagnifyingGlassCircleIcon, MapIcon, QrCodeIcon, RectangleStackIcon, RocketLaunchIcon, ScaleIcon, ServerStackIcon, ServerIcon, Squares2X2Icon, ExclamationTriangleIcon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline"
+import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon, CpuChipIcon, DocumentTextIcon, GlobeAltIcon, KeyIcon, LinkIcon, LockClosedIcon, MagnifyingGlassCircleIcon, MapIcon, QrCodeIcon, RectangleStackIcon, ServerStackIcon, ServerIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
 import { App, mount, type NavConfig } from "../ui/shell"
@@ -13,7 +13,7 @@ import { OpenInApp } from "./openinapp"
 import { Overview } from "./overview"
 import { Racks } from "./racks"
 import { Settings } from "./settings"
-import { Journal, Planning, Work } from "./work"
+import { Calendar, Journal, Work } from "./work"
 
 function route(path: string) {
   if (path === "/") return <Overview />
@@ -42,7 +42,7 @@ function route(path: string) {
   if (path === "/interventions") return <Work key={path} initial="intervention" />
   if (path === "/deployments") return <Work key={path} initial="deployment" />
   if (path === "/decisions") return <Work key={path} initial="decision" />
-  if (path === "/planning") return <Planning />
+  if (path === "/calendar" || path === "/planning") return <Calendar />
   if (path === "/journal") return <Journal />
   if (path === "/settings") return <Settings />
   if (path === "/search") return <SearchPage />
@@ -60,32 +60,20 @@ function useNav(): NavConfig {
       // GLPI's menus: the assets, the network they sit on, then the work done on them.
       { label: "Assets", items: [
         { to: "/", label: "Overview", icon: Squares2X2Icon },
-        { to: "/hardware", label: "Inventory", icon: ServerIcon },
-        { to: "/components", label: "Components", icon: CpuChipIcon },
-        { to: "/racks", label: "Places", icon: ServerStackIcon },
-        { to: "/virtual", label: "Virtual", icon: RectangleStackIcon },
-        { to: "/discovery", label: "Discovery", icon: MagnifyingGlassCircleIcon },
-        { to: "/subscriptions", label: "Licences and subscriptions", icon: KeyIcon },
+        { to: "/hardware", label: "Inventory", icon: ServerIcon, sub: [
+          { to: "/virtual", label: "Virtual" }, { to: "/components", label: "Components" }, { to: "/racks", label: "Places" },
+          { to: "/discovery", label: "Discovery" }, { to: "/labels", label: "Labels" }] },
+        { to: "/costs", label: "Costs", icon: BanknotesIcon, sub: [{ to: "/subscriptions", label: "Licences and subscriptions" }] },
         { to: "/backups", label: "Backups", icon: ArchiveBoxIcon },
-        { to: "/costs", label: "Costs", icon: BanknotesIcon },
-        { to: "/labels", label: "Labels", icon: QrCodeIcon },
       ] },
       { label: "Network", items: [
-        { to: "/ipam", label: "IPAM", icon: GlobeAltIcon, badge: conflicts },
-        { to: "/dns", label: "DNS", icon: AtSymbolIcon },
-        { to: "/map", label: "Network map", icon: MapIcon },
-        { to: "/cabling", label: "Cabling", icon: LinkIcon },
-        { to: "/vpn", label: "VPN links", icon: LockClosedIcon },
+        { to: "/ipam", label: "IPAM", icon: GlobeAltIcon, badge: conflicts, sub: [{ to: "/dns", label: "DNS" }] },
+        { to: "/map", label: "Network map", icon: MapIcon, sub: [{ to: "/cabling", label: "Cabling" }, { to: "/vpn", label: "VPN links" }] },
       ] },
       { label: "Work", items: [
-        { to: "/work", label: "All work", icon: ClipboardDocumentListIcon },
-        { to: "/tasks", label: "Tasks", icon: CheckCircleIcon, badge: data?.open_tasks ?? 0, quiet: true },
-        { to: "/interventions", label: "Interventions", icon: WrenchScrewdriverIcon, badge: data?.open_interventions ?? 0, quiet: true },
-        { to: "/deployments", label: "Deployments", icon: RocketLaunchIcon },
-        { to: "/decisions", label: "Decisions", icon: ScaleIcon },
-        { to: "/planning", label: "Planning", icon: CalendarDaysIcon },
-        { to: "/runbooks", label: "Runbooks", icon: DocumentTextIcon },
-        { to: "/journal", label: "Journal", icon: BookOpenIcon },
+        { to: "/work", label: "Work", icon: CheckCircleIcon, badge: (data?.open_tasks ?? 0) + (data?.open_interventions ?? 0), quiet: true },
+        { to: "/calendar", label: "Calendar", icon: CalendarDaysIcon },
+        { to: "/runbooks", label: "Runbooks", icon: DocumentTextIcon, sub: [{ to: "/journal", label: "Journal" }] },
       ] },
     ],
     search: searchRecords,

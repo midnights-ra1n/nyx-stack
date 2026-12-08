@@ -1,9 +1,11 @@
 import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowUpIcon, BellIcon, BellSlashIcon, EyeSlashIcon, ChevronRightIcon, ClockIcon, CloudIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, QueueListIcon, CubeIcon, CubeTransparentIcon, ExclamationTriangleIcon, GlobeAltIcon, MagnifyingGlassIcon, PencilIcon, PlusIcon, ServerIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline"
 import { Fragment, useEffect, useRef, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
+import { urgencyOf } from "./cve"
 import { DistroIcon, distroName, distroOf, osName, ProxmoxIcon } from "../ui/brand-icons"
 import { Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, Modal, Mono, Panel, Progress, RangeSelect, Select, Stat, StateCell, Status, Table, Tabs, Td, TextArea, TimeSeries, Variable, ask, tell, Skeleton, PageSkeleton } from "../ui/components"
 import { api, fmt, type Level, levelBg, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
+import { Stepper } from "../ui/crud"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
 import { FirewallPanel } from "./firewall"
@@ -157,6 +159,9 @@ export function consoleUrl(pve: string, h: any, guest?: any) {
 }
 
 /** Hosts of the latest updates, without those already dismissed on this device. */
+/** How long a finished update stays on screen before it steps aside. */
+const RESULTS_MS = 8000
+
 export function updateRun(hosts: any[], seen: number) {
   const run = hosts.filter((h) => h.update && h.update.started > seen)
   const done = run.filter((h) => h.update.done).length
@@ -192,29 +197,46 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
   const [seen, setSeen] = useStored("nyx.updates-seen", 0)
   const { run, done, pct, last } = updateRun(hosts, seen)
   const restart = hosts.filter((h) => h.reboot_required)
+  const finished = run.length > 0 && done === run.length
+  // A finished run steps aside by itself: failures stay on each host's row, where they can be acted on.
+  useEffect(() => {
+    if (!finished) return
+    const id = setTimeout(() => setSeen(last), RESULTS_MS)
+    return () => clearTimeout(id)
+  }, [finished, last, setSeen])
   if (!run.length && !restart.length) return null
   return (
     <div className="mb-4 flex flex-col gap-3">
-      {restart.length > 0 && (
-        <p role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-panel border border-warn/25 bg-warn-soft px-4 py-2.5 text-[13px]">
-          <ArrowPathIcon className="size-4 shrink-0 text-warn" aria-hidden />
-          <span className="font-medium text-warn">{t("{n} to restart", { n: restart.length })}</span>
-          {restart.map((h) => <Link key={h.id} to={`/hosts/${h.id}`} className="text-fg2 hover:text-accent">{h.name}</Link>)}
-        </p>
-      )}
-      {run.length > 0 && <Panel title={t("Updates")}>
+      {run.length > 0 && <Panel title={t(finished ? "Update finished" : "Update in progress")}>
         <div className="flex flex-col gap-3">
-          {run.length > 0 && <>
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <span className="text-[26px] leading-8 font-medium">{pct} %</span>
-              <span className="text-fg2">{t("{done} of {n} hosts finished", { done, n: run.length })}</span>
-            </div>
-            <Progress pct={pct} label={t("Progress of the update")} />
-            <ul className="divide-y divide-line">{run.map((h) => <RunRow key={h.id} host={h} />)}</ul>
-          </>}
-          {run.length > 0 && done === run.length && <div><Button onClick={() => setSeen(last)}>{t("Hide results")}</Button></div>}
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <span className="text-[26px] leading-8 font-medium">{pct} %</span>
+            <span className="text-fg2">{t("{done} of {n} hosts finished", { done, n: run.length })}</span>
+          </div>
+          <Progress pct={pct} label={t("Progress of the update")} />
+          <ul className="divide-y divide-line">{run.map((h) => <RunRow key={h.id} host={h} />)}</ul>
+          <p className="text-xs text-fg3">{t(finished ? "This panel closes by itself in a few seconds." : "It goes on without this page: the agents run it, and the sidebar tells when it ends.")}</p>
         </div>
       </Panel>}
+      {restart.length > 0 && (
+        <Panel title={t("{n} to restart", { n: restart.length })} flush>
+          <ul className="divide-y divide-line">
+            {[...restart].sort((a, b) => urgencyOf(b).rank - urgencyOf(a).rank || a.name.localeCompare(b.name)).map((h) => {
+              const u = urgencyOf(h)
+              return (
+                <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+                  <ArrowPathIcon className={`size-4 shrink-0 ${levelText[u.level]}`} aria-hidden />
+                  <Link to={`/hosts/${h.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent">{h.name}</Link>
+                  {h.restart?.for?.length > 0 && <span className="truncate font-mono text-xs text-fg3 max-sm:hidden" title={h.restart.for.join(", ")}>{h.restart.for.slice(0, 3).join(", ")}{h.restart.for.length > 3 ? ` +${h.restart.for.length - 3}` : ""}</span>}
+                  {h.os && <span className="truncate text-xs text-fg3 max-md:hidden">{osName(h.os)}</span>}
+                  <span title={t(u.hint)}><Status level={u.level} label={u.label} /></span>
+                  {h.restart?.cves?.length > 0 && <span className="w-full pl-7 text-xs text-fg3">{t("Puts to work the fixes of {cves}", { cves: h.restart.cves.slice(0, 4).join(", ") + (h.restart.cves.length > 4 ? "…" : "") })}</span>}
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
+      )}
     </div>
   )
 }
@@ -242,68 +264,71 @@ function InstallCommand({ id }: { id: string }) {
   )
 }
 
-const STEP = "flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] font-medium"
-
-/** Adding a host on a page of its own: describe it, then install the agent with the command it gets. */
+/** Adding a host in three steps: how it runs, its name and what it runs on, then the command that installs its agent. */
 export function AddHostPage() {
   const hosts = useApi<any[]>("/api/hosts", { poll: false })
   const [f, setF] = useState({ name: "", kind: "vm", parent: "", ct_autoinstall: false })
   const [res, setRes] = useState<any>()
+  const [at, setAt] = useState(0)
   const [error, setError] = useState("")
   // Only a VM or a container runs on something, and only on one of your physical servers.
   const nested = f.kind === "vm" || f.kind === "lxc"
   const servers = (hosts.data ?? []).filter((h) => h.kind === "physical" || h.kind === "proxmox")
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (at === 0) return setAt(1)
+    if (at > 1) return
     setError("")
-    try { setRes(await api("/api/hosts", { body: { ...f, parent: nested ? f.parent : "" } })) } catch (err) { setError((err as Error).message) }
+    try { setRes(await api("/api/hosts", { body: { ...f, parent: nested ? f.parent : "" } })); setAt(2) } catch (err) { setError((err as Error).message) }
   }
-  const step = (n: number, title: string, active: boolean) => (
-    <span className="flex items-center gap-3"><span className={`${STEP} ${active ? "bg-accent text-accent-ink" : "bg-raised text-fg2"}`}>{n}</span>{t(title)}</span>
-  )
+  // Once the host exists, its type and name are set: only the command is left.
+  const go = (i: number) => { if (!res && i < 2) setAt(i) }
   return (
     <>
       <PageHeader title={t("Add host")} crumbs={[{ label: "Hosts", to: "/hosts" }, { label: "Add host" }]} />
-      <div className="grid max-w-5xl items-start gap-4 lg:grid-cols-2">
-        <Panel title={t("Describe the host")} badge={res && <Status level="ok" label="Created" />}>
-          <form className="flex flex-col gap-4" onSubmit={submit}>
-            <p className="flex flex-col gap-2 text-[13px] text-fg2">{step(1, "Name it and pick how it runs", !res)}</p>
-            <Input label="Name" required autoFocus disabled={!!res} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            <fieldset disabled={!!res}>
-              <legend className="mb-1 text-[13px] text-fg2">{t("Deployment type")}</legend>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2">
-                {KINDS.map((k) => {
-                  const I = HOST_TYPES[k.value === "lxc" ? "ct" : k.value]?.icon ?? ServerIcon
-                  return (
-                    <label key={k.value} className={`flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-box border px-2 text-center text-[13px] has-focus-visible:outline-2 has-focus-visible:outline-accent ${f.kind === k.value ? "border-accent bg-accent-soft text-accent" : "border-line2 bg-raised text-fg2 hover:border-fg3"}`}>
-                      <input type="radio" className="sr-only" name="kind" checked={f.kind === k.value} onChange={() => setF({ ...f, kind: k.value })} />
-                      <I className="size-6" aria-hidden />{t(k.label)}
-                    </label>
-                  )
-                })}
-              </div>
-              {(f.kind === "physical" || f.kind === "proxmox") && <p className="mt-2 text-xs text-fg3">{t("SMART monitoring is included; smartmontools is installed if missing.")}</p>}
-            </fieldset>
-            {nested && <Select label="Runs on" disabled={!!res} value={f.parent} onChange={(e) => setF({ ...f, parent: e.target.value })} options={[{ value: "", label: "Nothing (top level)" }, ...servers.map((h) => ({ value: h.id, label: `${h.name} (${h.kind === "proxmox" ? "Proxmox" : t("Physical")})` }))]} />}
-            {f.kind === "proxmox" && <Check label={WATCH_CTS} hint={WATCH_CTS_HINT} disabled={!!res} checked={f.ct_autoinstall} onChange={(e) => setF({ ...f, ct_autoinstall: e.target.checked })} />}
-            <ErrorNote>{error}</ErrorNote>
-            {!res && <div className="flex gap-3"><Button variant="primary" type="submit">{t("Generate install command")}</Button><Button onClick={() => navigate("/hosts")}>{t("Cancel")}</Button></div>}
-          </form>
-        </Panel>
-        <Panel title={t("Install the agent")}>
-          <div className="flex flex-col gap-4">
-            <p className="flex flex-col gap-2 text-[13px] text-fg2">{step(2, "Run the command on the host", !!res)}</p>
-            {res ? <>
-              <InstallCommand id={res.id} />
-              <p className="text-[13px] text-fg3">{t("The host turns online with the agent's first report, usually within a minute.")}</p>
-              <div className="flex flex-wrap gap-3">
-                <Button variant="primary" onClick={() => navigate(`/hosts/${res.id}`)}>{t("Open {name}", { name: f.name })}</Button>
-                <Button onClick={() => { setRes(undefined); setF({ ...f, name: "" }) }}><PlusIcon className="size-5" aria-hidden />{t("Add another")}</Button>
-              </div>
-            </> : <Empty>{t("The command appears here once the host is described.")}</Empty>}
-          </div>
-        </Panel>
-      </div>
+      <form onSubmit={submit} className="max-w-3xl rounded-panel border border-line bg-surface">
+        <div className="border-b border-line px-5 py-3"><Stepper steps={["Type", "Details", "Install"]} at={at} onPick={go} /></div>
+        <div className="flex flex-col gap-4 px-5 py-5">
+          {at === 0 && <fieldset>
+            <legend className="mb-2 text-[13px] text-fg2">{t("Deployment type")}</legend>
+            <div className="flex flex-wrap gap-2">
+              {KINDS.map((k) => {
+                const I = HOST_TYPES[k.value === "lxc" ? "ct" : k.value]?.icon ?? ServerIcon
+                const on = f.kind === k.value
+                return (
+                  <label key={k.value} className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border pl-3 pr-4 text-[13px] whitespace-nowrap transition-colors max-sm:h-11 has-focus-visible:outline-2 has-focus-visible:outline-accent ${on ? "border-accent bg-accent-soft text-fg" : "border-line2 text-fg2 hover:border-fg3 hover:text-fg"}`}>
+                    <input type="radio" className="sr-only" name="kind" checked={on} onChange={() => setF({ ...f, kind: k.value })} />
+                    <I className={`size-4 shrink-0 ${on ? "text-accent" : "text-fg3"}`} aria-hidden />{t(k.label)}
+                  </label>
+                )
+              })}
+            </div>
+            {(f.kind === "physical" || f.kind === "proxmox") && <p className="mt-3 text-xs text-fg3">{t("SMART monitoring is included; smartmontools is installed if missing.")}</p>}
+          </fieldset>}
+          {at === 1 && <>
+            <Input label="Name" required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+            {nested && <Select label="Runs on" value={f.parent} onChange={(e) => setF({ ...f, parent: e.target.value })} options={[{ value: "", label: "Nothing (top level)" }, ...servers.map((h) => ({ value: h.id, label: `${h.name} (${h.kind === "proxmox" ? "Proxmox" : t("Physical")})` }))]} />}
+            {f.kind === "proxmox" && <Check label={WATCH_CTS} hint={WATCH_CTS_HINT} checked={f.ct_autoinstall} onChange={(e) => setF({ ...f, ct_autoinstall: e.target.checked })} />}
+          </>}
+          {at === 2 && res && <>
+            <p className="text-[13px] text-fg2">{t("Run this command on {name}:", { name: f.name })}</p>
+            <InstallCommand id={res.id} />
+            <p className="text-[13px] text-fg3">{t("The host turns online with the agent's first report, usually within a minute.")}</p>
+          </>}
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+        <footer className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
+          {at === 2 && res ? <>
+            <Button variant="primary" onClick={() => navigate(`/hosts/${res.id}`)}>{t("Open {name}", { name: f.name })}</Button>
+            <Button onClick={() => { setRes(undefined); setF({ ...f, name: "" }); setAt(1) }}><PlusIcon className="size-5" aria-hidden />{t("Add another")}</Button>
+          </> : <>
+            {at > 0 && <Button onClick={() => setAt(at - 1)}>{t("Previous")}</Button>}
+            <Button variant="primary" type="submit">{t(at === 0 ? "Next" : "Finish adding")}</Button>
+            <Button onClick={() => navigate("/hosts")}>{t("Cancel")}</Button>
+            <span className="text-xs text-fg3">{t("Step {n} of {total}", { n: at + 1, total: 3 })}</span>
+          </>}
+        </footer>
+      </form>
     </>
   )
 }

@@ -7,6 +7,7 @@ mod ipam;
 mod link;
 mod map;
 mod nextcloud;
+mod prices;
 mod records;
 mod sim;
 mod sync;
@@ -41,6 +42,7 @@ const COLLECTIONS: &[crud::Spec] = &[
     crud::Spec { name: "shares", hidden: &["token_hash"], history: false },
     crud::Spec { name: "ports", hidden: &[], history: false },
     crud::Spec { name: "racks", hidden: &[], history: false },
+    crud::Spec { name: "stock_places", hidden: &[], history: false },
     crud::Spec { name: "map_nodes", hidden: &[], history: false },
     crud::Spec { name: "map_links", hidden: &[], history: false },
     crud::Spec { name: "map_zones", hidden: &[], history: false },
@@ -72,6 +74,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(shared)
         .merge(api::router(app.clone()))
         .merge(records::router(app.clone()))
+        .merge(prices::router(app.clone()))
         .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
         .fallback(web::spa::<Ui>)
         .layer(from_fn_with_state(core.clone(), auth::inject));
@@ -98,4 +101,6 @@ fn spawn_loops(app: Arc<App>) {
     task!(30, "nextcloud sync", nextcloud::sync);
     task!(300, "monitor sync", sync::sync);
     task!(300, "dns sync", dns_sync::run);
+    // The CRE changes the regulated tariffs a few times a year: twice a day is plenty, and writes only on a change.
+    task!(43200, "electricity prices", prices::run);
 }
