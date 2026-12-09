@@ -212,7 +212,7 @@ export function Updates() {
           <div className="min-w-60 flex-1">
             <h2 className="text-xl font-medium">{hosts.data ? head.text : t("Loading…")}</h2>
             <p className="text-[13px] text-fg2">
-              {m && t("Checked every day at {hour}:00.", { hour: String(m.check_hour ?? 4).padStart(2, "0") })}{" "}
+              {m && t("Scheduled check at {hour}:00.", { hour: String(m.check_hour ?? 4).padStart(2, "0") })}{" "}
               {m && t(m.agent_auto_update === false ? "Agents are updated by hand." : "Agents update themselves.")}{" "}
               <Link to="/settings#monitoring" className="text-accent hover:underline">{t("Change")}</Link>
             </p>

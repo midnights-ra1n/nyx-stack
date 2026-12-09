@@ -136,7 +136,7 @@ export function ApiTokenSettings() {
 }
 
 /** Small JSON-backed settings form. */
-export function SettingForm({ title, setting, fields, needs, children }: { title: string; setting: string; fields: { key: string; label: string; type?: string; hint?: string }[]; needs?: string[]; children?: ReactNode }) {
+export function SettingForm({ title, setting, fields, needs, children }: { title: string; setting: string; fields: { key: string; label: string; type?: string; hint?: string; options?: { value: string; label: string }[] }[]; needs?: string[]; children?: ReactNode }) {
   const { data, reload } = useApi(`/api/settings/${setting}`, { poll: false })
   const [form, setForm] = useState<any>()
   const [note, setNote] = useState("")
@@ -150,6 +150,8 @@ export function SettingForm({ title, setting, fields, needs, children }: { title
         {children}
         {fields.map((f) => f.type === "checkbox"
           ? <Check key={f.key} label={f.label} hint={f.hint} checked={!!value[f.key]} onChange={(e) => setForm({ ...value, [f.key]: e.target.checked })} />
+          : f.type === "select"
+          ? <Select key={f.key} label={f.label} hint={f.hint} value={String(value[f.key] ?? "")} onChange={(e) => setForm({ ...value, [f.key]: e.target.value })} options={f.options ?? []} />
           : <Input key={f.key} label={f.label} hint={f.hint} type={f.type ?? "text"} value={value[f.key] ?? ""} onChange={(e) => setForm({ ...value, [f.key]: f.type === "number" ? Number(e.target.value) : e.target.value })} />)}
         <div className="flex items-center gap-3"><Button onClick={save}>{t("Save")}</Button><span className="text-[13px] text-fg2">{note}</span></div>
       </div>

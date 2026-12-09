@@ -2,7 +2,7 @@
 //! lock is never held across an await.
 
 use anyhow::Context;
-use chrono::{Duration, Local, NaiveDate, Timelike, Utc};
+use chrono::{Datelike, Duration, Local, NaiveDate, Timelike, Utc};
 use nyx_proto::*;
 use nyx_srv::{notify, pb_date, Core};
 use serde::{Deserialize, Serialize};
@@ -109,8 +109,20 @@ impl Alerting {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Maintenance {
-    /// Local hour of the daily update check.
+    /// Local hour of the update check.
     pub check_hour: u32,
+    /// How often the check runs: `daily`, `weekdays` (only the days in `check_days`)
+    /// or `monthly` (only the days of the month in `check_days`).
+    #[serde(default = "default_check_frequency")]
+    pub check_frequency: String,
+    /// Comma-separated day numbers: weekdays as 0=Monday..6=Sunday, or days of the
+    /// month from 1 to 31. Empty means every day for `daily`.
+    #[serde(default)]
+    pub check_days: String,
+    /// Install system updates automatically when the check runs, instead of only
+    /// reporting them.
+    #[serde(default)]
+    pub auto_install: bool,
     pub agent_auto_update: bool,
     /// Agents take the newest release from GitHub, not the one this server ships.
     pub agent_beta: bool,
@@ -121,9 +133,20 @@ pub struct Maintenance {
     pub cve_lookup: bool,
 }
 
+fn default_check_frequency() -> String { "daily".into() }
+
 impl Default for Maintenance {
     fn default() -> Self {
-        Self { check_hour: 4, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS, cve_lookup: false }
+        Self { check_hour: 4, check_frequency: "daily".into(), check_days: String::new(), auto_install: false, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS, cve_lookup: false }
+    }
+}
+
+impl Maintenance {
+    /// Whether `day` (a weekday 0=Monday..6=Sunday, or a day of the month) is among
+    /// the configured `check_days`. An empty list means "every day" for `daily`.
+    pub fn days_include(&self, day: u8) -> bool {
+        let list: Vec<u8> = self.check_days.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        if list.is_empty() { true } else { list.contains(&day) }
     }
 }
 
@@ -802,17 +825,47 @@ impl App {
         let now = Local::now();
         let day = now.timestamp().div_euclid(86400);
         let mut st = self.lock();
-        if now.hour() != st.maintenance.check_hour || st.last_check_day == day {
+        if now.hour() as u32 != st.maintenance.check_hour || st.last_check_day == day {
+            return Ok(());
+        }
+        // Does today match the configured schedule?
+        let matches = match st.maintenance.check_frequency.as_str() {
+            "weekdays" => {
+                let wd = now.weekday().num_days_from_monday() as u8;
+                st.maintenance.days_include(wd)
+            }
+            "monthly" => {
+                let dom = now.day() as u8;
+                st.maintenance.days_include(dom)
+            }
+            _ => true, // daily
+        };
+        if !matches {
             return Ok(());
         }
         st.last_check_day = day;
         let auto = st.maintenance.agent_auto_update;
+        let auto_install = st.maintenance.auto_install;
         let target = st.agent_target();
+        let now_ts = now.timestamp();
         // A queue for a dead host would only grow, so it waits for the next day.
-        for h in st.hosts.values_mut().filter(|h| h.online(now.timestamp()) && !h.agent_version.is_empty()) {
-            h.queue.push(Command { id: nyx_srv::random_hex(8), action: Action::CheckUpdates });
-            if auto && h.agent_version != target {
-                h.queue.push(Command { id: nyx_srv::random_hex(8), action: Action::UpdateAgent });
+        let hosts: Vec<String> = st.hosts.values().filter(|h| h.online(now_ts) && !h.agent_version.is_empty()).map(|h| h.id.clone()).collect();
+        if auto_install {
+            for id in &hosts {
+                let stale = st.hosts.get(id).map(|h| h.agent_version != target).unwrap_or(false);
+                let actions = if auto && stale { vec![Action::UpdateSystem, Action::UpdateAgent] } else { vec![Action::UpdateSystem] };
+                if let Some(h) = st.hosts.get_mut(id) {
+                    h.start_update(actions, now_ts);
+                }
+            }
+        } else {
+            for id in &hosts {
+                if let Some(h) = st.hosts.get_mut(id) {
+                    h.queue.push(Command { id: nyx_srv::random_hex(8), action: Action::CheckUpdates });
+                    if auto && h.agent_version != target {
+                        h.queue.push(Command { id: nyx_srv::random_hex(8), action: Action::UpdateAgent });
+                    }
+                }
             }
         }
         Ok(())

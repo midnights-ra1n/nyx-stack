@@ -566,6 +566,20 @@ final class NyxStore {
         }
     }
 
+    func checkUpdates(_ host: Host) async {
+        if isDemo { return }
+        guard let api else { return }
+        _ = try? await api.send("/api/hosts/\(host.id)/command", method: "POST", json: ["action": "check_updates"])
+        await fetchHost(host.id)
+    }
+
+    func updateHost(_ host: Host) async {
+        if isDemo { return }
+        guard let api else { return }
+        _ = try? await api.send("/api/hosts/\(host.id)/command", method: "POST", json: ["action": "update_system"])
+        await fetchHost(host.id)
+    }
+
     func setMuted(_ host: Host, muted: Bool) async {
         if isDemo {
             if let index = hosts.firstIndex(where: { $0.id == host.id }) { hosts[index].muted = muted }

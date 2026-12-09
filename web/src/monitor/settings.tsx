@@ -146,7 +146,10 @@ export function Settings() {
           { key: "warn", label: "Warning from (%)", type: "number" }, { key: "crit", label: "Critical from (%)", type: "number" },
           { key: "temp_warn", label: "Temperature warning (°C)", type: "number" }, { key: "temp_crit", label: "Temperature critical (°C)", type: "number" }]} />
         <SettingForm title={t("Daily maintenance")} setting="maintenance" fields={[
-          { key: "check_hour", label: "Update check hour", type: "number", hint: "Agents look for system updates once a day at this hour." },
+          { key: "check_frequency", label: "Check frequency", type: "select", options: [{ value: "daily", label: "Every day" }, { value: "weekdays", label: "Selected days of the week" }, { value: "monthly", label: "Selected days of the month" }] },
+          { key: "check_days", label: "Days", hint: "Comma-separated. Weekdays: 0=Monday..6=Sunday. Month: 1..31. Empty means every day." },
+          { key: "check_hour", label: "Update check hour", type: "number", hint: "Local hour of the server (0-23)." },
+          { key: "auto_install", label: "Install system updates automatically", type: "checkbox", hint: "When on, the scheduled check installs pending updates instead of only reporting them." },
           { key: "agent_auto_update", label: "Update agents automatically", type: "checkbox" },
           { key: "agent_beta", label: "Use beta agents", type: "checkbox", hint: "Agents take the newest release from GitHub rather than the version this server ships." },
           { key: "cve_lookup", label: "Look up the severity of CVEs at the NVD", type: "checkbox", hint: "The monitor asks the NVD (NIST) for the score of each CVE the pending updates fix, one every 7 seconds, and shows it on the updates page. Only CVE ids are sent. Off, a CVE shows the distribution's severity until you open it." },

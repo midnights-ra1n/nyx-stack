@@ -66,6 +66,28 @@ struct HostDetailView: View {
                         } label: {
                             Label("Actualiser", systemImage: "arrow.clockwise")
                         }
+                        if !host.agentVersion.isEmpty {
+                            Button {
+                                Task { await store.checkUpdates(host) }
+                            } label: {
+                                Label("Vérifier les mises à jour", systemImage: "magnifyingglass")
+                            }
+                            Button {
+                                Task { await store.updateHost(host) }
+                            } label: {
+                                Label("Mettre à jour", systemImage: "arrow.down.circle")
+                            }
+                            Menu("Type d'hôte") {
+                                ForEach([("vm", "VM"), ("physical", "Serveur physique"), ("proxmox", "Proxmox"), ("vps", "VPS")], id: \.0) { kind, label in
+                                    Button(label) {
+                                        Task {
+                                            _ = try? await store.api?.send("/api/hosts/\(hostID)/command", method: "POST", json: ["action": "set_kind", "kind": kind, "ct_autoinstall": false])
+                                            await store.fetchHost(hostID)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Button {
                             NyxPlatform.copy(host.ip)
                             copied = true
@@ -557,6 +579,24 @@ struct HostDetailView: View {
 
     private func updates(_ host: Host) -> some View {
         Card(title: String(localized: "Mises à jour"), icon: "arrow.down.circle.fill", tint: NyxColor.info) {
+            HStack(spacing: 8) {
+                Button { Task { await store.checkUpdates(host) } } label: {
+                    Label(String(localized: "Vérifier"), systemImage: "magnifyingglass")
+                        .scaledFont(size: 12, weight: .semibold)
+                }
+                .buttonStyle(.nyxSecondary)
+                .controlSize(.small)
+                if host.updates > 0 {
+                    Button { Task { await store.updateHost(host) } } label: {
+                        Label(String(localized: "Mettre à jour"), systemImage: "arrow.down.circle")
+                            .scaledFont(size: 12, weight: .semibold)
+                    }
+                    .buttonStyle(.nyxPrimary)
+                    .tint(NyxColor.accent)
+                    .controlSize(.small)
+                }
+                Spacer()
+            }
             if let updates = host.updateList, !updates.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(updates) { update in

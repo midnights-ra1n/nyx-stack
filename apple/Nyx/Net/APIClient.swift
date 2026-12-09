@@ -204,6 +204,17 @@ struct ServiceInfo: Decodable, Identifiable, Hashable {
     }
 }
 
+struct MaintenanceSettings: Decodable, Hashable {
+    var checkFrequency: String = "daily"
+    var checkDays: String = ""
+    var checkHour: Int = 4
+    var autoInstall: Bool = false
+    var agentAutoUpdate: Bool = true
+    var agentBeta: Bool = false
+    var cveLookup: Bool = false
+    var retentionDays: Int = 30
+}
+
 struct Alerting: Decodable, Hashable {
     var checks: [String]?
     var warn: Double = 0

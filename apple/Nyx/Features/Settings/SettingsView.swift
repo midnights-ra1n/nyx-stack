@@ -9,6 +9,15 @@ struct SettingsView: View {
     @State private var saving = false
     @State private var confirmSignOut = false
 
+    // Host update schedule (monitor side).
+    @State private var checkFrequency = "daily"
+    @State private var checkDays = ""
+    @State private var checkHour = 4
+    @State private var autoInstall = false
+    @State private var agentAutoUpdate = true
+    @State private var savingMaintenance = false
+    @State private var maintenanceNote = ""
+
     private var refreshChoices: [Choice<Int>] {
         [Choice(id: 5, label: String(localized: "5 s")), Choice(id: 15, label: String(localized: "15 s")), Choice(id: 30, label: String(localized: "30 s")), Choice(id: 60, label: String(localized: "1 min")), Choice(id: 0, label: String(localized: "Arrêt"))]
     }
@@ -20,6 +29,7 @@ struct SettingsView: View {
                     identity
                     connection
                     refresh
+                    maintenance
                     language
                     demoCard
                     about
@@ -41,7 +51,9 @@ struct SettingsView: View {
             .onAppear {
                 server = store.server
                 manager = store.managerServer
+                Task { await loadMaintenance() }
             }
+            .task { await loadMaintenance() }
             .alert("Se déconnecter ?", isPresented: $confirmSignOut) {
                 Button("Annuler", role: .cancel) {}
                 Button("Se déconnecter", role: .destructive) {
@@ -167,6 +179,93 @@ struct SettingsView: View {
                     .scaledFont(size: 10.5)
                     .foregroundStyle(NyxColor.fg3)
             }
+        }
+    }
+
+    private var maintenance: some View {
+        Card(title: String(localized: "Mises à jour des hôtes"), icon: "arrow.down.circle.fill", tint: NyxColor.info) {
+            VStack(alignment: .leading, spacing: 12) {
+                if store.api == nil {
+                    Text("Connectez un serveur de monitoring pour régler la vérification.")
+                        .scaledFont(size: 12)
+                        .foregroundStyle(NyxColor.fg3)
+                } else {
+                    Segmented(
+                        choices: [Choice(id: "daily", label: String(localized: "Quotidien")),
+                                  Choice(id: "weekdays", label: String(localized: "Jours de la semaine")),
+                                  Choice(id: "monthly", label: String(localized: "Jours du mois"))],
+                        selection: $checkFrequency,
+                        compact: true
+                    )
+                    if checkFrequency != "daily" {
+                        TextField(String(localized: "Jours (ex. 1,3,5)"), text: $checkDays)
+                            .scaledFont(size: 12.5, design: .monospaced)
+                            .foregroundStyle(NyxColor.fg)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 11)
+                            .background(NyxColor.bgDeep.opacity(0.3), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(NyxColor.line, lineWidth: 1))
+                        Text(checkFrequency == "weekdays" ? String(localized: "0 = lundi … 6 = dimanche") : String(localized: "1 … 31"))
+                            .scaledFont(size: 10.5)
+                            .foregroundStyle(NyxColor.fg3)
+                    }
+                    HStack {
+                        Text(String(localized: "Heure"))
+                            .scaledFont(size: 12)
+                            .foregroundStyle(NyxColor.fg3)
+                        Spacer()
+                        Stepper(value: $checkHour, in: 0...23) {
+                            Text("\(checkHour) h")
+                                .scaledFont(size: 12.5, weight: .medium, design: .monospaced)
+                                .foregroundStyle(NyxColor.fg)
+                        }
+                    }
+                    Toggle(String(localized: "Installer les mises à jour automatiquement"), isOn: $autoInstall)
+                        .scaledFont(size: 12.5)
+                    Toggle(String(localized: "Mettre à jour les agents automatiquement"), isOn: $agentAutoUpdate)
+                        .scaledFont(size: 12.5)
+                    Button {
+                        savingMaintenance = true
+                        Task {
+                            _ = try? await store.api?.send("/api/settings/maintenance", method: "PUT", json: [
+                                "check_frequency": checkFrequency,
+                                "check_days": checkDays,
+                                "check_hour": checkHour,
+                                "auto_install": autoInstall,
+                                "agent_auto_update": agentAutoUpdate
+                            ])
+                            savingMaintenance = false
+                            maintenanceNote = String(localized: "Enregistré")
+                        }
+                    } label: {
+                        HStack(spacing: 7) {
+                            if savingMaintenance { ProgressView().controlSize(.small).tint(NyxColor.accentInk) }
+                            Text(String(localized: "Enregistrer"))
+                                .scaledFont(size: 13, weight: .semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.nyxPrimary)
+                    .tint(NyxColor.accent)
+                    .disabled(savingMaintenance)
+                    if !maintenanceNote.isEmpty {
+                        Text(maintenanceNote)
+                            .scaledFont(size: 11)
+                            .foregroundStyle(NyxColor.fg3)
+                    }
+                }
+            }
+        }
+    }
+
+    private func loadMaintenance() async {
+        guard let api = store.api else { return }
+        if let m: MaintenanceSettings = try? await api.get("/api/settings/maintenance") {
+            checkFrequency = m.checkFrequency
+            checkDays = m.checkDays
+            checkHour = m.checkHour
+            autoInstall = m.autoInstall
+            agentAutoUpdate = m.agentAutoUpdate
         }
     }
 

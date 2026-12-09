@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: notifier/go.mod, cache-dependency-path: notifier/go.sum }
       - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - run: make web
       - run: cd web && pnpm exec tsc --noEmit
       - run: node dev/openapi.mjs --check
