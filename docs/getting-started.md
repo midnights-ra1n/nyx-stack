@@ -41,10 +41,12 @@ Choose **Local** when asked where to keep the data.
 ## 3. Add a host
 
 1. In the monitor, open **Hosts**, then **Add host**.
-2. Enter a name and pick the type: VM, LXC container, physical, Proxmox or VPS.
-3. Copy the line and run it on the host, as root.
+2. Enter a name. Leave **Type** on **Automatic**: the agent finds out whether it is a VM,
+   an LXC container, a physical server or Proxmox. Pick **VPS** by hand, as nothing on the
+   machine shows it.
+3. Choose **Get the install command**, copy the line and run it on the host, as root.
 
-The host appears within 15 seconds. Ansible and Docker work too, see
+The page says when the host is online, usually within 15 seconds. Ansible and Docker work too, see
 [agent.md](agent.md#installing).
 
 ## 4. Add a probe

@@ -31,7 +31,10 @@ case "$(uname -m)" in
 esac
 
 # SMART is mandatory on bare metal, so a missing smartmontools is fixed here.
-case "$KIND" in
+# A host added as a VM may be bare metal: the agent corrects that, so its disks are watched too.
+SMART_KIND="$KIND"
+[ "$KIND" = vm ] && [ "$(systemd-detect-virt 2>/dev/null)" = none ] && SMART_KIND=physical
+case "$SMART_KIND" in
   physical | proxmox)
     if ! command -v smartctl >/dev/null 2>&1; then
       if command -v apt-get >/dev/null 2>&1; then

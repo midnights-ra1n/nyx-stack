@@ -64,7 +64,7 @@ export function Pipelines() {
       <div className="mb-4"><Tabs tabs={[...PIPELINE_VIEWS.filter((v) => v.id !== "list"), { id: "list", label: "List" }, { id: "manage", label: "Manage" }]} value={view} onChange={pick} /></div>
       {!manage && <Panel title={PIPELINE_VIEWS.find((v) => v.id === view)?.label ?? "Pipelines"}><PipelineView rows={rows} view={view} /></Panel>}
       {manage && (
-        <Panel title={t("Pipelines")} flush>
+        <Panel title={t("Pipelines")} flush loading={!defs.data && !defs.error}>
           {defs.data?.items.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No pipelines yet.")}</Empty></div> : (
             <Table head={["Name", "Forge", "Repository", "Branch", "Latest run", "Result", "State", ""]}>
               {defs.data?.items.map((d: any) => {

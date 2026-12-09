@@ -106,7 +106,7 @@ fn check_relay_key(k: &str) -> anyhow::Result<String> {
     Ok(k.to_string())
 }
 
-fn parse_kind(s: &str) -> anyhow::Result<HostKind> {
+pub fn parse_kind(s: &str) -> anyhow::Result<HostKind> {
     match HostKind::parse(s) {
         Some(k) => Ok(k),
         None => bail!("unknown deployment type {s:?}"),

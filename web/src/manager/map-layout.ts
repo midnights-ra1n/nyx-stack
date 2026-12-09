@@ -55,6 +55,24 @@ export function arrange(nodes: N[], links: L[]): Record<string, { x: number; y: 
   return out
 }
 
+/**
+ * Places where no card covers another: a card on top of one already placed moves down a row
+ * at a time until it is clear. Only for drawing; the saved places stay as they are.
+ */
+export function separate<T extends { id: string; x: number; y: number }>(nodes: T[], keep?: string): T[] {
+  const placed: { x: number; y: number }[] = []
+  const hits = (p: { x: number; y: number }) => placed.some((q) => Math.abs(q.x - p.x) < W && Math.abs(q.y - p.y) < H + 4)
+  const moved = new Map<string, T>()
+  // The card being dragged stays under the pointer; the others are placed top to bottom.
+  for (const n of [...nodes].sort((a, b) => (a.id === keep ? -1 : b.id === keep ? 1 : a.y - b.y || a.x - b.x))) {
+    const p = { x: n.x, y: n.y }
+    if (n.id !== keep) while (hits(p)) p.y += ROW
+    placed.push(p)
+    moved.set(n.id, p.x === n.x && p.y === n.y ? n : { ...n, ...p })
+  }
+  return nodes.map((n) => moved.get(n.id)!)
+}
+
 /** Frame around a host and its guests, from where they actually are. */
 export function frame(host: { x: number; y: number }, kids: { x: number; y: number }[]) {
   const all = [host, ...kids]

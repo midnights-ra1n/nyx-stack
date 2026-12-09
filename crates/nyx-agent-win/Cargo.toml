@@ -1,0 +1,20 @@
+[package]
+name = "nyx-agent-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Nyx Windows tray agent (beta): configuration and status in the notification area"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tray-icon = "0.19"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "json"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

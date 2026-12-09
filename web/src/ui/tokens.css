@@ -177,6 +177,10 @@ select.field {
 /* A broken link or a device in trouble, blinking as on a real network screen, when asked for. */
 @keyframes nyx-blink { 50% { opacity: 0.2; } }
 .map-blink { animation: nyx-blink 1s steps(1, end) infinite; }
+/* The lab state's dot: on and off, as on the map, twice as fast on critical issues. */
+@keyframes nyx-flash { 50% { opacity: 0; } }
+.lab-blink { animation: nyx-flash 1.2s steps(1, end) infinite; }
+.lab-blink-fast { animation-duration: 0.6s; }
 
 /* Printing a sheet of labels prints its copy under <body> alone, from the top of page one.
    No page margin: browsers then leave out their header and footer (title, address, date). */

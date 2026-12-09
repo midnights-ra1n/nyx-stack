@@ -1,6 +1,6 @@
 import { ArrowUpTrayIcon, CheckIcon, ChevronRightIcon, PencilSquareIcon, PlusIcon, TrashIcon, ViewColumnsIcon, XMarkIcon } from "@heroicons/react/24/outline"
 import { type ReactNode, useEffect, useId, useRef, useState } from "react"
-import { Button, Check, Dropdown, Empty, ErrorNote, type Icon, IconButton, Input, Panel, Select, Table, Td, TextArea, Variable, ask, SearchInput, tell } from "./components"
+import { Button, Check, Dropdown, Empty, ErrorNote, PageSkeleton, type Icon, IconButton, Input, Panel, Pill, Select, Table, Td, TextArea, Variable, ask, SearchInput, tell } from "./components"
 import { t, lang } from "./i18n"
 import { api, fmt, sortRows, useApi, useStored } from "./lib"
 import { Link, navigate, PageHeader, Section } from "./shell"
@@ -323,7 +323,7 @@ export function RecordPage(p: RecordPageProps) {
   const rec = useApi(isNew ? null : `/api/c/${p.collection}/${p.id}`, { poll: false })
   const list = useApi(`/api/c/${p.collection}?perPage=500`, { poll: false })
   if (!isNew && rec.error) return <><PageHeader title={p.title} crumbs={[{ label: p.title, to: p.path }]} /><ErrorNote>{rec.error}</ErrorNote></>
-  if (!isNew && !rec.data) return <Empty>{t("Loading…")}</Empty>
+  if (!isNew && !rec.data) return rec.error ? <ErrorNote>{rec.error}</ErrorNote> : <PageSkeleton />
   return <RecordBody key={p.id} {...p} row={isNew ? null : rec.data} rows={list.data?.items ?? []} reload={rec.reload} />
 }
 
@@ -445,7 +445,7 @@ function History({ collection, id, cols }: { collection: string; id: string; col
   const { data, error } = useApi<any[]>(`/api/c/${collection}/${id}/history`, { poll: false })
   const col = (k: string) => cols.find((c) => c.key === k && !c.listOnly) ?? cols.find((c) => c.key === k)
   return (
-    <Panel title={t("History")} flush>
+    <Panel title={t("History")} flush loading={!data && !error}>
       <ErrorNote>{error}</ErrorNote>
       {data && data.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No change recorded yet. Saves made here are recorded; imports and syncs are not.")}</Empty></div> : (
         <Table head={["When", "Field", "Before", "After"]}>
@@ -599,7 +599,7 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
           </div>
         )}
         {chosen.length > 0 && <Bulk cols={cols} rows={chosen} all={all} collection={collection} onDone={done} onClear={() => setSelected(new Set())} />}
-        <Panel title={rows.length === all.length ? `${all.length} · ${t(title)}` : t("{n} of {total}", { n: rows.length, total: all.length }) + ` · ${t(title)}`} flush>
+        <Panel title={rows.length === all.length ? `${all.length} · ${t(title)}` : t("{n} of {total}", { n: rows.length, total: all.length }) + ` · ${t(title)}`} flush loading={!data && !error}>
           <ErrorNote>{error}</ErrorNote>
           {all.length === 0 && data ? <div className="px-4 pb-4"><Empty>{t("Nothing here yet.")}</Empty></div> : rows.length === 0 && data ? <div className="px-4 pb-4"><Empty>{t("Nothing matches.")}</Empty></div> : (
             <Table head={[<input key="all" type="checkbox" aria-label={t("Select all shown")} className="size-4 accent-accent" checked={chosen.length > 0 && chosen.length === rows.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < rows.length }} onChange={(e) => setSelected(new Set(e.target.checked ? rows.map((r) => r.id) : []))} />, ...shown.map((c) => t(c.label)), ""]}
@@ -771,11 +771,7 @@ export function Facets({ col, rows, value, onChange }: { col: Col; rows: any[]; 
   const count = (v: string) => rows.filter((r) => r[col.key] === v).length
   const values = (col.options ?? [...new Set(rows.map((r) => r[col.key]).filter(Boolean))]).filter((v) => count(v) > 0)
   const tile = (v: string, label: string, n: number, I?: Icon) => (
-    <button key={v || "all"} type="button" aria-pressed={value === v} onClick={() => onChange(value === v && v ? "" : v)}
-      className={`flex h-16 min-w-32 shrink-0 items-center gap-3 rounded-panel border px-4 text-left ${value === v ? "border-accent bg-accent-soft text-accent" : "border-line bg-surface text-fg2 hover:border-line2 hover:text-fg"}`}>
-      {I && <I className="size-6 shrink-0" aria-hidden />}
-      <span className="flex flex-col"><span className="text-[20px] leading-6 font-medium text-fg">{n}</span><span className="text-xs whitespace-nowrap">{t(label)}</span></span>
-    </button>
+    <Pill key={v || "all"} on={value === v} icon={I} label={t(label)} count={n} onClick={() => onChange(value === v && v ? "" : v)} />
   )
   return (
     <nav aria-label={t("Filter by {what}", { what: t(col.label).toLowerCase() })} className="flex flex-wrap gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-1">

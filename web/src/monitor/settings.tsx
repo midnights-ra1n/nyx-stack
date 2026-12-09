@@ -93,7 +93,7 @@ function HomeAssistant() {
   return (
     <Panel title={t("Home Assistant")}>
       <div className="flex flex-col gap-3">
-        <p className="text-fg2">{t("Sends the power, energy, voltage and current of the plugs Home Assistant knows, Meross, Shelly, Tapo or any other, as soon as they change. Copy the nyx folder of nyx-home-assistant.zip, from the release, into custom_components, restart Home Assistant, then add the Nyx integration with this address and a token. Creating a token replaces the previous one.")}</p>
+        <p className="text-fg2">{t("Sends the power, energy, voltage and current of the plugs Home Assistant knows, Meross, Shelly, Tapo or any other, as soon as they change, and shows a summary of the lab in Home Assistant: a few sensors and a dashboard card. Copy the nyx folder of nyx-home-assistant.zip, from the release, into custom_components, restart Home Assistant, then add the Nyx integration with this address and a token. Creating a token replaces the previous one.")}</p>
         <Copy text={window.location.origin} />
         <div><Button onClick={async () => setToken((await api("/api/integrations/power/token", { method: "POST" })).token)}>{t("Create Home Assistant token")}</Button></div>
         {token && <Copy text={token} />}

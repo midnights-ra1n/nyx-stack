@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 import { fr } from "./fr"
 import { t } from "./i18n"
 
-const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.*"], { query: "?raw", import: "default", eager: true }) as Record<string, string>
+// The dev-only simulator page never ships, so it stays in English.
+const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.*", "!../monitor/dev.tsx"], { query: "?raw", import: "default", eager: true }) as Record<string, string>
 
 /** Every string literal written as `t("…")`, or as a branch of `t(cond ? "…" : "…")`. */
 function keys() {

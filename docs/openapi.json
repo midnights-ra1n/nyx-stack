@@ -1281,8 +1281,8 @@
         "tags": [
           "Monitor"
         ],
-        "summary": "List hosts, or add one",
-        "description": "List hosts, or add one. parent must be a physical or Proxmox host, and a name can only be used once. Each host carries its vpn tunnels\n\nAccess: Session.",
+        "summary": "List hosts, or add one with name, kind (vm, lxc, physical, proxmox or vps; send vm to let the agent find it), parent and",
+        "description": "List hosts, or add one with name, kind (vm, lxc, physical, proxmox or vps; send vm to let the agent find it), parent and ct_autoinstall. parent must be a physical or Proxmox host, and a name can only be used once. Each host carries its vpn tunnels\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -1307,8 +1307,8 @@
         "tags": [
           "Monitor"
         ],
-        "summary": "List hosts, or add one",
-        "description": "List hosts, or add one. parent must be a physical or Proxmox host, and a name can only be used once. Each host carries its vpn tunnels\n\nAccess: Session.",
+        "summary": "List hosts, or add one with name, kind (vm, lxc, physical, proxmox or vps; send vm to let the agent find it), parent and",
+        "description": "List hosts, or add one with name, kind (vm, lxc, physical, proxmox or vps; send vm to let the agent find it), parent and ct_autoinstall. parent must be a physical or Proxmox host, and a name can only be used once. Each host carries its vpn tunnels\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -1418,7 +1418,7 @@
           "Monitor"
         ],
         "summary": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case",
-        "description": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case. {\"muted\": true} keeps the host out of alerts and notifications and closes its open alerts quietly, false brings it back. {\"tags\": [\"lab\", \"prod\"]} replaces its tags. {\"mcp_hidden\": true} leaves it out of the MCP server's answers. {\"alerting\": {\"checks\": [\"offline\", \"cpu\", \"disk\"], \"warn\": 85, \"crit\": 95, \"temp_warn\": 0, \"temp_crit\": 0, \"offline_min\": 10, \"ignore\": [\"/boot/efi\"]}} sets what it alerts on: checks among offline, cpu, mem, swap, disk, temp, smart, services, containers, vpn, updates and reboot (left out, the defaults: all but cpu, swap and reboot), thresholds at 0 keep the global ones, offline_min delays the offline alert and ignore names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out\n\nAccess: Session.",
+        "description": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case. {\"muted\": true} keeps the host out of alerts and notifications and closes its open alerts quietly, false brings it back. {\"tags\": [\"lab\", \"prod\"]} replaces its tags. {\"mcp_hidden\": true} leaves it out of the MCP server's answers. {\"parent\": \"ID\"} files it under that physical or Proxmox host, \"\" at the top level; a container cannot move. {\"alerting\": {\"checks\": [\"offline\", \"cpu\", \"disk\"], \"warn\": 85, \"crit\": 95, \"temp_warn\": 0, \"temp_crit\": 0, \"offline_min\": 10, \"ignore\": [\"/boot/efi\"]}} sets what it alerts on: checks among offline, cpu, mem, swap, disk, temp, smart, services, containers, vpn, updates and reboot (left out, the defaults: all but cpu, swap and reboot), thresholds at 0 keep the global ones, offline_min delays the offline alert and ignore names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out\n\nAccess: Session.",
         "parameters": [
           {
             "name": "id",
@@ -1465,8 +1465,8 @@
         "tags": [
           "Monitor"
         ],
-        "summary": "Generated install line and Ansible variables",
-        "description": "Generated install line and Ansible variables. ?url= sets the address the host reaches the monitor at, by default NYX_PUBLIC_URL\n\nAccess: Browser.",
+        "summary": "Generated install line, Ansible variables, and token, key, kind, ct_autoinstall, dns and relay_key on their own for an a",
+        "description": "Generated install line, Ansible variables, and token, key, kind, ct_autoinstall, dns and relay_key on their own for an agent set up by hand. ?url= sets the address the host reaches the monitor at, by default NYX_PUBLIC_URL\n\nAccess: Browser.",
         "parameters": [
           {
             "name": "id",
@@ -2208,6 +2208,20 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/integrations/ha/summary": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The lab in a few figures for Home Assistant's dashboard",
+        "description": "The lab in a few figures for Home Assistant's dashboard: status (ok, warn or crit, from the open alerts), the counts of /api/overview, hosts_offline and probes_total, probes_down, and at most five names in offline (hosts, muted ones left out), down (services) and problems ([{\"severity\", \"message\"}], critical then newest)\n\nAccess: Home Assistant token.",
         "responses": {
           "200": {
             "description": "OK"
@@ -3533,7 +3547,7 @@
           "Manager"
         ],
         "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link. 501 when the monitor is too old to give it\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3561,7 +3575,7 @@
           "Manager"
         ],
         "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link. 501 when the monitor is too old to give it\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3589,7 +3603,7 @@
           "Manager"
         ],
         "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link. 501 when the monitor is too old to give it\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3617,7 +3631,7 @@
           "Manager"
         ],
         "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link. 501 when the monitor is too old to give it\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3645,7 +3659,7 @@
           "Manager"
         ],
         "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link. 501 when the monitor is too old to give it\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -3673,7 +3687,7 @@
           "Manager"
         ],
         "summary": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link",
-        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link\n\nAccess: Session.",
+        "description": "Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, null without a link. 501 when the monitor is too old to give it\n\nAccess: Session.",
         "security": [
           {
             "session": []

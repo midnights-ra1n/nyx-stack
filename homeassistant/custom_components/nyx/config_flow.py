@@ -14,9 +14,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
 from . import push
-from .const import CONF_ENTITIES, DOMAIN
+from .const import CONF_ENTITIES, CONF_SCAN_MINUTES, DEFAULT_SCAN_MINUTES, DOMAIN
 
 ENTITIES = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True))
+MINUTES = selector.NumberSelector(selector.NumberSelectorConfig(min=1, max=60, step=1, unit_of_measurement="min", mode=selector.NumberSelectorMode.BOX))
 
 
 def _all_power(hass: HomeAssistant) -> list[str]:
@@ -71,10 +72,10 @@ class NyxConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class NyxOptionsFlow(OptionsFlow):
-    """Change which plugs are sent."""
+    """Change which plugs are sent, and how often the summary is read."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=user_input)
-        schema = vol.Schema({vol.Required(CONF_ENTITIES): ENTITIES})
+        schema = vol.Schema({vol.Required(CONF_ENTITIES): ENTITIES, vol.Required(CONF_SCAN_MINUTES, default=DEFAULT_SCAN_MINUTES): MINUTES})
         return self.async_show_form(step_id="init", data_schema=self.add_suggested_values_to_schema(schema, self.config_entry.options))

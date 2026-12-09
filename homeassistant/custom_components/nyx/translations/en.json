@@ -28,8 +28,44 @@
   "options": {
     "step": {
       "init": {
-        "title": "Plugs sent to Nyx",
-        "data": { "entities": "Plugs to send (power sensors)" }
+        "title": "Plugs sent to Nyx, and the summary",
+        "data": {
+          "entities": "Plugs to send (power sensors)",
+          "scan_minutes": "Read the summary every"
+        },
+        "data_description": {
+          "scan_minutes": "How often Home Assistant asks Nyx for the summary shown on the Nyx card. 5 minutes by default."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Lab status",
+        "state": {
+          "ok": "Healthy",
+          "warn": "Needs attention",
+          "crit": "Critical"
+        }
+      },
+      "hosts_online": {
+        "name": "Hosts online"
+      },
+      "alerts": {
+        "name": "Open alerts"
+      },
+      "hosts_to_update": {
+        "name": "Hosts to update"
+      },
+      "probes_down": {
+        "name": "Services down"
+      },
+      "containers_running": {
+        "name": "Containers running"
+      },
+      "availability_7d": {
+        "name": "Availability (7 days)"
       }
     }
   }

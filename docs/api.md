@@ -32,6 +32,10 @@ A token acts as your account, with these limits:
 - Over plain HTTP, anyone on the network can read a token. Use HTTPS (see
   [deployment.md](deployment.md)) before giving one to another app.
 
+A path under `/api/` or `/agent/` that the server does not know answers `404` with
+`{"error": "not found"}`, so a client can tell a server too old for a route. Up to 1.4.0
+it answered with the web interface's page instead.
+
 The servers send no CORS headers, so a web page from another site cannot call them:
 use a token from a server, a script or an app.
 
@@ -91,10 +95,10 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/overview` | Session | Fleet summary: hosts online, alerts, `hosts_to_update`, `hosts_updating` (updates still running), containers, average load |
-| GET, POST | `/api/hosts` | Session | List hosts, or add one. `parent` must be a physical or Proxmox host, and a name can only be used once. Each host carries its `vpn` tunnels |
+| GET, POST | `/api/hosts` | Session | List hosts, or add one with `name`, `kind` (`vm`, `lxc`, `physical`, `proxmox` or `vps`; send `vm` to let the agent find it), `parent` and `ct_autoinstall`. `parent` must be a physical or Proxmox host, and a name can only be used once. Each host carries its `vpn` tunnels |
 | GET, DELETE | `/api/hosts/{id}` | Session | Host details, or delete it. Its LXC containers go with it, other children stay at the top level |
-| PATCH | `/api/hosts/{id}` | Session | `{"name": "NAS"}` renames the host in Nyx, not on the machine; names are unique, ignoring case. `{"muted": true}` keeps the host out of alerts and notifications and closes its open alerts quietly, `false` brings it back. `{"tags": ["lab", "prod"]}` replaces its tags. `{"mcp_hidden": true}` leaves it out of the MCP server's answers. `{"alerting": {"checks": ["offline", "cpu", "disk"], "warn": 85, "crit": 95, "temp_warn": 0, "temp_crit": 0, "offline_min": 10, "ignore": ["/boot/efi"]}}` sets what it alerts on: `checks` among `offline`, `cpu`, `mem`, `swap`, `disk`, `temp`, `smart`, `services`, `containers`, `vpn`, `updates` and `reboot` (left out, the defaults: all but `cpu`, `swap` and `reboot`), thresholds at 0 keep the global ones, `offline_min` delays the offline alert and `ignore` names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out |
-| GET | `/api/hosts/{id}/install` | Browser | Generated install line and Ansible variables. `?url=` sets the address the host reaches the monitor at, by default `NYX_PUBLIC_URL` |
+| PATCH | `/api/hosts/{id}` | Session | `{"name": "NAS"}` renames the host in Nyx, not on the machine; names are unique, ignoring case. `{"muted": true}` keeps the host out of alerts and notifications and closes its open alerts quietly, `false` brings it back. `{"tags": ["lab", "prod"]}` replaces its tags. `{"mcp_hidden": true}` leaves it out of the MCP server's answers. `{"parent": "ID"}` files it under that physical or Proxmox host, `""` at the top level; a container cannot move. `{"alerting": {"checks": ["offline", "cpu", "disk"], "warn": 85, "crit": 95, "temp_warn": 0, "temp_crit": 0, "offline_min": 10, "ignore": ["/boot/efi"]}}` sets what it alerts on: `checks` among `offline`, `cpu`, `mem`, `swap`, `disk`, `temp`, `smart`, `services`, `containers`, `vpn`, `updates` and `reboot` (left out, the defaults: all but `cpu`, `swap` and `reboot`), thresholds at 0 keep the global ones, `offline_min` delays the offline alert and `ignore` names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out |
+| GET | `/api/hosts/{id}/install` | Browser | Generated install line, Ansible variables, and `token`, `key`, `kind`, `ct_autoinstall`, `dns` and `relay_key` on their own for an agent set up by hand. `?url=` sets the address the host reaches the monitor at, by default `NYX_PUBLIC_URL` |
 | POST | `/api/hosts/{id}/command` | Session | Queue a command for the agent. `{"action": "service", "op": "start\|stop\|restart\|logs\|status\|cat", "name": "nginx"}` acts on a systemd service; the agent refuses to stop itself |
 | GET | `/api/results` | Session | The latest 200 command results of every host |
 | GET | `/api/hosts/{id}/logs/live` | Session | Live log lines after `?after=<seq>`, with the new `seq` and whether the agent is `connected`. Each request keeps the live view running for 15 seconds |
@@ -118,6 +122,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/integrations/power/days` | Session | The plugs' kWh per Tempo day over the last year: `[{"day", "hp", "hc"}]`, peak and off-peak |
 | GET | `/api/integrations/power/hours` | Session | Each plug's kWh per hour over the last 32 days, `{"hours": [{"plug", "t", "kwh"}], "pending": {plug: Wh}, "now"}`: `t` is the hour's start in Unix seconds, `pending` what each live plug drew since its last sample |
 | POST | `/api/integrations/power/push` | Home Assistant token | `{"plugs": [{"name", "watts", "kwh"?, "volts"?, "amps"?}]}`: readings from Home Assistant. `kwh` is a counter that only grows. An empty list checks the token |
+| GET | `/api/integrations/ha/summary` | Home Assistant token | The lab in a few figures for Home Assistant's dashboard: `status` (`ok`, `warn` or `crit`, from the open alerts), the counts of `/api/overview`, `hosts_offline` and `probes_total`, `probes_down`, and at most five names in `offline` (hosts, muted ones left out), `down` (services) and `problems` (`[{"severity", "message"}]`, critical then newest) |
 | POST | `/api/integrations/power/token` | Browser | Create the Home Assistant token, replacing the old one |
 | POST | `/api/integrations/meross/login` | Session | `{email, password}`: signs in to Meross, keeps the account key and not the password |
 | POST | `/api/proxmox/test` | Session | Checks the Proxmox credentials, returns `{version}` |
@@ -190,7 +195,7 @@ not say what waits for the restart; `for` lists the packages (and `kernel`) it w
 | GET | `/api/ipam/subnet/{id}` | Session | Calculator figures, addresses, nested subnets, free ranges and addresses known elsewhere but not recorded |
 | POST | `/api/ipam/scan/{id}` | Session | Ping an IPv4 subnet of /22 or smaller once. Stamps `last_seen` on recorded addresses that answer and returns `alive` |
 | GET | `/api/ipam/calc?cidr=` | Session | Subnet calculator for any prefix |
-| GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines`, `/api/monitor/power_days`, `/api/monitor/power_hours`, `/api/monitor/traffic` | Session | Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, `null` without a link |
+| GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines`, `/api/monitor/power_days`, `/api/monitor/power_hours`, `/api/monitor/traffic` | Session | Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, `null` without a link. 501 when the monitor is too old to give it |
 | GET | `/api/map/export/{format}` | Session | `svg`, `drawio`, `mermaid`, `dot` or `json` |
 | POST | `/api/map/import` | Session | Add the inventory's devices and guests to the map, guests linked to what they run on |
 | POST | `/api/costs/cre` | Session | Read the regulated prices from the CRE's open data now, for the option and power in the `costs` setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off |

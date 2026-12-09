@@ -6,6 +6,7 @@ license.workspace = true
 description = "Nyx management server"
 
 [dependencies]
+base64 = "0.22"
 nyx-proto.workspace = true
 nyx-srv.workspace = true
 serde.workspace = true

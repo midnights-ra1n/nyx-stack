@@ -228,7 +228,8 @@ fn parse_def(r: &Value) -> ProbeDef {
 /// them close without a notice.
 pub async fn reload(app: &App) -> anyhow::Result<()> {
     let defs: Vec<ProbeDef> = app.core.pb.list("probes", "enabled = true", "").await?.iter().map(parse_def).collect();
-    let muted: Vec<String> = defs.iter().filter(|d| d.muted).map(|d| format!("probe:{}", d.id)).collect();
+    let muted: Vec<String> = defs.iter().filter(|d| d.muted).map(|d| d.id.clone()).collect();
+    let live: Vec<String> = defs.iter().map(|d| d.id.clone()).collect();
     {
         let mut st = app.lock();
         st.probes.retain(|id, _| defs.iter().any(|d| d.id == *id));
@@ -241,7 +242,14 @@ pub async fn reload(app: &App) -> anyhow::Result<()> {
             }
         }
     }
-    app.close_quietly(|k| muted.iter().any(|m| k == m || k.strip_prefix(m.as_str()).is_some_and(|rest| rest.starts_with(':')))).await
+    app.close_quietly(|k| quiet_alert(k, &live, &muted)).await
+}
+
+/// Whether a probe alert is to close without a word: its probe is muted, or no longer runs
+/// (deleted or paused), so no check would ever close it.
+fn quiet_alert(key: &str, live: &[String], muted: &[String]) -> bool {
+    let Some(id) = key.strip_prefix("probe:").map(|rest| rest.split(':').next().unwrap_or(rest)) else { return false };
+    muted.iter().any(|m| m == id) || !live.iter().any(|l| l == id)
 }
 
 /// Start every probe that is due; each runs detached so one slow target never
@@ -412,6 +420,16 @@ pub fn snapshot(app: &App) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alerts_of_muted_deleted_or_paused_probes_close() {
+        let (live, muted) = (vec!["a".to_string(), "b".to_string()], vec!["b".to_string()]);
+        assert!(!quiet_alert("probe:a", &live, &muted));
+        assert!(!quiet_alert("probe:a:cert", &live, &muted));
+        assert!(quiet_alert("probe:b:snmp:temp", &live, &muted), "muted");
+        assert!(quiet_alert("probe:gone", &live, &muted), "deleted or paused");
+        assert!(!quiet_alert("host:x:disk:/", &live, &muted), "not a probe's");
+    }
 
     #[test]
     fn probe_dns_servers_parse() {

@@ -108,6 +108,9 @@ HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
   when you come back to the tab and stops polling while hidden. A native iOS client, in
   SwiftUI with Liquid Glass, covers the monitor and the manager, with Home Screen
   widgets: see [apple/README.md](apple/README.md).
+- **Windows agent (beta):** a tray app that holds the agent's configuration and type,
+  set from its menu. Metrics come in a later beta: see
+  [agent.md](docs/agent.md#windows-beta).
 - **Desktop app:** Windows, macOS and Linux (x86_64 and arm64; Debian, Fedora, Arch and
   NixOS packages) get one window for the monitor and the
   manager, the same menu bar on all three, a tray icon, start at login and native
@@ -183,7 +186,7 @@ Both interfaces work as installable web apps.
 - [Cloudflare relay](docs/cloudflare.md): reach Nyx from anywhere through a Worker that only sees ciphertext, with uptime checks from the edge
 - [Configuration](docs/configuration.md): every environment variable
 - [Database](docs/database.md): the built-in one, and the optional external `nyx-db`
-- [Agent](docs/agent.md): install methods, host types, Ansible, what is collected
+- [Agent](docs/agent.md): install methods, host types, Ansible, Windows (beta), what is collected
 - [Monitoring](docs/monitoring.md): probes, SNMP, alerts
 - [Status pages](docs/status-pages.md): public pages and wall displays
 - [Manager](docs/manager.md): inventory, IPAM, map, work

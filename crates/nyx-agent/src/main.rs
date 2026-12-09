@@ -35,7 +35,7 @@ pub enum Msg {
 
 const TAIL_STEP: Duration = Duration::from_secs(2);
 
-const USAGE: &str = "usage: nyx-agent [run] [--config PATH] | version | uninstall | configure --url URL --token T --key K --kind vm|lxc|physical|proxmox|vps [--ct-autoinstall] [--dns IP,IP] [--relay-key HEX] [--config PATH]";
+const USAGE: &str = "usage: nyx-agent [run] [--config PATH] | version | uninstall | set-kind vm|lxc|physical|proxmox|vps [--ct-autoinstall] | configure --url URL --token T --key K --kind vm|lxc|physical|proxmox|vps [--ct-autoinstall] [--dns IP,IP] [--relay-key HEX] [--config PATH]";
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -49,6 +49,16 @@ fn main() -> anyhow::Result<()> {
             println!("wrote {}", cfg.path);
         }
         Some("uninstall") => uninstall::run(&path)?,
+        // The type from the host itself; the next report tells the monitor, which files the host there.
+        Some("set-kind") => {
+            let mut cfg = Config::load(path)?;
+            cfg.kind = config::parse_kind(args.get(1).map_or("", String::as_str))?;
+            // Kept unless asked: turning it off removes the containers from Nyx, with their history.
+            cfg.ct_autoinstall = cfg.kind == nyx_proto::HostKind::Proxmox && (cfg.ct_autoinstall || args.iter().any(|a| a == "--ct-autoinstall"));
+            cfg.save()?;
+            let restarted = std::process::Command::new("systemctl").args(["try-restart", "nyx-agent"]).status().is_ok_and(|s| s.success());
+            println!("type set to {}{}", cfg.kind.as_str(), if restarted { "" } else { ": restart nyx-agent to apply it" });
+        }
         None | Some("run" | "--config") => run(Config::load(path)?)?,
         _ => anyhow::bail!(USAGE),
     }

@@ -469,6 +469,9 @@ pub struct Reply {
     pub interval_s: u64,
     /// The monitor lost its state (restart): resend all change-only data.
     pub resync: bool,
+    /// A command this agent cannot read becomes [`Action::Unsupported`], so the rest of the
+    /// reply, and the reports, go on when the monitor is newer than the agent.
+    #[serde(deserialize_with = "lenient_commands")]
     pub commands: Vec<Command>,
     /// Someone is watching this host: send logs to `/agent/v1/logs` until told to stop.
     #[serde(default)]
@@ -518,6 +521,18 @@ pub enum Action {
     Container { op: String, name: String },
     /// `start`, `stop`, `restart`, `logs`, `status` or `cat` (its unit file) of a systemd service.
     Service { op: String, name: String },
+    /// What an agent older than its monitor reads in place of a command it does not know.
+    Unsupported,
+}
+
+fn lenient_commands<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Command>, D::Error> {
+    let raw = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .map(|v| {
+            serde_json::from_value(v.clone()).unwrap_or_else(|_| Command { id: v["id"].as_str().unwrap_or_default().into(), action: Action::Unsupported })
+        })
+        .collect())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -575,6 +590,19 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_from_a_newer_monitor_still_reads() {
+        let body = r#"{"interval_s":15,"resync":false,"future":1,"commands":[
+            {"id":"a","action":{"type":"check_updates"}},
+            {"id":"b","action":{"type":"reboot_into_the_future"}},
+            {"id":"c","action":{"type":"set_kind","kind":"windows","ct_autoinstall":false}}]}"#;
+        let r: Reply = serde_json::from_str(body).unwrap();
+        assert_eq!(r.interval_s, 15);
+        assert!(matches!(r.commands[0].action, Action::CheckUpdates));
+        assert!(matches!((&r.commands[1].id[..], &r.commands[1].action), ("b", Action::Unsupported)));
+        assert!(matches!((&r.commands[2].id[..], &r.commands[2].action), ("c", Action::Unsupported)));
+    }
 
     #[test]
     fn repo_files_stay_in_the_source_folders() {

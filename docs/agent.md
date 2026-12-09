@@ -8,7 +8,20 @@ RSS, and 0.16 s of CPU over 45 s, on macOS. Figures on Linux may differ.
 
 ### Add host
 
-In the monitor, choose **Add host**, pick the type and copy the line:
+In the monitor, choose **Add host** and give the host a name. **Type** starts on
+**Automatic (detected by the agent)**: the agent finds out whether it runs in a VM, an LXC
+container, on bare metal or on Proxmox, see [host types](#host-types). Pick a type only
+for a VPS, which nothing on the machine shows, or to set it from the start. **Runs on**
+files a VM under one of your physical or Proxmox servers.
+
+**Get the install command** then shows one tab per way to install:
+
+- **Linux**: the line below, run as root
+- **Ansible**: the role's variables, see [Ansible](#ansible)
+- **Windows (beta)**: the lines for the tray agent's configuration, see [Windows](#windows-beta)
+
+Below, the page waits for the agent's first report and says when the host is online.
+An automatic host is recorded as `vm` until that report. The Linux line:
 
 ```sh
 curl -fsSL https://monitor/install.sh | sudo sh -s -- \
@@ -21,7 +34,7 @@ Your browser remembers it, and the host page offers the same with **Show install
 command**. Without `NYX_PUBLIC_URL`, Nyx suggests the address in your browser.
 
 Add `--ct-autoinstall` on Proxmox to have the agent installed in its containers, see
-[Proxmox containers](#proxmox-containers). On `physical` and `proxmox` the script installs smartmontools, because SMART is mandatory there.
+[Proxmox containers](#proxmox-containers). On `physical` and `proxmox` the script installs smartmontools, because SMART is mandatory there. It does so too for a `vm` that `systemd-detect-virt` finds on bare metal, since the agent will list it as physical.
 
 ### DNS servers
 
@@ -78,6 +91,26 @@ in Ansible Vault. Changing `nyx_agent_kind` and replaying the playbook changes t
 host type without reinstalling. Every variable is listed in the role's
 [README](../packaging/ansible/README.md).
 
+### Windows (beta)
+
+`nyx-agent-win.exe` lives in the notification area. In this beta it keeps the
+configuration and shows whether the monitor answers. It does not report metrics yet, so
+the host stays **Waiting for install** in Nyx.
+
+Its configuration is `%APPDATA%\Nyx\agent.conf`, or the path in `NYX_AGENT_CONFIG`:
+
+```ini
+NYX_URL=https://monitor
+NYX_TOKEN=TOKEN
+NYX_KEY=KEY
+NYX_KIND=vm
+```
+
+The **Windows (beta)** tab of **Add host** gives these lines. In the tray menu,
+**Edit configuration...** opens the file in Notepad, **Reload configuration** reads it again
+(it is also read every 30 seconds), and **Type** sets `NYX_KIND` to VM, Physical server or VPS,
+keeping the other lines. LXC and Proxmox are Linux only.
+
 ### Package
 
 ```sh
@@ -104,12 +137,21 @@ self-update is lost when the container is recreated, so prefer systemd where you
 | `proxmox` | yes | yes | Lists guests. Can watch its containers without an agent inside |
 
 Change the type from the host page. The monitor sends the change to the agent, which
-applies it without restarting anything or losing history.
+applies it without restarting anything or losing history. On the host itself:
+
+```sh
+sudo nyx-agent set-kind vps          # vm, lxc, physical, proxmox or vps
+sudo nyx-agent set-kind proxmox --ct-autoinstall
+```
+
+It restarts the agent, whose next report moves the host in Nyx. The host page also sets
+what a host runs on (**Runs on**), which files it under that server in the host tree.
 
 The agent checks the choice against the machine, with `systemd-detect-virt`, and reports
 what it finds. A machine picked as `vm`, `lxc` or `physical` that turns out to be something
-else is listed as what it is, and SMART follows. `proxmox` and `vps` stay as picked, since
-nothing on the machine shows them: a VPS is usually a VM, sometimes a container, and a
+else is listed as what it is, and SMART follows. A VM or physical machine with
+`/usr/bin/pveversion` is a Proxmox node and is listed as `proxmox`. `proxmox` and `vps` stay as picked, since
+a VPS shows nothing on the machine and a Proxmox node can be nested: a VPS is usually a VM, sometimes a container, and a
 provider can hide its hypervisor. The inventory of the manager lists a VPS as a VM.
 
 ### Proxmox containers

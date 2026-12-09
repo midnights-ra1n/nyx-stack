@@ -1,9 +1,9 @@
 import { ArrowPathIcon, CheckIcon, PlusIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, Panel, Skeleton, Stat, Status, Table, Td } from "../ui/components"
+import { Button, Empty, ErrorNote, Panel, Pulse, Skeleton, Stat, Status, Table, Td, Unavailable } from "../ui/components"
 import { type Col, CrudPage, RecordForm } from "../ui/crud"
-import { t } from "../ui/i18n"
-import { api, fmt, type Level, levelText, sortRows, useApi } from "../ui/lib"
+import { lang, t } from "../ui/i18n"
+import { api, fmt, type Level, levelText, sortRows, tooOld, useApi } from "../ui/lib"
 import { type PowerHours, tempoSlot, totals } from "../ui/energy"
 import { SettingForm } from "../ui/settings"
 import { Link, PageHeader, Section } from "../ui/shell"
@@ -172,12 +172,6 @@ export function byMonth(days: (EnergyDay & { cost: number })[]) {
   return [...months.values()].sort((a, b) => b.month.localeCompare(a.month))
 }
 
-/** What the homelab costs each month: power, measured or estimated, and subscriptions. */
-/**
- * What the homelab costs: the electricity the plugs of the linked monitor measured, priced
- * hour by hour (EDF Tempo's colour and peak or off-peak hours, or one rate), today since
- * midnight, this week since Monday and this month since the 1st, and the subscriptions.
- */
 /** What the plugs of the linked monitor cost: today, this week, this month, each kWh at the price of its hour. */
 function useEnergyCost() {
   const power = useApi<any[] | null>("/api/monitor/power")
@@ -201,10 +195,13 @@ function useEnergyCost() {
 
 /** The dashboard card: what the electricity costs today, this week and this month, in big figures. */
 export function EnergyCostCard() {
-  const { cost, energy, cur, nowPrice, watts, linked, power } = useEnergyCost()
-  if (power.data === undefined) return <Skeleton />
+  const { cost, energy, cur, nowPrice, watts, linked, power, hours } = useEnergyCost()
+  const old = tooOld(power, hours)
+  if (old) return <Unavailable reason={old} />
+  if (power.error || hours.error) return <ErrorNote>{power.error || hours.error}</ErrorNote>
+  if (power.data === undefined || hours.data === undefined) return <Skeleton />
   if (!linked) return <Empty>{t("Link the monitor in Settings, Integrations: its Meross plugs measure the electricity counted here.")}</Empty>
-  if (!nowPrice) return <Empty>{t("Enter the prices of your contract under Costs to count the electricity.")} <Link to="/costs" className="text-accent">{t("Costs")}</Link></Empty>
+  if (!nowPrice) return <Empty>{t("Enter the prices of your contract to count the electricity.")} <Link to="/costs/prices" className="text-accent">{t("Electricity prices")}</Link></Empty>
   const kwh = (v: number) => `${v.toFixed(v < 10 ? 2 : 1)} kWh`
   return (
     <div className="flex flex-col gap-3">
@@ -222,46 +219,57 @@ export function EnergyCostCard() {
   )
 }
 
+/** The last `n` days, oldest first, as YYYY-MM-DD in local time, ending today. */
+export function lastDays(n: number, now = new Date()) {
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1 - i), 12)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  })
+}
+
+/**
+ * What the plugs of the linked monitor cost: today, this week and this month, each kWh at the
+ * price of its hour (EDF Tempo's colour and peak or off-peak hours, or one rate), then the last
+ * 31 days. The prices are set on their own page, `/costs/prices`.
+ */
 export function Costs() {
-  const subs = useApi("/api/c/subscriptions?perPage=500", { poll: false })
   const history = useApi<EnergyDay[] | null>("/api/monitor/power_days", { poll: false })
   const { power, hours, cfg, tempo, cur, colours, priceAt, nowPrice, cost, energy, watts, linked } = useEnergyCost()
-  const [fetched, setFetched] = useState(0)
-  const [creNote, setCreNote] = useState("")
-  /** Reads the CRE's prices at once, then shows them in the form below. */
-  const fetchPrices = async () => {
-    try { await api("/api/costs/cre", { method: "POST" }); setCreNote(""); cfg.reload(); setFetched((n) => n + 1) } catch (e) { setCreNote((e as Error).message) }
-  }
-  const days = (history.data ?? []).map((d) => ({ ...d, colour: colours[d.day], cost: dayCost(cfg.data, d, colours[d.day]) }))
-  const recent = days.slice(-31)
-  const top = Math.max(...recent.map((d) => d.cost), 0.01)
-  const plugs = sortRows(power.data ?? [], (p: any) => -p.watts)
-  const subRows = sortRows((subs.data?.items ?? []).filter((s: any) => monthly(s) > 0), (s: any) => -monthly(s))
-  const recurring = subRows.reduce((n: number, s: any) => n + monthly(s), 0)
-  const tile = "rounded-panel border border-line bg-surface px-4 py-3"
+  const old = tooOld(power, hours), oldHistory = tooOld(history)
   const kwh = (v: number) => `${v.toFixed(v < 10 ? 2 : 1)} kWh`
+  // Without the hours, every sum would read 0: grey bars until they come, or with the reason.
+  const counted = hours.data !== undefined
+  const figure = (v: string) => (counted ? v : <Pulse />)
+  const since = (v: number, from: string) => (counted ? `${kwh(v)} · ${t(from)}` : <Pulse className="h-3 w-28" />)
+  const plugs = sortRows(power.data ?? [], (p: any) => -p.watts)
+  const tile = "rounded-panel border border-line bg-surface px-4 py-3"
   return <>
-    <PageHeader title={t("Costs")} subtitle={t("{w} W drawn now, {p} per kWh now", { w: Math.round(watts), p: money(nowPrice, cur) })}
-      onRefresh={() => { subs.reload(); power.reload(); hours.reload(); history.reload() }} />
+    <PageHeader title={t("Electricity costs")} subtitle={t("{w} W drawn now, {p} per kWh now", { w: Math.round(watts), p: money(nowPrice, cur) })}
+      onRefresh={() => { power.reload(); hours.reload(); history.reload() }} />
     <Section>
       <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
-        <div className={tile}><Stat label="Today" value={money(cost.day, cur)} sub={`${kwh(energy.day)} · ${t("since midnight")}`} /></div>
-        <div className={tile}><Stat label="This week" value={money(cost.week, cur)} sub={`${kwh(energy.week)} · ${t("since Monday")}`} /></div>
-        <div className={tile}><Stat label="This month" value={money(cost.month, cur)} sub={`${kwh(energy.month)} · ${t("since the 1st")}`} /></div>
-        <div className={tile}><Stat label="Subscriptions per month" value={money(recurring, cur)} /></div>
+        <div className={tile}><Stat label="Today" value={figure(money(cost.day, cur))} sub={since(energy.day, "since midnight")} /></div>
+        <div className={tile}><Stat label="This week" value={figure(money(cost.week, cur))} sub={since(energy.week, "since Monday")} /></div>
+        <div className={tile}><Stat label="This month" value={figure(money(cost.month, cur))} sub={since(energy.month, "since the 1st")} /></div>
+        <div className={tile}><Stat label="Now" value={power.data === undefined ? <Pulse /> : `${Math.round(watts)} W`} sub={`${money(nowPrice, cur)} / kWh`} /></div>
       </div>
-      {!linked && <p className="rounded-panel border border-line bg-surface px-4 py-2.5 text-fg2">{t("Link the monitor in Settings, Integrations: its Meross plugs measure the electricity counted here.")}</p>}
-      {linked && !nowPrice && <p className="rounded-panel border border-warn/40 bg-warn-soft px-4 py-2.5">{t("Enter the prices of your contract below to count the electricity.")}</p>}
+      {!linked && !old && power.data !== undefined && <p className="rounded-panel border border-line bg-surface px-4 py-2.5 text-fg2">{t("Link the monitor in Settings, Integrations: its Meross plugs measure the electricity counted here.")}</p>}
+      {linked && cfg.data && !nowPrice && <p className="rounded-panel border border-warn/40 bg-warn-soft px-4 py-2.5">{t("Enter the prices of your contract to count the electricity.")} <Link to="/costs/prices" className="text-accent">{t("Electricity prices")}</Link></p>}
       {cfg.data?.tempo && tempo.data?.today && (
         <p className="rounded-panel border border-line bg-surface px-4 py-2.5 text-fg2">
           {t("Tempo today: {colour} day, {hp} per kWh in peak hours, {hc} off-peak.", { colour: t(TEMPO_NAMES[tempo.data.today] ?? "unknown"), hp: money(tempoPrice(cfg.data, tempo.data.today), cur), hc: money(tempoPrice(cfg.data, tempo.data.today, true), cur) })}
           {tempo.data.tomorrow && TEMPO_NAMES[tempo.data.tomorrow] && ` ${t("Tomorrow: {colour} day.", { colour: t(TEMPO_NAMES[tempo.data.tomorrow]) })}`}
         </p>
       )}
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        <Panel title={t("Electricity")} flush help="Each plug of the linked monitor, priced hour by hour as it drew: with EDF Tempo, at its day's colour, peak hours from 06:00 to 22:00 and off-peak from 22:00 to 06:00.">
-          <ErrorNote>{power.error || hours.error}</ErrorNote>
-          {plugs.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No plug measures anything yet. Add your Meross plugs in the monitor.")}</Empty></div> : (
+      <Panel title={t("Last 31 days")} help="What the Meross plugs measured, priced day by day. With EDF Tempo, each day costs its colour's prices, peak hours from 06:00 to 22:00 and off-peak from 22:00 to 06:00, as EDF counts them; days before the current season take the yearly average.">
+        {oldHistory ? <Unavailable reason={oldHistory} /> : history.error ? <ErrorNote>{history.error}</ErrorNote>
+          : history.data === undefined || !cfg.data ? <Skeleton />
+          : <History days={history.data ?? []} cfg={cfg.data} colours={colours} cur={cur} />}
+      </Panel>
+      <Panel title={t("Plugs")} flush help="Each plug of the linked monitor, priced hour by hour as it drew.">
+        {old ? <Unavailable reason={old} className="p-4" /> : power.error || hours.error ? <p className="px-4 py-3"><ErrorNote>{power.error || hours.error}</ErrorNote></p>
+          : !counted || power.data === undefined ? <Skeleton className="p-4" />
+          : plugs.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No plug measures anything yet. Add your Meross plugs in the monitor.")}</Empty></div> : (
             <Table head={["Plug", "Now", "Today", "This week", "This month"]}>
               {plugs.map((p: any) => {
                 const c = totals(hours.data, priceAt, p.name)
@@ -275,35 +283,69 @@ export function Costs() {
               })}
             </Table>
           )}
-        </Panel>
-        <Panel title={t("Electricity history")} flush help="What the Meross plugs measured, priced day by day. With EDF Tempo, each day costs its colour's prices, peak hours from 06:00 to 22:00 and off-peak from 22:00 to 06:00, as EDF counts them; days before the current season take the yearly average.">
-          <ErrorNote>{history.error}</ErrorNote>
-          {days.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No measurement yet. The history fills from the Meross plugs of the linked monitor.")}</Empty></div> : <>
-            <div className="flex h-24 items-end gap-0.5 px-4 pb-3">
-              {recent.map((d) => (
-                <div key={d.day} title={t("{day}: {kwh} kWh, {cost}", { day: fmt.date(d.day), kwh: (d.hp + d.hc).toFixed(1), cost: money(d.cost, cur) })}
-                  className={`min-w-0 flex-1 rounded-t-sm ${TEMPO_BAR[d.colour] ?? "bg-accent"}`} style={{ height: `${Math.max(2, (d.cost / top) * 100)}%` }} />
-              ))}
+      </Panel>
+    </Section>
+  </>
+}
+
+/**
+ * One bar per day over a fixed 31 days, so a few days measured stay thin bars rather than
+ * filling the width; Tempo days in their colour. Then each month's total on one line.
+ */
+function History({ days, cfg, colours, cur }: { days: EnergyDay[]; cfg: any; colours: Record<string, string>; cur: string }) {
+  const priced = days.map((d) => ({ ...d, colour: colours[d.day], cost: dayCost(cfg, d, colours[d.day]) }))
+  const byDay = new Map(priced.map((d) => [d.day, d]))
+  const slots = lastDays(31).map((day) => ({ day, d: byDay.get(day) }))
+  const top = Math.max(...slots.map((s) => s.d?.cost ?? 0), 0)
+  const months = byMonth(priced).slice(0, 6)
+  if (!priced.length) return <Empty>{t("No measurement yet. The history fills from the Meross plugs of the linked monitor.")}</Empty>
+  const tempo = cfg?.tempo && slots.some((s) => s.d?.colour)
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <div className="flex items-baseline justify-between text-xs text-fg3"><span>{t("Cost per day")}</span><span className="tabular-nums">{money(top, cur)}</span></div>
+        <div className="mt-1 flex h-32 items-end gap-[3px] border-b border-line" role="img" aria-label={t("Cost per day over the last 31 days")}>
+          {slots.map(({ day, d }) => (
+            <div key={day} className="group relative flex h-full min-w-0 flex-1 items-end"
+              title={d ? t("{day}: {kwh} kWh, {cost}", { day: fmt.date(day), kwh: (d.hp + d.hc).toFixed(2), cost: money(d.cost, cur) }) : `${fmt.date(day)}: ${t("not measured")}`}>
+              {d ? <div className={`w-full rounded-t-[3px] ${TEMPO_BAR[d.colour ?? ""] ?? "bg-accent"} opacity-90 group-hover:opacity-100`} style={{ height: `${top ? Math.max(3, (d.cost / top) * 100) : 3}%` }} />
+                : <div className="h-[3px] w-full rounded-full bg-line" />}
             </div>
-            <Table head={["Month", "kWh", "Off-peak kWh", "Cost"]}>
-              {byMonth(days).map((m) => (
-                <tr key={m.month}>
-                  <Td className="font-medium">{new Date(`${m.month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Td>
-                  <Td>{(m.hp + m.hc).toFixed(1)}</Td><Td className="text-fg2">{m.hc.toFixed(1)}</Td><Td>{money(m.cost, cur)}</Td>
-                </tr>
-              ))}
-            </Table>
-          </>}
-        </Panel>
-        <Panel title={t("Subscriptions")} flush>
-          {subRows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No recurring cost. Add licences, domains or VPS under Licences and subscriptions.")}</Empty></div> : (
-            <Table head={["Name", "Kind", "Per month"]}>
-              {subRows.map((s: any) => <tr key={s.id}><Td className="font-medium">{s.name}</Td><Td className="text-fg2">{t(s.kind || "—")}</Td><Td>{money(monthly(s), cur)}</Td></tr>)}
-            </Table>
-          )}
-        </Panel>
+          ))}
+        </div>
+        <div className="mt-1 flex justify-between text-[11px] text-fg3"><span>{fmt.date(slots[0].day)}</span><span>{t("Today")}</span></div>
+        {tempo && (
+          <div className="mt-2 flex flex-wrap gap-3 text-xs text-fg2">
+            {(["BLUE", "WHITE", "RED"] as const).map((c) => <span key={c} className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${TEMPO_BAR[c]}`} aria-hidden />{t(`Tempo ${TEMPO_NAMES[c]} day`)}</span>)}
+          </div>
+        )}
       </div>
-      <SettingForm key={fetched} title={t("Prices")} setting="costs" fields={[
+      <ul className="divide-y divide-line border-t border-line text-[13px]">
+        {months.map((m) => (
+          <li key={m.month} className="flex items-baseline gap-3 py-2">
+            <span className="flex-1 font-medium first-letter:uppercase">{new Date(`${m.month}-01T12:00:00`).toLocaleDateString(lang, { month: "long", year: "numeric" })}</span>
+            <span className="tabular-nums text-fg2">{(m.hp + m.hc).toFixed(1)} kWh</span>
+            <span className="w-24 text-right font-medium tabular-nums">{money(m.cost, cur)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** The prices of the contract, on their own page: by hand, or the CRE's regulated tariffs. */
+export function CostPrices() {
+  const cfg = useApi("/api/settings/costs", { poll: false })
+  const [fetched, setFetched] = useState(0)
+  const [creNote, setCreNote] = useState("")
+  /** Reads the CRE's prices at once, then shows them in the form. */
+  const fetchPrices = async () => {
+    try { await api("/api/costs/cre", { method: "POST" }); setCreNote(""); cfg.reload(); setFetched((n) => n + 1) } catch (e) { setCreNote((e as Error).message) }
+  }
+  return <>
+    <PageHeader title={t("Electricity prices")} subtitle={t("What a kWh costs you, to price what the plugs measure.")} />
+    <Section>
+      {!cfg.data ? <Skeleton lines={6} /> : <SettingForm key={fetched} title={t("Prices")} setting="costs" fields={[
         { key: "currency", label: "Currency", hint: "€ by default." },
         { key: "cre_auto", label: "Keep the prices up to date from the CRE", type: "checkbox", hint: "Twice a day, the manager reads the regulated tariffs (EDF's Tarif Bleu, taxes included) that the CRE, the French energy regulator, publishes as open data, for the option ticked below (Tempo, else Base) and your power. It fills the prices below; untick it to type your own, such as a market offer's." },
         { key: "kva", label: "Subscribed power, in kVA", type: "number", hint: "On your bill or your Linky: 6, 9, 12… The CRE lists Tempo from 9 kVA." },
@@ -316,14 +358,14 @@ export function Costs() {
         { key: "red_hp", label: "Tempo red day, peak hours, per kWh", type: "number" },
         { key: "red_hc", label: "Tempo red day, off-peak hours, per kWh", type: "number", hint: "Off-peak hours run from 22:00 to 06:00 and are counted on their own. A day whose colour is not known yet takes the average of a year of 300 blue, 43 white and 22 red days." },
       ]}>
-        {cfg.data?.cre_auto && (
+        {cfg.data.cre_auto && (
           <div className="flex flex-wrap items-center gap-3 rounded-box bg-raised px-3 py-2 text-[13px] text-fg2">
             <span className="flex-1">{cfg.data.cre_since ? t("Regulated prices of the CRE, in force since {date}.", { date: fmt.date(cfg.data.cre_since) }) : t("Not fetched yet.")}</span>
             <Button onClick={fetchPrices}>{t("Update now")}</Button>
             {creNote && <span role="status" className="w-full text-crit">{creNote}</span>}
           </div>
         )}
-      </SettingForm>
+      </SettingForm>}
     </Section>
   </>
 }

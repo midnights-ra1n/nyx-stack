@@ -1,9 +1,10 @@
 import { BoltIcon, CircleStackIcon, CommandLineIcon, CubeIcon, DocumentTextIcon, RectangleGroupIcon, ShieldCheckIcon, SignalIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, Gauge, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, TimeSeries, Variable, Mono } from "../ui/components"
+import { Button, Empty, ErrorNote, Gauge, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, TimeSeries, Variable, Mono, Skeleton } from "../ui/components"
 import { fmt, type Level, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, navigate } from "../ui/shell"
 import { Dashboard } from "../ui/dashboard"
+import { LabState, labLevel } from "../ui/lab-state"
 import { BASIC_KINDS, type CardKind } from "../ui/widgets"
 import { DATASETS } from "./datasets"
 import { PRESETS } from "./presets"
@@ -73,11 +74,11 @@ function HostList({ hosts, th }: { hosts: any[]; th: any }) {
 }
 
 /** One line per type of host and per group with its averages: which part of the homelab works hard, or runs hot. */
-function ByGroup({ hosts, scope, onPick, th, edit }: { hosts: any[]; scope: string; onPick: (scope: string) => void; th: any; edit: any }) {
+function ByGroup({ hosts, scope, onPick, th, edit, loading }: { hosts: any[]; scope: string; onPick: (scope: string) => void; th: any; edit: any; loading?: boolean }) {
   const rows = scopeOptions(hosts, false).filter((o) => o.value).map((o) => ({ ...o, a: averages(hosts.filter((h) => inScope(h, o.value, hosts))) }))
   const cell = (v: number | null, warn: number, crit: number, unit = " %") => <Td className={v == null ? "text-fg3" : v >= warn ? levelText[levelOf(v, warn, crit)] : "text-fg2"}>{v == null ? "—" : `${v.toFixed(0)}${unit}`}</Td>
   return (
-    <Panel title={t("By group")} edit={edit} flush help="Averages of the online hosts of each type and group. The temperature only counts hosts with a sensor, so physical ones.">
+    <Panel title={t("By group")} edit={edit} flush loading={loading} help="Averages of the online hosts of each type and group. The temperature only counts hosts with a sensor, so physical ones.">
       {rows.length ? (
         <Table head={["Group", "Hosts", "CPU", "Mem.", "Temp."]}>
           {rows.map((r) => (
@@ -99,7 +100,8 @@ function ByGroup({ hosts, scope, onPick, th, edit }: { hosts: any[]; scope: stri
 function ProbeList({ only }: { only?: string[] }) {
   const all = useApi<any[]>("/api/probes").data
   const data = only?.length ? all?.filter((p) => only.includes(p.id)) : all
-  return data?.length ? (
+  if (!data) return <Skeleton />
+  return data.length ? (
     <ul className="divide-y divide-line">{data.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{p.name}</span><Status cell level={p.up == null ? "off" : p.up ? "ok" : "crit"} label={p.up ? `${p.latency_ms.toFixed(0)} ms` : p.up == null ? "Pending" : "Down"} /></li>)}</ul>
   ) : <Empty>{t("No probes yet.")}</Empty>
 }
@@ -114,7 +116,7 @@ function ProbePicker({ value, set }: { value: string[]; set: (v: string[]) => vo
         {(data ?? []).map((p) => {
           const on = value.includes(p.id)
           return <button key={p.id} type="button" aria-pressed={on} onClick={() => set(on ? value.filter((x) => x !== p.id) : [...value, p.id])}
-            className={`inline-flex h-9 items-center rounded-control border px-3 text-[13px] ${on ? "border-accent bg-accent-soft text-fg" : "border-line2 text-fg2 hover:border-accent hover:text-fg"}`}>{p.name}</button>
+            className={`inline-flex h-8 items-center rounded-full border px-3 text-[13px] ${on ? "border-accent bg-accent-soft text-accent" : "border-line2 text-fg2 hover:border-accent hover:text-fg"}`}>{p.name}</button>
         })}
       </div>
       <p className="mt-1.5 text-xs text-fg3">{t("None picked: every probe.")}</p>
@@ -166,7 +168,7 @@ function PowerCard() {
 /** The colours of the day and the season left, for the overview panel and for a card. */
 function TempoBody({ tempo, error }: { tempo: any; error?: string }) {
   if (error) return <ErrorNote>{error}</ErrorNote>
-  if (!tempo) return <Empty>{t("Loading…")}</Empty>
+  if (!tempo) return <Skeleton lines={2} />
   if (!tempo.configured) return <Empty>{t("Add your RTE API keys in Settings.")}</Empty>
   return <TempoTiles tempo={tempo} className="auto-rows-[112px]" />
 }
@@ -179,7 +181,8 @@ function TempoCard() {
 /** Docker containers that are not running, for the overview panel and for a card. */
 function StoppedList() {
   const { data } = useApi<any[]>("/api/containers")
-  const stopped = data?.filter((c) => c.state !== "running") ?? []
+  if (!data) return <Skeleton />
+  const stopped = data.filter((c) => c.state !== "running")
   return stopped.length ? (
     <ul className="divide-y divide-line">{stopped.map((c) => <li key={c.host_id + c.name} className="flex justify-between gap-3 py-2"><Mono>{c.name}</Mono><span className="text-fg3">{c.host}</span></li>)}</ul>
   ) : <Empty>{t("Everything is running.")}</Empty>
@@ -268,7 +271,7 @@ export function Overview() {
     { id: "hosts", title: "Hosts", render: (edit: any) => (
       <Panel title={t("Hosts")} edit={edit} flush actions={[{ label: "All hosts", onClick: () => navigate("/hosts") }]}><HostList hosts={visible} th={th} /></Panel>
     ) },
-    { id: "groups", title: "By group", render: (edit: any) => <ByGroup hosts={all} scope={scope} onPick={setScope} th={th} edit={edit} /> },
+    { id: "groups", title: "By group", render: (edit: any) => <ByGroup loading={!hosts.data && !hosts.error} hosts={all} scope={scope} onPick={setScope} th={th} edit={edit} /> },
     { id: "storage", title: "Storage", render: (edit: any) => <StoragePanel edit={edit} hosts={visible} allHosts={hosts.data ?? []} storage={o?.storage ?? []} th={th} /> },
     { id: "power", title: "Power use", render: (edit: any) => (
       <Panel title={t("Power use")} edit={edit} actions={[{ label: "Open power use", onClick: () => navigate("/power") }]}>
@@ -283,7 +286,7 @@ export function Overview() {
     { id: "pipelines", title: "Pipelines", render: (edit: any) => <PipelinesPanel edit={edit} /> },
     { id: "containers", title: "Stopped containers", render: (edit: any) => <StoppedContainers edit={edit} /> },
     { id: "updates", title: "Pending updates", render: (edit: any) => (
-      <Panel title={t("Pending updates")} edit={edit}>
+      <Panel title={t("Pending updates")} edit={edit} loading={!hosts.data && !hosts.error}>
         {pending.length ? <ul className="divide-y divide-line">{pending.map((h) => <li key={h.id} className="flex justify-between gap-3 py-2"><Link to={`/hosts/${h.id}`}>{h.name}</Link><span className="text-fg2">{h.updates}</span></li>)}</ul> : <Empty>{t("Every host is up to date.")}</Empty>}
       </Panel>
     ) },
@@ -295,6 +298,7 @@ export function Overview() {
         title: "Overview",
         crumbs: [{ label: "Dashboards" }, { label: "Homelab" }],
         subtitle: t("Updated at {v0}", { v0: fmt.time(over.updated) }),
+        banner: o && <LabState level={labLevel(o)} to="/alerts" />,
         onRefresh: reload,
         actions: <RangeSelect value={range} onChange={setRange} />,
         variables: <>

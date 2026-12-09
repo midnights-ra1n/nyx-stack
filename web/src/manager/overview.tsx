@@ -1,7 +1,7 @@
 import { BanknotesIcon, BoltIcon, ShieldCheckIcon, CodeBracketSquareIcon, HeartIcon } from "@heroicons/react/24/outline"
-import { BarGauge, Empty, ErrorNote, Meter, Panel, Stat, Status, Table, Td, Skeleton } from "../ui/components"
+import { BarGauge, Empty, ErrorNote, Meter, Panel, Stat, Status, Table, Td, Skeleton, Unavailable } from "../ui/components"
 import { Dashboard } from "../ui/dashboard"
-import { fmt, type Level, useApi } from "../ui/lib"
+import { fmt, type Level, tooOld, useApi } from "../ui/lib"
 import { Link, navigate } from "../ui/shell"
 import { BASIC_KINDS, type CardKind } from "../ui/widgets"
 import { DATASETS } from "./datasets"
@@ -12,11 +12,14 @@ import { NextDns } from "../ui/nextdns"
 import { ProgressSummary } from "./progress"
 import { EnergyCostCard } from "./assets"
 import { t, tn } from "../ui/i18n"
+import { LabState, labLevel } from "../ui/lab-state"
 
 export const deployLevel = (s: string): Level => (s === "ok" ? "ok" : s === "failed" ? "crit" : s === "running" ? "info" : "off")
 
 function FromMonitor({ what, children }: { what: string; children: (data: any) => React.ReactNode }) {
-  const { data, error } = useApi(`/api/monitor/${what}`)
+  const q = useApi(`/api/monitor/${what}`), { data, error } = q
+  const old = tooOld(q)
+  if (old) return <Unavailable reason={old} />
   if (error) return <ErrorNote>{error}</ErrorNote>
   if (data === undefined) return <Skeleton />
   if (data === null) return <Empty>{t("Link a monitor in")} <Link to="/settings" className="text-accent">{t("Settings")}</Link> {t("to fill this panel.")}</Empty>
@@ -49,7 +52,7 @@ const KINDS: Record<string, CardKind> = {
   nextdns: { label: "NextDNS", icon: ShieldCheckIcon, hint: "Queries and blocked queries, with a period to pick. The API key is set in Settings.", body: () => <NextDns /> },
   pipelines: { label: "Pipelines", icon: CodeBracketSquareIcon, hint: "State of the latest CI/CD run of each repository. Read from the linked monitor, where the pipelines are set.",
     body: () => <FromMonitor what="pipelines">{(rows) => <PipelineList rows={rows} />}</FromMonitor> },
-  energy: { label: "Energy costs", icon: BanknotesIcon, hint: "What the electricity costs today, this week and this month, from the plugs of the linked monitor and the prices set under Costs.", body: () => <EnergyCostCard /> },
+  energy: { label: "Energy costs", icon: BanknotesIcon, hint: "What the electricity costs today, this week and this month, from the plugs of the linked monitor and the prices set under Electricity prices.", body: () => <EnergyCostCard /> },
   monitoring: { label: "Monitoring", icon: HeartIcon, hint: "Hosts online, open alerts and average load, from the linked monitor.", body: () => <Monitoring /> },
 }
 
@@ -58,6 +61,8 @@ const PHONE = { cols: [["summary", "progress", "conflicts", "tasks", "subnets"]]
 
 export function Overview() {
   const { data, reload, updated } = useApi("/api/overview")
+  // Null without a linked monitor, an error when it cannot be reached: no banner either way.
+  const lab = useApi("/api/monitor/overview").data
   const stat = (label: string, value: any, to: string, level?: Level) => <Link to={to} className="-m-2 rounded-box p-2 hover:bg-raised"><Stat label={label} value={value ?? "—"} level={level} /></Link>
   const panels = [
     { id: "summary", title: "Summary", render: (edit: any) => (
@@ -124,7 +129,7 @@ export function Overview() {
   ]
   return (
     <Dashboard id="manager" setting="/api/settings/dashboard" datasets={DATASETS} kinds={KINDS} presets={PRESETS}
-      header={{ title: "Overview", crumbs: [{ label: "Dashboards" }, { label: "Homelab" }], subtitle: t("Updated at {v0}", { v0: fmt.time(updated) }), onRefresh: reload }}
+      header={{ title: "Overview", crumbs: [{ label: "Dashboards" }, { label: "Homelab" }], subtitle: t("Updated at {v0}", { v0: fmt.time(updated) }), banner: lab && <LabState level={labLevel(lab)} />, onRefresh: reload }}
       builtins={panels} desktop={DESKTOP} phone={PHONE} />
   )
 }

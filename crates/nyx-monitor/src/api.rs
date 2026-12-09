@@ -162,6 +162,14 @@ fn install_info(public_url: &str, token: &str, key: &str, kind: &str, ct: bool, 
     let dns_flag = if dns.is_empty() { String::new() } else { format!(" --dns {}", dns.join(",")) };
     let mut info = json!({
         "curl": format!("curl -fsSL {public_url}/install.sh | sudo sh -s -- --url {public_url} --token {token} --key {key} --kind {kind}{flag}{dns_flag}{relay_flag}"),
+        // Shown on their own so an agent that is configured by hand, such as the
+        // Windows tray agent, can copy them without parsing the install command.
+        "token": token,
+        "key": key,
+        "kind": kind,
+        "ct_autoinstall": ct,
+        "dns": dns,
+        "relay_key": relay,
         "ansible": {"nyx_agent_url": public_url, "nyx_agent_token": token, "nyx_agent_key": key, "nyx_agent_kind": kind, "nyx_agent_ct_autoinstall": ct, "nyx_agent_dns": dns},
     });
     if let Some(k) = relay {
@@ -245,6 +253,8 @@ struct HostPatch {
     tags: Option<Vec<String>>,
     /// The name shown in Nyx. The machine's hostname stays as it is.
     name: Option<String>,
+    /// The physical server it runs on, empty for the top level: where it sits in the tree.
+    parent: Option<String>,
 }
 
 /// Renames a host, sets its tags and what it alerts on, keeps it out of alerts and
@@ -265,6 +275,16 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
                 return Err(ApiError::bad_request("a host has this name already"));
             }
         }
+        let moved = b.parent.as_ref().is_some_and(|p| st.hosts.get(&id).is_some_and(|h| h.parent != *p));
+        if moved && st.hosts.get(&id).is_some_and(Host::is_container) {
+            return Err(ApiError::bad_request("a container stays on the Proxmox host it runs on"));
+        }
+        if let Some(p) = b.parent.as_deref().filter(|p| !p.is_empty()) {
+            let server = st.hosts.get(p).is_some_and(|s| HostKind::parse(&s.kind).is_some_and(HostKind::has_physical_disks));
+            if p == id || !server {
+                return Err(ApiError::bad_request("a host can only run on a physical server"));
+            }
+        }
         // Tie a VM to its Proxmox guest while the old name still finds it.
         let guest = st.hosts.get(&id).and_then(|h| ingest::vm_guest(h, st.hosts.get(&h.parent)?.live.as_ref()?.guests.as_slice()));
         let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
@@ -274,6 +294,12 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
         }
         if let Some(n) = name {
             h.name = n.into();
+        }
+        if let Some(p) = b.parent.as_ref().filter(|_| moved) {
+            // Moved elsewhere, the guest it was tied to is found again on the new server.
+            (h.parent, h.guest_vmid) = (p.clone(), 0);
+            rec.insert("parent".into(), p.clone().into());
+            rec.insert("guest_vmid".into(), 0.into());
         }
         if let Some(m) = b.muted {
             h.muted = m;

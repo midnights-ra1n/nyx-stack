@@ -52,9 +52,43 @@ fn ok<T: serde::de::DeserializeOwned>(path: &str, (status, body): (u16, Vec<u8>)
     Ok(serde_json::from_slice(&body)?)
 }
 
+/// The linked monitor lacks a route: it runs an older version than the manager.
+#[derive(Debug)]
+pub struct TooOld;
+
+impl std::fmt::Display for TooOld {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "the monitor is older than this manager ({}) and does not offer this yet: update the monitor", env!("CARGO_PKG_VERSION"))
+    }
+}
+
+impl std::error::Error for TooOld {}
+
+/// A missing route, or the app's page where JSON was due, as monitors up to 1.4 answer.
+fn lacks_route(status: u16, body: &[u8]) -> bool {
+    status == 404 || (status < 400 && body.trim_ascii_start().starts_with(b"<"))
+}
+
 /// `GET /api/link/{path}` on the linked monitor, `None` without a link.
 pub async fn get<T: serde::de::DeserializeOwned>(app: &App, path: &str) -> anyhow::Result<Option<T>> {
     let Some(link) = config(app).await? else { return Ok(None) };
     let path = format!("/api/link/{path}");
-    Ok(Some(ok(&path, call(app, &link, "GET", &path, None::<&()>).await?)?))
+    let res = call(app, &link, "GET", &path, None::<&()>).await?;
+    if lacks_route(res.0, &res.1) {
+        return Err(TooOld.into());
+    }
+    Ok(Some(ok(&path, res)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lacks_route;
+
+    #[test]
+    fn an_older_monitor_is_told_from_an_error() {
+        assert!(lacks_route(200, b"\n<!doctype html><html>"), "monitors up to 1.4 answer with the app's page");
+        assert!(lacks_route(404, br#"{"error":"not found"}"#));
+        assert!(!lacks_route(200, b"[]"));
+        assert!(!lacks_route(502, b"<html>bad gateway</html>"), "a proxy's error page is not an old monitor");
+    }
 }

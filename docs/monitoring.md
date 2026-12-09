@@ -3,12 +3,22 @@
 ## Navigation
 
 The sidebar keeps few entries: **Overview**, **Hosts** (with tabs for **Containers**,
-**Storage** and **Network**), **Charts**, **Map**, **Services** (with **Status pages**),
+**Storage** and **Network**), **Charts**, **Map**, **Services**, **Status pages**,
 **Power use**, then **Alerts**, **Updates** (with **Pipelines**) and **Logs**. A row of tabs
 on top of each list moves between the pages of an entry. **Go to** and the phone's **More**
 menu still list every page. The button at the left of the top bar hides the sidebar, and
 brings it back; the choice is kept on this device. In the desktop app, the title bar's own
 switch does it.
+
+## The state of the lab
+
+Under the overview's title and buttons, a full-width banner says how the lab is: green **All systems
+operational** when no alert is open, orange **Ongoing issues** when one is, red **Critical
+issues ongoing** when a critical one is. Its dot holds still when green, blinks on and off when orange
+and twice as fast when red; with reduced motion asked for by the system, it stays still.
+Except when green, it opens **Alerts**. It says the
+same as the [Home Assistant card](home-assistant.md#the-nyx-card) and the `status` of the
+summary that Home Assistant reads.
 
 ## Customizing the pages
 
@@ -126,12 +136,18 @@ and comes back on the hosts that have it.
 
 Each type has its own icon in the host list: VM, LXC container, physical server, Proxmox
 server and VPS. The agent checks the type against the machine, see
-[host types](agent.md#host-types). **Add host** only offers **Runs on** for a VM or a
-container, and only lists your physical and Proxmox servers. A name can only be used once.
+[host types](agent.md#host-types). **Add host** only offers **Runs on** for a VM, a
+container or an automatic type, and only lists your physical and Proxmox servers. A name can only be used once.
 
-**Add host** opens a page, `/hosts/new`, in two steps: describe the host, then copy the
-install command shown beside it. **Open** leads to the new host, **Add another** starts
-over with the same type.
+**Add host** opens a page, `/hosts/new`: a name, a type (**Automatic** by default) and what
+it runs on, then the install command in a tab per way to install (Linux, Ansible, Windows).
+The page waits for the agent's first report and says when the host is online. **Open**
+leads to the new host, **Add another** starts over with the same type.
+
+On the host page, the **Agent** panel changes the type live and, for a VM or a VPS, **Runs
+on**: it moves the host under another server in the tree, or to the top level. A
+container stays under its Proxmox host. See [host types](agent.md#host-types) to change
+the type from the machine itself.
 
 The host list has a search field (name, hostname, address, OS or tag) and filters per
 type, state (healthy, warning or critical, offline) and tag. Each Proxmox or physical
@@ -170,9 +186,10 @@ system, kernel and architecture, agent version, and its services, in red with th
 failed. **Details**, first on the page, says who the host is (hostname, address, type, the
 host it runs on, uptime, last report, system), then gives its figures as small tiles: swap,
 temperature, containers, traffic received and sent, and the agent version, in amber when a
-newer agent exists. **History** is a grid of charts, one per measure with a line on what
-it shows: CPU, memory, the fullest disk, bandwidth (received and sent) and temperature, over
-the period picked at the top. Hosts without a sensor say so instead of drawing a flat
+newer agent exists. Then come the history charts, each a panel of its own with a line on
+what it shows: **CPU**, **Memory**, the fullest **Disk**, **Bandwidth** (received and sent)
+and **Temperature**, over the period picked at the top. As separate panels they fill both
+columns, and each can be moved or hidden on its own. Hosts without a sensor say so instead of drawing a flat
 line.
 
 ### Services
@@ -580,7 +597,8 @@ has a failing disk or has updates waiting. Its open alerts close without a notic
 host list marks it with a muted bell. **Alert again** brings it back from its next report.
 
 Excluding is not pausing: a paused probe is no longer checked, an excluded host or probe
-still is, and its charts and uptime keep filling.
+still is, and its charts and uptime keep filling. A probe paused or deleted has its open alerts closed
+without a notice, as no check would ever close them.
 
 Excluding a Proxmox node does not exclude its containers: each host has its own switch.
 

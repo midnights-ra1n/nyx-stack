@@ -3,7 +3,7 @@
 //! history counts what was drawn between samples instead of a draw seen every five minutes.
 
 use crate::state::App;
-use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
+use axum::{extract::State, http::HeaderMap, routing::{get, post}, Json, Router};
 use nyx_proto::sha256_hex;
 use nyx_srv::{auth::Person, random_hex, ApiError, ApiResult};
 use serde::Deserialize;
@@ -119,6 +119,38 @@ async fn push(State(app): State<Arc<App>>, headers: HeaderMap, Json(b): Json<Pus
     Ok(Json(json!({"accepted": b.plugs.len()})))
 }
 
+/// How many names a list of the summary holds: a dashboard card reads a few, not all.
+const SUMMARY_LIST: usize = 5;
+
+/// The lab in a few figures for Home Assistant's dashboard, polled every few minutes with the
+/// same token: counts, and the few names worth reading. No metric per host.
+async fn summary(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    crate::link::authorize_with(&app, &headers, TOKEN_SETTING).await?;
+    let mut v = crate::api::overview_json(&app, false);
+    if let Some(o) = v.as_object_mut() {
+        o.remove("storage");
+        o.remove("thresholds");
+    }
+    let (st, now) = (app.lock(), chrono::Utc::now().timestamp());
+    let mut offline: Vec<&str> =
+        st.hosts.values().filter(|h| h.last_seen > 0 && !h.muted && crate::state::host_status(h, now, &st.thresholds) == "off").map(|h| h.name.as_str()).collect();
+    offline.sort_unstable_by_key(|n| n.to_lowercase());
+    let mut down: Vec<&str> = st.probes.values().filter(|p| p.up == Some(false)).map(|p| p.def.name.as_str()).collect();
+    down.sort_unstable_by_key(|n| n.to_lowercase());
+    let mut alerts: Vec<_> = st.alerts.values().collect();
+    // Critical first, then the newest.
+    alerts.sort_by(|a, b| (b.severity == "crit").cmp(&(a.severity == "crit")).then_with(|| b.opened.cmp(&a.opened)));
+    let crit = alerts.iter().any(|a| a.severity == "crit");
+    v["status"] = (if crit { "crit" } else if alerts.is_empty() { "ok" } else { "warn" }).into();
+    v["hosts_offline"] = offline.len().into();
+    v["offline"] = json!(offline.into_iter().take(SUMMARY_LIST).collect::<Vec<_>>());
+    v["probes_total"] = st.probes.len().into();
+    v["probes_down"] = down.len().into();
+    v["down"] = json!(down.into_iter().take(SUMMARY_LIST).collect::<Vec<_>>());
+    v["problems"] = alerts.iter().take(SUMMARY_LIST).map(|a| json!({"severity": a.severity, "message": a.message})).collect();
+    Ok(Json(v))
+}
+
 /// Shown once; only the hash is kept. Creating one replaces the previous one.
 async fn new_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let token = random_hex(32);
@@ -130,6 +162,7 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/api/integrations/power/push", post(push))
         .route("/api/integrations/power/token", post(new_token))
+        .route("/api/integrations/ha/summary", get(summary))
         .with_state(app)
 }
 

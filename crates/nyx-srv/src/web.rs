@@ -44,6 +44,10 @@ impl IntoResponse for ApiError {
 /// Serve an embedded SPA: real file if it exists, `index.html` otherwise.
 pub async fn spa<A: rust_embed::Embed>(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
+    // An API route this version lacks says so, rather than answering with the app's page.
+    if path.starts_with("api/") || path.starts_with("agent/") {
+        return ApiError::not_found().into_response();
+    }
     let (file, name) = match A::get(path) {
         Some(f) if !path.is_empty() => (f, path),
         _ => match A::get("index.html") {

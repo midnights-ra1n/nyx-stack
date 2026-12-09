@@ -1,6 +1,6 @@
-import { ArrowPathIcon, CalendarDaysIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, CalendarDaysIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, Squares2X2Icon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, type Icon, Dropdown, IconButton, Input, Panel, Progress, SearchInput, Select, Stat, Status, Table, Tabs, Td, TextArea, Variable, ask } from "../ui/components"
+import { Button, Empty, ErrorNote, type Icon, Dropdown, IconButton, Input, Panel, Pill, Progress, SearchInput, Select, Stat, Status, Table, Tabs, Td, TextArea, Variable, ask } from "../ui/components"
 import { type Col, Editor, EditorGroup, GroupRow, ownClick, RecordForm, RowDetails, Unfold, useSteps } from "../ui/crud"
 import { lang, t } from "../ui/i18n"
 import { api, fmt, isOverdue, type Level, sortRows, useApi, useStored } from "../ui/lib"
@@ -300,11 +300,15 @@ function Summary({ items, focus, onFocus }: { items: WorkItem[]; focus?: string;
   const n = (f: string) => items.filter((w) => FOCUS[f](w, today)).length
   const [late, week, done] = [n("late"), n("week"), n("done")]
   const tiles: [string, string, number, Level | undefined][] = [["todo", "To do", n("todo"), undefined], ["late", "Late", late, late ? "crit" : "ok"], ["week", "Due within 7 days", week, week ? "warn" : undefined], ["done", "Finished in 30 days", done, done ? "ok" : undefined]]
+  const icons: Record<string, Icon> = { todo: WrenchScrewdriverIcon, late: ExclamationTriangleIcon, week: CalendarDaysIcon, done: CheckCircleIcon }
+  if (onFocus) return (
+    <nav aria-label={t("Filter")} className="flex flex-wrap gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-1">
+      {tiles.map(([id, label, value, level]) => <Pill key={id} on={focus === id} icon={icons[id]} label={t(label)} count={value} level={level === "ok" ? undefined : level} onClick={() => onFocus(focus === id ? "" : id)} />)}
+    </nav>
+  )
   return (
     <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
-      {tiles.map(([id, label, value, level]) => onFocus
-        ? <button key={id} type="button" aria-pressed={focus === id} onClick={() => onFocus(focus === id ? "" : id)} className={`rounded-panel border px-4 py-3 text-left ${focus === id ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line2"}`}><Stat label={label} value={value} level={level} /></button>
-        : <div key={id} className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label={label} value={value} level={level} /></div>)}
+      {tiles.map(([id, label, value, level]) => <div key={id} className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label={label} value={value} level={level} /></div>)}
     </div>
   )
 }
@@ -434,7 +438,10 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
       <Section>
         <Summary items={mine} focus={focus} onFocus={setFocus} />
         <div className="flex flex-wrap items-center gap-3">
-          <Tabs tabs={[{ id: "", label: `${t("All")} ${count("")}` }, ...(Object.keys(KINDS) as Kind[]).map((k) => ({ id: k, label: `${t(KINDS[k].label)} ${count(k)}` }))]} value={kind} onChange={(k) => navigate(k ? KINDS[k as Kind].path : "/work")} />
+          <nav aria-label={t("Filter")} className="flex flex-wrap gap-2">
+            <Pill on={!kind} icon={Squares2X2Icon} label={t("All")} count={count("")} onClick={() => navigate("/work")} />
+            {(Object.keys(KINDS) as Kind[]).map((k) => <Pill key={k} on={kind === k} icon={KINDS[k].icon} label={t(KINDS[k].label)} count={count(k)} onClick={() => navigate(kind === k ? "/work" : KINDS[k].path)} />)}
+          </nav>
           <SearchInput placeholder={t("Title, device or tag")} value={query} onChange={(e) => setQuery(e.target.value)} />
           {!(kind && view === "board") && !focus && <Variable label="Show" value={show} onChange={setShow} options={SHOW} />}
           {!(kind && view === "board") && <Variable label="Group by" value={group} onChange={setGroup} options={GROUP_BY} />}
@@ -687,7 +694,7 @@ export function DeviceInterventions({ name }: { name: string }) {
   const done = () => { setEdit(undefined); reload() }
   return <>
     {edit !== undefined && <WorkForm key={edit?.id ?? "new"} kind="intervention" row={edit} defaults={{ asset: name }} onDone={done} />}
-    <Panel title={t(rows.length === 1 ? "{n} intervention" : "{n} interventions", { n: rows.length })} flush actions={[{ label: "Add intervention", onClick: () => setEdit(null) }]}>
+    <Panel title={t(rows.length === 1 ? "{n} intervention" : "{n} interventions", { n: rows.length })} flush loading={!data && !error} actions={[{ label: "Add intervention", onClick: () => setEdit(null) }]}>
       <ErrorNote>{error}</ErrorNote>
       {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No intervention yet. Plan a repair, an upgrade or a check, then write down what was done.")}</Empty></div> : (
         <Table head={["Intervention", "Type", "State", "Date", ""]}>

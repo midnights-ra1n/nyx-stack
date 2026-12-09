@@ -132,7 +132,8 @@ read too, and shown in the **Power plugs** dataset and in [Grafana](grafana.md).
 Home Assistant can send Nyx every plug it knows, whatever the brand: Meross (through
 meross_lan), Shelly, TP-Link Tapo, Zigbee plugs. It sends their draw, energy counter, voltage
 and current as soon as they change, and Nyx counts energy from the plug's own counter when
-there is one. Install the Nyx integration by copying one folder into `custom_components`,
+there is one. In return, Home Assistant reads a summary of the lab every five minutes and
+shows it in a few sensors and a dashboard card. Install the Nyx integration by copying one folder into `custom_components`,
 then add it with the monitor's address and a token from **Settings, Integrations, Home
 Assistant**.
 

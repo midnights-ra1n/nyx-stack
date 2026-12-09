@@ -8,6 +8,18 @@ import { fmt, type Level, levelBg, levelOf, levelSoft, levelText, samplesAt } fr
 
 export type Icon = ComponentType<SVGProps<SVGSVGElement>>
 
+/** A round filter button: an icon, a label and a count. The one way to filter by category. */
+export function Pill({ on, icon: I, label, count, level, onClick, title }: { on: boolean; icon?: Icon; label: ReactNode; count?: number; level?: Level; onClick: () => void; title?: string }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} title={title}
+      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border pr-2 text-[13px] whitespace-nowrap max-sm:h-10 ${I ? "pl-2.5" : "pl-3"} ${count == null ? "pr-3" : ""} ${on ? "border-accent bg-accent-soft text-accent" : "border-line2 text-fg2 hover:border-accent hover:text-fg"}`}>
+      {I && <I className="size-4 shrink-0" aria-hidden />}
+      {label}
+      {count != null && <span className={`min-w-5 rounded-full px-1.5 text-center text-xs tabular-nums ${count && level && !on ? `${levelSoft[level]} ${levelText[level]}` : on ? "bg-accent/15" : "bg-raised"}`}>{count}</span>}
+    </button>
+  )
+}
+
 const stateMeta: Record<Level, { icon: Icon; label: string }> = {
   ok: { icon: CheckCircleIcon, label: "Operational" },
   warn: { icon: ExclamationTriangleIcon, label: "Warning" },
@@ -55,6 +67,22 @@ export function Skeleton({ lines = 3, className = "" }: { lines?: number; classN
   return (
     <div role="status" aria-label={t("Loading…")} className={`flex flex-col gap-2 ${className}`}>
       {Array.from({ length: lines }, (_, i) => <div key={i} className="h-8 animate-pulse rounded-control bg-raised" style={{ width: `${100 - (i % 3) * 15}%` }} />)}
+    </div>
+  )
+}
+
+/** A grey bar where a figure will be, while it loads or when it cannot be had. */
+export const Pulse = ({ className = "h-8 w-24" }: { className?: string }) => <span aria-hidden className={`block animate-pulse rounded-control bg-raised motion-reduce:animate-none ${className}`} />
+
+/**
+ * What cannot be shown, in grey, and why: a part of Nyx older than another (an agent, the
+ * monitor), or a measure this machine does not give. Data is never invented to fill it.
+ */
+export function Unavailable({ reason, lines = 2, className = "" }: { reason: ReactNode; lines?: number; className?: string }) {
+  return (
+    <div className={`flex flex-col gap-2 ${className}`}>
+      {Array.from({ length: lines }, (_, i) => <div key={i} style={{ width: `${100 - (i % 3) * 20}%` }}><Pulse className="h-6 w-full" /></div>)}
+      <p role="status" className="flex items-start gap-2 text-[13px] text-fg2"><InformationCircleIcon className="mt-0.5 size-4 shrink-0 text-info" aria-hidden />{typeof reason === "string" ? tx(reason) : reason}</p>
     </div>
   )
 }
@@ -549,7 +577,16 @@ export function Copy({ text }: { text: string }) {
   )
 }
 
-export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: string }[]; value: string; onChange: (id: string) => void }) {
+/** `line`: underlined page sections, as the sub-pages under a page title; otherwise a segmented control. */
+export function Tabs({ tabs, value, onChange, line }: { tabs: { id: string; label: string }[]; value: string; onChange: (id: string) => void; line?: boolean }) {
+  if (line) return (
+    <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-line">
+      {tabs.map((tab) => (
+        <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} onClick={() => onChange(tab.id)}
+          className={`-mb-px shrink-0 border-b-2 px-3 pb-2 pt-1 whitespace-nowrap ${tab.id === value ? "border-accent text-fg" : "border-transparent text-fg2 hover:text-fg"}`}>{t(tab.label)}</button>
+      ))}
+    </div>
+  )
   return (
     <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-control border border-line2 bg-bg p-0.5">
       {tabs.map((tab) => (

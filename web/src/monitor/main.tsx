@@ -1,5 +1,5 @@
 import "../ui/tokens.css"
-import { ArrowPathIcon, BellIcon, BoltIcon, ChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, BeakerIcon, BellIcon, BoltIcon, ChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
 import { App, Link, mount, type NavConfig } from "../ui/shell"
@@ -17,6 +17,11 @@ import { Charts } from "./charts"
 import { Updates } from "./updates"
 import { ServiceDetail, ServicesPage } from "./services"
 import { Settings } from "./settings"
+import { lazy, Suspense } from "react"
+
+// The simulator's page exists in the Vite dev server only: in a build, DEV is false and the
+// import goes away with it.
+const DevSimulator = import.meta.env.DEV ? lazy(() => import("./dev")) : null
 
 function route(path: string) {
   if (path === "/") return <Overview />
@@ -40,6 +45,7 @@ function route(path: string) {
   if (path.startsWith("/pages/")) return <PageEditor key={path} id={path.slice(7)} />
   if (path === "/settings") return <Settings />
   if (path === "/search") return <SearchPage />
+  if (DevSimulator && path === "/dev") return <Suspense><DevSimulator /></Suspense>
   return <p className="text-fg2">{t("Page not found.")}</p>
 }
 
@@ -56,7 +62,8 @@ function useNav(): NavConfig {
         { to: "/hosts", label: "Hosts", icon: ServerStackIcon, sub: [{ to: "/containers", label: "Containers" }, { to: "/storage", label: "Storage" }, { to: "/network", label: "Network" }] },
         { to: "/charts", label: "Charts", icon: ChartBarIcon },
         { to: "/map", label: "Map", icon: MapIcon },
-        { to: "/services", label: "Services", icon: QueueListIcon, sub: [{ to: "/pages", label: "Status pages" }] },
+        { to: "/services", label: "Services", icon: QueueListIcon },
+        { to: "/pages", label: "Status pages", icon: PresentationChartBarIcon },
         { to: "/power", label: "Power use", icon: BoltIcon },
       ] },
       { label: "Operations", items: [
@@ -64,6 +71,7 @@ function useNav(): NavConfig {
         { to: "/updates", label: "Updates", icon: ArrowPathIcon, badge: data?.hosts_to_update || undefined, sub: [{ to: "/pipelines", label: "Pipelines" }] },
         { to: "/logs", label: "Logs", icon: CommandLineIcon },
       ] },
+      ...(DevSimulator ? [{ label: "Development", items: [{ to: "/dev", label: "Simulator", icon: BeakerIcon }] }] : []),
     ],
     footer: data && (
       <div className="flex items-center gap-4 text-xs">

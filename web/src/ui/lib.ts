@@ -127,6 +127,8 @@ export function sharedGet<T = any>(path: string): Promise<T> {
 export function useLoad<T = any>(path: string | null, load: () => Promise<T>, opts: { poll?: boolean; every?: number } = {}) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState<string>()
+  // The HTTP status of the last error: 501 is a part of Nyx too old for what was asked.
+  const [status, setStatus] = useState<number>()
   const [updated, setUpdated] = useState<Date>()
   const refresh = useRefresh()
   const ms = opts.every ?? refresh
@@ -139,9 +141,9 @@ export function useLoad<T = any>(path: string | null, load: () => Promise<T>, op
     if (!path) return
     try {
       const d = await loader.current()
-      if (live.current === path) { setData(d); setError(undefined); setUpdated(new Date()) }
+      if (live.current === path) { setData(d); setError(undefined); setStatus(undefined); setUpdated(new Date()) }
     } catch (e) {
-      if (live.current === path) setError((e as Error).message)
+      if (live.current === path) { setError((e as Error).message); setStatus(e instanceof ApiError ? e.status : undefined) }
       if (e instanceof ApiError && e.status === 401) dispatchEvent(new Event(AUTH_LOST))
     }
   }, [path])
@@ -165,8 +167,23 @@ export function useLoad<T = any>(path: string | null, load: () => Promise<T>, op
     }
   }, [reload, opts.poll])
 
-  return { data, error, reload, updated }
+  return { data, error, status, reload, updated }
 }
+
+/** Whether `version` is newer than `than`, by release number only: a 1.4.1 beta counts as 1.4.1. */
+export function newerThan(version: string, than: string) {
+  const n = (v: string) => (v.match(/\d+/g) ?? []).slice(0, 3).map(Number)
+  const a = n(version), b = n(than)
+  if (!a.length) return false
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
+  return false
+}
+
+/** An answer the manager could not get because the linked monitor runs an older version. */
+export const MONITOR_TOO_OLD = 501
+export const OLD_MONITOR = "The linked monitor runs an older version than this manager and cannot give this yet: update the monitor."
+/** Why an answer from the monitor is missing, when the monitor is too old to give it. */
+export const tooOld = (...qs: { status?: number }[]) => (qs.some((q) => q.status === MONITOR_TOO_OLD) ? OLD_MONITOR : undefined)
 
 const onConnectivity = (l: () => void) => {
   addEventListener("online", l); addEventListener("offline", l)

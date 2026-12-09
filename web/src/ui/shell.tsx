@@ -21,6 +21,8 @@ export function Link({ to, className, children, ...p }: { to: string; className?
 
 /** `quiet`: the badge is a plain count, not a problem to look at. */
 export interface NavItem { to: string; label: string; icon: Icon; badge?: number; quiet?: boolean
+  /** The entry's own tab among `sub`, when the menu's label covers them all. */
+  page?: string
   /** Pages merged under this entry: each shows a row of tabs over them all, and keeps the entry lit. */
   sub?: { to: string; label: string }[] }
 export interface NavConfig {
@@ -241,14 +243,15 @@ function RefreshControl({ onRefresh }: { onRefresh?: () => void }) {
 }
 
 /** Strings are translated; pass an element for a name, such as a host's, that must show as typed. */
-export function PageHeader({ title, crumbs: given, subtitle, actions, variables, onRefresh }: { title: ReactNode; crumbs?: { label: ReactNode; to?: string }[]; subtitle?: ReactNode; actions?: ReactNode; variables?: ReactNode; onRefresh?: () => void }) {
+/** `banner` spans the page under the title and buttons, such as the state of the whole lab. */
+export function PageHeader({ title, crumbs: given, subtitle, banner, actions, variables, onRefresh }: { title: ReactNode; crumbs?: { label: ReactNode; to?: string }[]; subtitle?: ReactNode; banner?: ReactNode; actions?: ReactNode; variables?: ReactNode; onRefresh?: () => void }) {
   const nav = useContext(NavContext)
   const path = usePath()
   // As in GLPI, every page says where it sits: Home > its menu group > the page.
   const group = nav?.groups.find((g) => g.items.some((i) => i.to !== "/" && covers(path, i)))
   const merged = group?.items.find((i) => i.sub && covers(path, i))
   // Only on the lists themselves: a record's page has its own tabs.
-  const pages = merged && (path === merged.to || merged.sub!.some((p) => p.to === path)) ? [{ to: merged.to, label: merged.label }, ...merged.sub!] : []
+  const pages = merged && (path === merged.to || merged.sub!.some((p) => p.to === path)) ? [{ to: merged.to, label: merged.page ?? merged.label }, ...merged.sub!] : []
   const here = path
   const crumbs: { label: ReactNode; to?: string }[] | undefined = given ? [...(group ? [{ label: group.label }] : []), ...given] : group && path !== "/" ? [{ label: group.label }] : undefined
   const tr = (v: ReactNode) => (typeof v === "string" ? t(v) : v)
@@ -275,6 +278,7 @@ export function PageHeader({ title, crumbs: given, subtitle, actions, variables,
           {onRefresh && <RefreshControl onRefresh={onRefresh} />}
         </div>
       </div>
+      {banner && <div className="mt-4">{banner}</div>}
       {pages.length > 0 && (
         <nav aria-label={t(merged!.label)} className="mt-3 flex gap-1 overflow-x-auto border-b border-line">
           {pages.map((p) => (

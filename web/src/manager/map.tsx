@@ -4,11 +4,13 @@ import { MapControls, matches, useFullscreen, usePanZoom } from "../ui/canvas"
 import { Button, Check, Empty, IconButton, Input, Panel, Select, Stat, Status, Table, Td, Tabs, ask } from "../ui/components"
 import { t } from "../ui/i18n"
 import { GroupedView, MAP_VIEWS, TreeView, type ViewNode } from "../ui/mapviews"
-import { api, download, useApi, useStored } from "../ui/lib"
+import { api, download, OLD_MONITOR, tooOld, useApi, useStored } from "../ui/lib"
 import { ProxmoxIcon } from "../ui/brand-icons"
 import { Link, PageHeader } from "../ui/shell"
 import { ShareButton } from "./records"
-import { arrange, curve, type Flow, flows, frame, GEAR, H, type Live, liveOf, PAD, parents, rate, treeMid, treePath, W } from "./map-layout"
+import { arrange, curve, type Flow, flows, frame, GEAR, H, type Live, liveOf, PAD, parents, rate, separate, treeMid, treePath, W } from "./map-layout"
+import { DnsTopologyLoaded } from "./dns-topology"
+import { exportGif, exportImage, exportSvg } from "./map-image"
 
 const TYPE_ICONS: Record<string, any> = { internet: GlobeAltIcon, router: SignalIcon, firewall: ShieldCheckIcon, switch: ArrowsRightLeftIcon, ap: WifiIcon, server: ServerIcon, proxmox: ProxmoxIcon, physical: ServerIcon, nas: CircleStackIcon, vm: ComputerDesktopIcon, lxc: CubeIcon, docker: CubeTransparentIcon, vps: CloudArrowUpIcon, cloud: CloudIcon, iot: CpuChipIcon }
 export const TYPE_LABELS: Record<string, string> = { internet: "Internet", router: "Router", firewall: "Firewall", switch: "Switch", ap: "Access point", server: "Server", proxmox: "Proxmox", physical: "Physical", nas: "NAS", vm: "Virtual machine", lxc: "LXC container", docker: "Docker", vps: "VPS", cloud: "Cloud service", iot: "IoT device", other: "Other" }
@@ -26,6 +28,8 @@ export const LINK_KINDS: Record<string, { label: string; className: string; dash
 /** Zone colours, as theme colours. */
 const ZONE_COLORS: Record<string, [string, string]> = { blue: ["Blue", "info"], green: ["Green", "ok"], yellow: ["Yellow", "warn"], red: ["Red", "crit"], orange: ["Orange", "accent"], grey: ["Grey", "fg3"] }
 const fit = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+/** Made in the browser from the diagram as drawn: live traffic, states and the moving streams in the GIF. */
+const IMAGES = [["png", "PNG"], ["jpeg", "JPEG"], ["gif", "GIF"]] as const
 const FORMATS = [["svg", "SVG"], ["drawio", "draw.io"], ["mermaid", "Mermaid"], ["dot", "Graphviz"], ["json", "JSON"]]
 const snap = (v: number) => Math.round(v / 8) * 8 // on the 8 px grid, so cards line up
 
@@ -64,13 +68,14 @@ function Cut({ at, className }: { at: { x: number; y: number }; className: strin
   )
 }
 
-/** Dots running along a link: what the device at its end receives, toward it, and what it sends, away. Faster and thicker as the traffic grows. */
+/** Short dashes running along a link: what the device at its end receives, toward it, and what it sends, away. Faster and a little thicker as the traffic grows; the two ways run half a dash apart, so they never sit on one another. */
 function Streams({ d, forward, f }: { d: string; forward: boolean; f: Flow }) {
-  return <>{([["rx", forward, "stroke-info"], ["tx", !forward, "stroke-ok"]] as const).map(([k, fwd, cls]) => {
+  return <>{([["rx", forward, "stroke-info", 0], ["tx", !forward, "stroke-ok", 0.5]] as const).map(([k, fwd, cls, lag]) => {
     const bits = f[k] * 8
     if (bits < 1000) return null
     const lg = Math.log10(bits)
-    return <path key={k} d={d} fill="none" strokeLinecap="round" strokeWidth={1.5 + Math.min(4, lg / 2.5)} strokeDasharray="0.5 23.5" className={`pointer-events-none ${cls} ${fwd ? "map-stream" : "map-stream-back"}`} style={{ "--flow": `${Math.max(0.35, 3 - 0.3 * lg).toFixed(2)}s` } as React.CSSProperties} />
+    const s = Math.max(0.35, 3 - 0.3 * lg)
+    return <path key={k} d={d} fill="none" strokeLinecap="round" strokeWidth={1.5 + Math.min(1.5, lg / 6)} strokeDasharray="5 19" className={`pointer-events-none ${cls} ${fwd ? "map-stream" : "map-stream-back"}`} style={{ "--flow": `${s.toFixed(2)}s`, animationDelay: `${(-lag * s).toFixed(2)}s` } as React.CSSProperties} />
   })}</>
 }
 
@@ -109,7 +114,18 @@ export function NetworkMap() {
   // Polled like every live page; `null` without a linked monitor.
   const traffic = useApi<any[] | null>(liveOn ? "/api/monitor/traffic" : null)
 
-  const list: any[] = (nodes.data?.items ?? []).map((n: any) => ({ ...n, ...moved[n.id] }))
+  const [dnsOn, setDnsOn] = useStored("nyx.map.dns", false)
+  const [making, setMaking] = useState("")
+  /** A PNG, JPEG or animated GIF of the whole map, whatever the zoom. */
+  const picture = async (f: "svg" | "png" | "jpeg" | "gif", label: string) => {
+    if (!svg.current || !inner.current) return
+    setMaking(label)
+    try { await (f === "gif" ? exportGif(svg.current, inner.current) : f === "svg" ? exportSvg(svg.current, inner.current) : exportImage(svg.current, inner.current, f)); setNote("") } catch (e) { setNote((e as Error).message) }
+    setMaking("")
+  }
+  const dns = useApi<any>(dnsOn ? "/api/c/dns_records?perPage=500" : null, { poll: false })
+  // Cards that landed on one another are drawn apart, so that none hides another.
+  const list: any[] = separate((nodes.data?.items ?? []).map((n: any) => ({ ...n, ...moved[n.id] })), drag.current?.id)
   const areas: any[] = (zones.data?.items ?? []).map((z: any) => { const s = { ...z, ...shaped[z.id] }; return { ...s, w: s.w || 320, h: s.h || 200 } })
   const byId = Object.fromEntries(list.map((n) => [n.id, n]))
   // Kept on the VPN page, and drawn here when both ends are devices of this map.
@@ -137,6 +153,13 @@ export function NetworkMap() {
   // A hovered device brings forward what it is linked to, and its host or guests.
   const near = hover ? new Set([hover, ...allLinks.flatMap((l: any) => (l.source === hover ? [l.target] : l.target === hover ? [l.source] : []))]) : null
   const lit = (id: string) => (near ? near.has(id) : found ? found.includes(id) : true)
+  // The DNS names of each card: records for its address, and the CNAMEs that lead to them.
+  const dnsNames = (ip?: string): string[] => {
+    if (!dnsOn || !ip) return []
+    const recs: any[] = dns.data?.items ?? []
+    const direct = recs.filter((r) => r.value === ip && (r.type === "A" || r.type === "AAAA" || !r.type)).map((r) => r.name)
+    return [...direct, ...recs.filter((r) => r.type === "CNAME" && direct.includes(r.value)).map((r) => r.name)]
+  }
   const at = (p: { x: number; y: number }) => list.find((n) => p.x >= n.x && p.x <= n.x + W && p.y >= n.y && p.y <= n.y + H)
   const selNode = sel && "node" in sel ? byId[sel.node] : undefined
   const selLink = sel && "link" in sel ? allLinks.find((l) => l.id === sel.link) : undefined
@@ -386,7 +409,7 @@ export function NetworkMap() {
             const d = treePath(p, c)
             return (
               <g key={l.id} opacity={lit(a.id) && lit(b.id) ? 1 : 0.15}>
-                <path d={d} fill="none" className={on ? "stroke-accent" : cut(l) ? "stroke-crit" : "stroke-line2"} strokeWidth={on || cut(l) ? 2 : 1} strokeDasharray={cut(l) ? "5 4" : undefined} />
+                <path d={d} fill="none" strokeLinecap="round" strokeLinejoin="round" className={on ? "stroke-accent" : cut(l) ? "stroke-crit" : "stroke-line2"} strokeWidth={on || cut(l) ? 2 : 1.25} strokeDasharray={cut(l) ? "5 4" : undefined} />
                 {flow[l.id] && !cut(l) && <Streams d={d} forward={flow[l.id].to === c.id} f={flow[l.id]} />}
                 {cut(l) && <Cut at={treeMid(p, c)} className={warn} />}
               </g>
@@ -397,12 +420,12 @@ export function NetworkMap() {
           return (
             <g key={l.id} opacity={near ? (near.has(a.id) && near.has(b.id) && (a.id === hover || b.id === hover) ? 1 : 0.12) : found ? (lit(a.id) || lit(b.id) ? 1 : 0.2) : 1}>
               {on && <path d={c.d} fill="none" strokeWidth={6} className="stroke-accent/30" />}
-              <path d={c.d} fill="none" strokeWidth={cut(l) ? 2 : l.cable ? 1.5 : k.width ?? 1.5} className={cut(l) ? "stroke-crit" : l.cable ? "stroke-fg3" : k.className} strokeDasharray={cut(l) ? "5 4" : l.cable ? undefined : k.dash} />
+              <path d={c.d} fill="none" strokeLinecap="round" strokeWidth={cut(l) ? 2 : l.cable ? 1.5 : k.width ?? 1.5} className={cut(l) ? "stroke-crit" : l.cable ? "stroke-fg3" : k.className} strokeDasharray={cut(l) ? "5 4" : l.cable ? undefined : k.dash} />
               {cut(l) && <Cut at={{ x: c.mx, y: c.my }} className={warn} />}
               {flow[l.id] && !cut(l) && <Streams d={c.d} forward={flow[l.id].to === (c.fromB ? a.id : b.id)} f={flow[l.id]} />}
               <path d={c.d} fill="none" stroke="transparent" strokeWidth={12} className="cursor-pointer" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSel({ link: l.id })}><title>{`${t(l.cable ? "Cable" : k.label)}${l.label ? ` · ${l.label}` : ""}${cut(l) ? ` · ${t("Link down")}` : ""}`}</title></path>
               {l.label && <text x={c.mx} y={c.my - 6} textAnchor="middle" className="pointer-events-none fill-fg2 text-xs" stroke="var(--color-surface)" strokeWidth={3} paintOrder="stroke">{l.label}</text>}
-              {flow[l.id] && <text x={c.mx} y={c.my + (l.label ? 10 : 4)} textAnchor="middle" className="pointer-events-none fill-fg text-[11px] font-medium tabular-nums" stroke="var(--color-surface)" strokeWidth={3} paintOrder="stroke">{flowText(flow[l.id])}</text>}
+              {flow[l.id] && (on || (hover && (a.id === hover || b.id === hover)) || (GEAR.includes(a.type) && GEAR.includes(b.type))) && <text x={c.mx} y={c.my + (l.label ? 10 : 4)} textAnchor="middle" className="pointer-events-none fill-fg text-[11px] font-medium tabular-nums" stroke="var(--color-surface)" strokeWidth={3} paintOrder="stroke">{flowText(flow[l.id])}</text>}
             </g>
           )
         })}
@@ -411,6 +434,7 @@ export function NetworkMap() {
           const I = TYPE_ICONS[n.type] ?? CubeIcon
           const host = hosts.includes(n), on = selNode?.id === n.id
           const lv = live[n.id], moving = lv && lv.state !== "off" && lv.rx + lv.tx > 0
+          const names = dnsNames(n.ip)
           return (
             <g key={n.id} transform={`translate(${n.x} ${n.y})`} opacity={lit(n.id) ? 1 : 0.25} className="group cursor-grab touch-none transition-opacity" onPointerDown={(e) => down(e, n)} onPointerMove={move} onPointerUp={up}
               onPointerEnter={() => !drag.current && !wire && setHover(n.id)} onPointerLeave={() => setHover(undefined)}>
@@ -424,7 +448,8 @@ export function NetworkMap() {
                 <I x={16} y={16} width={20} height={20} />
               </g>
               <text x={52} y={n.ip || moving ? 23 : 31} className="fill-fg text-[13px] font-medium">{fit(n.name, 16)}</text>
-              {moving ? <text x={52} y={40} className="fill-fg2 text-[11px] tabular-nums">{flowText(lv)}</text> : n.ip && <text x={52} y={40} className="fill-fg3 font-mono text-[11px]">{n.ip}</text>}
+              {names.length ? <text x={52} y={40} className="fill-accent font-mono text-[11px]">{fit(names[0], names.length > 1 ? 15 : 19)}{names.length > 1 ? ` +${names.length - 1}` : ""}<title>{names.join(", ")}</title></text>
+                : moving ? <text x={52} y={40} className="fill-fg2 text-[11px] tabular-nums">{flowText(lv)}</text> : n.ip && <text x={52} y={40} className="fill-fg3 font-mono text-[11px]">{n.ip}</text>}
               <circle cx={W} cy={H / 2} r={6} className={`cursor-crosshair fill-surface stroke-accent ${on ? "" : "opacity-0 group-hover:opacity-100"}`} onPointerDown={(e) => { e.stopPropagation(); svg.current!.setPointerCapture(e.pointerId); setHover(undefined); setWire({ from: n.id, ...toSvg(e) }) }}><title>{t("Drag onto another device to link them")}</title></circle>
             </g>
           )
@@ -441,7 +466,13 @@ export function NetworkMap() {
         <details className="relative">
           <summary className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-control border border-line2 px-4 text-fg2 hover:text-fg max-sm:h-11"><ArrowDownTrayIcon className="size-5" aria-hidden />{t("Export")}</summary>
           <div className="absolute right-0 z-30 mt-1 flex w-44 flex-col rounded-panel border border-line2 bg-surface p-1 shadow-lg">
-            {FORMATS.map(([f, label]) => <button key={f} type="button" className="h-9 rounded-control px-3 text-left hover:bg-raised" onClick={() => download(`/api/map/export/${f}`)}>{label}</button>)}
+            {IMAGES.map(([f, label]) => (
+              <button key={f} type="button" disabled={!!making || view !== "diagram"} title={view !== "diagram" ? t("Open the diagram to export it as an image.") : undefined}
+                className="h-9 rounded-control px-3 text-left hover:bg-raised disabled:text-fg3 disabled:hover:bg-transparent" onClick={() => picture(f, label)}>{making === label ? t("Making {what}…", { what: label }) : label}</button>
+            ))}
+            <hr className="my-1 border-line" />
+            {/* On the diagram, the SVG is the map as drawn; elsewhere the server draws it from the saved places. */}
+            {FORMATS.map(([f, label]) => <button key={f} type="button" disabled={!!making} className="h-9 rounded-control px-3 text-left hover:bg-raised disabled:text-fg3" onClick={() => f === "svg" && view === "diagram" ? picture("svg", label) : download(`/api/map/export/${f}`)}>{making === label ? t("Making {what}…", { what: label }) : label}</button>)}
           </div>
         </details>
         <ShareButton coll="map" label={t("Network map")} />
@@ -450,7 +481,7 @@ export function NetworkMap() {
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">
           {view === "diagram" && <MapControls zoom={zoom} full={full} query={query} onQuery={setQuery} found={found?.length}
             onFind={() => { const n = byId[found?.[0] ?? ""]; if (n) { zoom.focus({ x: n.x + W / 2, y: n.y + H / 2 }); setSel({ node: n.id }) } }} />}
-          <Tabs tabs={MAP_VIEWS} value={view} onChange={setView} />
+          <Tabs tabs={[...MAP_VIEWS, { id: "dns", label: "DNS" }]} value={view} onChange={setView} />
           {view === "diagram" && <Button onClick={addZone}><RectangleGroupIcon className="size-5" aria-hidden />{t("Add zone")}</Button>}
         </div>
         <div className="relative flex min-h-0 flex-1">
@@ -476,7 +507,7 @@ export function NetworkMap() {
             </nav>
           )}
           <div className="relative min-w-0 flex-1">
-            {view === "tree" ? <div className="h-full overflow-auto p-2"><TreeView nodes={viewNodes} icons={icons} /></div> : view === "groups" ? <div className="h-full overflow-auto p-2"><GroupedView nodes={viewNodes} icons={icons} /></div> : canvas}
+            {view === "dns" ? <div className="h-full w-full overflow-auto p-4"><DnsTopologyLoaded /></div> : view === "tree" ? <div className="h-full overflow-auto p-2"><TreeView nodes={viewNodes} icons={icons} /></div> : view === "groups" ? <div className="h-full overflow-auto p-2"><GroupedView nodes={viewNodes} icons={icons} /></div> : canvas}
             {view === "diagram" && list.length === 0 && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
                 <div className="pointer-events-auto max-w-sm rounded-panel border border-line bg-surface p-5 text-center">
@@ -491,10 +522,11 @@ export function NetworkMap() {
         {view === "diagram" && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg2">
+              <Check label="DNS names" checked={dnsOn} onChange={(e) => setDnsOn(e.target.checked)} />
               <Check label="Live traffic" checked={liveOn} onChange={(e) => setLiveOn(e.target.checked)} />
               {liveOn && <Check label="Blink on trouble" checked={blink} onChange={(e) => setBlink(e.target.checked)} />}
               {liveOn && traffic.data === null && <span className="text-fg3">{t("Link a monitor in Settings to see the traffic.")}</span>}
-              {liveOn && traffic.error && <span className="text-crit">{traffic.error}</span>}
+              {liveOn && traffic.error && (tooOld(traffic) ? <span className="text-fg2">{t(OLD_MONITOR)}</span> : <span className="text-crit">{traffic.error}</span>)}
               {liveOn && traffic.data && <>
                 <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-info" />{t("Received")}</span>
                 <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-ok" />{t("Sent")}</span>

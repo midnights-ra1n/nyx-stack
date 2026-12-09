@@ -14,10 +14,6 @@ fn quoted(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-fn name_of<'a>(nodes: &'a [Value], id: &str) -> Option<&'a Value> {
-    nodes.iter().find(|n| s(n, "id") == id)
-}
-
 /// Map devices for the inventory, as `(name, type, address, runs on)`. Docker services, passive
 /// gear and devices on a shelf (spare or retired) stay off the map: they are on no network.
 pub fn from_inventory(hardware: &[Value], virtual_assets: &[Value]) -> Vec<(String, &'static str, String, String)> {
@@ -71,9 +67,11 @@ fn is_vpn(l: &Value) -> bool {
     l["kind"] == "vpn"
 }
 
-const W: f64 = 140.0;
-const H: f64 = 56.0;
-
+/// The size of a card, as the manager's map draws it.
+const W: f64 = 176.0;
+const H: f64 = 52.0;
+/// One row of cards and the gap below it.
+const ROW: f64 = H + 14.0;
 /// The colours zones can take on the map, as the exports draw them.
 fn zone_color(z: &Value) -> &'static str {
     match s(z, "color") {
@@ -91,33 +89,90 @@ fn zone_box(z: &Value) -> (f64, f64, f64, f64) {
     (n("x"), n("y"), n("w").max(40.0), n("h").max(40.0))
 }
 
-pub fn svg(nodes: &[Value], links: &[Value], zones: &[Value]) -> String {
+/// Where each node is drawn: as saved, but a card that would land on another goes down a row
+/// at a time, as on the map, so that none hides another.
+fn placed(nodes: &[Value]) -> Vec<(f64, f64)> {
     let xy = |n: &Value| (n["x"].as_f64().unwrap_or(0.0), n["y"].as_f64().unwrap_or(0.0));
-    let ends = zones.iter().map(|z| { let (x, y, w, h) = zone_box(z); (x + w - W, y + h - H) });
-    let right = nodes.iter().map(xy).chain(ends.clone()).map(|p| p.0).fold(0.0, f64::max) + W + 40.0;
-    let bottom = nodes.iter().map(xy).chain(ends).map(|p| p.1).fold(0.0, f64::max) + H + 40.0;
-    let mut out = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{right}" height="{bottom}" viewBox="0 0 {right} {bottom}" font-family="Ubuntu, sans-serif"><rect width="100%" height="100%" fill="#141a22"/>"##);
+    let mut order: Vec<usize> = (0..nodes.len()).collect();
+    order.sort_by(|&a, &b| { let (pa, pb) = (xy(&nodes[a]), xy(&nodes[b])); pa.1.total_cmp(&pb.1).then(pa.0.total_cmp(&pb.0)) });
+    let mut at = vec![(0.0, 0.0); nodes.len()];
+    let mut taken: Vec<(f64, f64)> = vec![];
+    for i in order {
+        let mut p = xy(&nodes[i]);
+        while taken.iter().any(|q| (q.0 - p.0).abs() < W && (q.1 - p.1).abs() < H + 4.0) {
+            p.1 += ROW;
+        }
+        taken.push(p);
+        at[i] = p;
+    }
+    at
+}
+
+/// A link between two cards, as the map draws it: an arc over the row between neighbours,
+/// else an S from the bottom of the upper card to the top of the lower one. With its middle.
+fn curve((ax, ay): (f64, f64), (bx, by): (f64, f64)) -> (String, f64, f64) {
+    let (x1, x2) = (ax + W / 2.0, bx + W / 2.0);
+    if (ay - by).abs() < H {
+        let lift = (24.0 + (x2 - x1).abs() * 0.12).min(64.0);
+        let top = ay.min(by) - lift;
+        return (format!("M{x1} {ay}C{x1} {top} {x2} {top} {x2} {by}"), (x1 + x2) / 2.0, top + lift * 0.25);
+    }
+    let ((sx, sy), (ex, ey)) = if ay < by { ((x1, ay + H), (x2, by)) } else { ((x2, by + H), (x1, ay)) };
+    let mid = (sy + ey) / 2.0;
+    (format!("M{sx} {sy}C{sx} {mid} {ex} {mid} {ex} {ey}"), (sx + ex) / 2.0, mid)
+}
+
+/// The Ubuntu font the interface uses, from the files built into the manager, as CSS rules:
+/// the SVG then shows the same letters anywhere, offline. Empty when the build has none.
+fn embedded_font() -> String {
+    use base64::Engine;
+    let mut css = String::new();
+    for weight in ["400", "500"] {
+        let prefix = format!("assets/ubuntu-latin-{weight}-normal");
+        let Some(name) = crate::Ui::iter().find(|f| f.starts_with(&prefix) && f.ends_with(".woff2")) else { continue };
+        let Some(file) = crate::Ui::get(&name) else { continue };
+        let data = base64::engine::general_purpose::STANDARD.encode(file.data);
+        css += &format!("@font-face{{font-family:Ubuntu;font-weight:{weight};src:url(data:font/woff2;base64,{data}) format(\"woff2\")}}");
+    }
+    css
+}
+
+pub fn svg(nodes: &[Value], links: &[Value], zones: &[Value]) -> String {
+    const PAD: f64 = 48.0;
+    let at = placed(nodes);
+    let pos = |id: &str| nodes.iter().position(|n| s(n, "id") == id).map(|i| at[i]);
+    let corners = zones.iter().flat_map(|z| { let (x, y, w, h) = zone_box(z); [(x, y), (x + w - W, y + h - H)] });
+    let all: Vec<(f64, f64)> = at.iter().copied().chain(corners).collect();
+    let (left, top) = all.iter().fold((0.0_f64, 0.0_f64), |(l, t), p| (l.min(p.0), t.min(p.1)));
+    let right = all.iter().map(|p| p.0).fold(0.0, f64::max) + W;
+    let bottom = all.iter().map(|p| p.1).fold(0.0, f64::max) + H;
+    // More room on top: the arcs between neighbours of the first row rise up to 64 above it.
+    let (x0, y0, w, h) = (left - PAD, top - PAD - 40.0, right - left + 2.0 * PAD, bottom - top + 2.0 * PAD + 40.0);
+    let mut out = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x0} {y0} {w} {h}" font-family="Ubuntu, system-ui, sans-serif"><style>{}</style><rect x="{x0}" y="{y0}" width="{w}" height="{h}" fill="#141a22"/>"##,
+        embedded_font()
+    );
     for z in zones {
         let ((x, y, w, h), c) = (zone_box(z), zone_color(z));
-        out += &format!(r##"<rect x="{}" y="{}" width="{w}" height="{h}" rx="14" fill="{c}" fill-opacity="0.08" stroke="{c}" stroke-opacity="0.6" stroke-dasharray="6 4"/><text x="{}" y="{}" font-size="13" fill="{c}">{}</text>"##,
-            x + 20.0, y + 20.0, x + 32.0, y + 40.0, xml(s(z, "name")));
+        out += &format!(r##"<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="{c}" fill-opacity="0.06" stroke="{c}" stroke-opacity="0.55" stroke-dasharray="6 4"/><text x="{}" y="{}" font-size="13" font-weight="500" fill="{c}">{}</text>"##,
+            x + 14.0, y - 8.0, xml(s(z, "name")));
     }
     for l in links {
-        if let (Some(a), Some(b)) = (name_of(nodes, s(l, "source")), name_of(nodes, s(l, "target"))) {
-            let ((ax, ay), (bx, by)) = (xy(a), xy(b));
-            let (x1, y1, x2, y2) = (ax + W / 2.0 + 20.0, ay + H / 2.0 + 20.0, bx + W / 2.0 + 20.0, by + H / 2.0 + 20.0);
-            let dash = if is_vpn(l) { r#" stroke-dasharray="6 4""# } else { "" };
-            out += &format!(r##"<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="#6e7d8f"{dash}/>"##);
-            if !s(l, "label").is_empty() {
-                out += &format!(r##"<text x="{}" y="{}" font-size="12" fill="#9aa6b5" text-anchor="middle">{}</text>"##, (x1 + x2) / 2.0, (y1 + y2) / 2.0 - 4.0, xml(s(l, "label")));
-            }
+        let (Some(a), Some(b)) = (pos(s(l, "source")), pos(s(l, "target"))) else { continue };
+        let (d, mx, my) = curve(a, b);
+        let (color, dash) = if is_vpn(l) { ("#f08a4b", r#" stroke-dasharray="6 5""#) } else if l["kind"] == "cable" { ("#8b98a8", "") } else { ("#5b6b7e", "") };
+        out += &format!(r##"<path d="{d}" fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round"{dash}/>"##);
+        if !s(l, "label").is_empty() {
+            out += &format!(r##"<text x="{mx}" y="{}" font-size="11" fill="#bcc6d2" text-anchor="middle" stroke="#141a22" stroke-width="4" paint-order="stroke">{}</text>"##, my - 6.0, xml(s(l, "label")));
         }
     }
-    for n in nodes {
-        let (x, y) = xy(n);
-        let (x, y) = (x + 20.0, y + 20.0);
-        out += &format!(r##"<rect x="{x}" y="{y}" width="{W}" height="{H}" rx="16" fill="#1b232d" stroke="#6e7d8f"/><text x="{}" y="{}" font-size="14" fill="#edf1f6" text-anchor="middle">{}</text><text x="{}" y="{}" font-size="12" fill="#bcc6d2" text-anchor="middle">{}</text>"##,
-            x + W / 2.0, y + 24.0, xml(s(n, "name")), x + W / 2.0, y + 42.0, xml(s(n, "ip")));
+    for (n, &(x, y)) in nodes.iter().zip(&at) {
+        let (name, ip) = (xml(s(n, "name")), xml(s(n, "ip")));
+        let name_y = if ip.is_empty() { y + H / 2.0 + 5.0 } else { y + 22.0 };
+        out += &format!(r##"<rect x="{x}" y="{y}" width="{W}" height="{H}" rx="10" fill="#1b232d" stroke="#2f3b4a"/><text x="{}" y="{name_y}" font-size="14" font-weight="500" fill="#edf1f6">{name}</text>"##, x + 14.0);
+        if !ip.is_empty() {
+            out += &format!(r##"<text x="{}" y="{}" font-size="11" font-family="ui-monospace, monospace" fill="#9aa6b5">{ip}</text>"##, x + 14.0, y + 39.0);
+        }
     }
     out + "</svg>"
 }
@@ -273,6 +328,18 @@ mod tests {
     #[test]
     fn svg_skips_links_to_deleted_nodes() {
         let (n, l) = data();
-        assert_eq!(svg(&n, &l, &[]).matches("<line").count(), 1);
+        assert_eq!(svg(&n, &l, &[]).matches("<path").count(), 1);
+    }
+
+    #[test]
+    fn cards_that_overlap_are_drawn_apart() {
+        let n = [json!({"id": "a", "x": 0, "y": 0}), json!({"id": "b", "x": 20, "y": 10}), json!({"id": "c", "x": 400, "y": 0})];
+        assert_eq!(placed(&n), vec![(0.0, 0.0), (20.0, 10.0 + ROW), (400.0, 0.0)]);
+    }
+
+    #[test]
+    fn the_font_goes_in_when_the_interface_is_built() {
+        let built = crate::Ui::iter().any(|f| f.ends_with(".woff2"));
+        assert_eq!(embedded_font().contains("font/woff2;base64,"), built);
     }
 }

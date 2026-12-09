@@ -108,7 +108,12 @@ async fn from_monitor(_: Session, State(app): State<Arc<App>>, Path(what): Path<
     if !["overview", "tempo", "pipelines", "hosts", "power", "power_days", "power_hours", "traffic"].contains(&what.as_str()) {
         return Err(ApiError::not_found());
     }
-    Ok(Json(link::get(&app, &what).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?.unwrap_or(Value::Null)))
+    let got = link::get(&app, &what).await.map_err(|e| match e.downcast_ref::<link::TooOld>() {
+        // 501 tells the page to show what is missing and why, not an error.
+        Some(old) => ApiError(axum::http::StatusCode::NOT_IMPLEMENTED, old.to_string()),
+        None => ApiError::bad_request(format!("{e:#}")),
+    })?;
+    Ok(Json(got.unwrap_or(Value::Null)))
 }
 
 #[derive(Deserialize)]

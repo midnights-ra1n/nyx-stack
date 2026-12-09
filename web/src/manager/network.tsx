@@ -1,10 +1,11 @@
-import { ArrowDownTrayIcon, ArrowPathIcon, CheckCircleIcon, PrinterIcon } from "@heroicons/react/24/outline"
+import { ArrowDownTrayIcon, ArrowPathIcon, CheckCircleIcon, ClipboardDocumentListIcon, PrinterIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, Panel, Select, Status, Table, Td, TextArea } from "../ui/components"
+import { Button, Empty, ErrorNote, Modal, Panel, Select, Skeleton, Status, Table, Td, TextArea } from "../ui/components"
 import { type Col, CrudPage, RecordForm } from "../ui/crud"
 import { t, tn } from "../ui/i18n"
 import { api, fmt, sortRows, useApi } from "../ui/lib"
 import { Link, PageHeader, Section } from "../ui/shell"
+import { DnsTopologyLoaded } from "./dns-topology"
 import { LabelSheet } from "./records"
 
 const TYPES = ["A", "AAAA", "CNAME", "PTR", "TXT", "MX", "SRV", "NS"]
@@ -43,7 +44,8 @@ export function parseHosts(text: string): { name: string; type: string; value: s
   return out
 }
 
-function HostsImport({ onDone }: { onDone: () => void }) {
+/** Records pasted from a DNS server's file, shown as a table before they are added. */
+function HostsImport({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
   const [text, setText] = useState("")
   const [source, setSource] = useState("Pi-hole")
   const [note, setNote] = useState("")
@@ -56,16 +58,23 @@ function HostsImport({ onDone }: { onDone: () => void }) {
     onDone()
   }
   return (
-    <Panel title={t("Paste local DNS entries")}>
+    <Modal title={t("Paste local DNS entries")} onClose={onClose} wide>
       <div className="flex flex-col gap-3">
-        <TextArea label="Entries" rows={5} value={text} onChange={(e) => setText(e.target.value)} hint="A hosts file or Pi-hole's custom.list (10.0.0.5 nas.lan), dnsmasq or AdGuard Home lines (address=/nas.lan/10.0.0.5)." />
+        <TextArea label="Entries" rows={5} className="font-mono" value={text} onChange={(e) => setText(e.target.value)} hint="A hosts file or Pi-hole's custom.list (10.0.0.5 nas.lan), dnsmasq or AdGuard Home lines (address=/nas.lan/10.0.0.5)." />
+        {found.length > 0 && (
+          <div className="max-h-60 overflow-y-auto rounded-box border border-line">
+            <Table head={["Name", "Type", "Value"]}>
+              {found.map((r) => <tr key={r.name + r.value}><Td mono>{r.name}</Td><Td>{r.type}</Td><Td mono className="text-fg2">{r.value}</Td></tr>)}
+            </Table>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-48"><Select label="Kept in" value={source} onChange={(e) => setSource(e.target.value)} options={["Pi-hole", "AdGuard Home", "dnsmasq", "Unbound", "Router", "Other"]} /></div>
           <Button variant="primary" disabled={!found.length} onClick={run}>{t("Add {n} records", { n: found.length })}</Button>
           <span role="status" className="text-fg2">{note}</span>
         </div>
       </div>
-    </Panel>
+    </Modal>
   )
 }
 
@@ -78,13 +87,13 @@ function DnsCheck({ records }: { records: any[] }) {
   const bad = (result ?? []).filter((r) => r.problems.length)
   const name = (id: string) => records.find((r) => r.id === id)
   return (
-    <Panel title={t("Check")} help="Resolves every A, AAAA and CNAME record with the manager's own resolver, and compares the addresses with the IPAM.">
+    <div className="flex flex-col gap-3" title={t("Resolves every A, AAAA and CNAME record with the manager's own resolver, and compares the addresses with the IPAM.")}>
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3"><Button onClick={run} disabled={busy}>{t(busy ? "Checking…" : "Check the records")}</Button>{result && !bad.length && <span className="inline-flex items-center gap-1 text-ok"><CheckCircleIcon className="size-5" aria-hidden />{t("Every record agrees.")}</span>}</div>
         <ErrorNote>{error}</ErrorNote>
         {bad.length > 0 && <ul className="flex flex-col gap-1.5">{bad.map((r) => <li key={r.id} className="flex items-baseline gap-2"><Status cell level="warn" label="" /><span className="font-mono text-[13px]">{name(r.id)?.name}</span><span className="text-fg2">{r.problems.map(tn).join(" · ")}</span></li>)}</ul>}
       </div>
-    </Panel>
+    </div>
   )
 }
 
@@ -97,7 +106,7 @@ function DnsSync({ last, onSynced }: { last?: { at?: string; report?: SyncRow[] 
   const run = async () => { setBusy(true); try { await api("/api/dns/sync", { method: "POST" }); setError(""); onSynced() } catch (e) { setError((e as Error).message) } setBusy(false) }
   const rows = last?.report ?? []
   return (
-    <Panel title={t("Sync")} help="Records kept in NextDNS follow its rewrites, both ways, every 5 minutes and after each change here. Set it up in Settings, Integrations.">
+    <div className="flex flex-col gap-3" title={t("Records kept in NextDNS follow its rewrites, both ways, every 5 minutes and after each change here. Set it up in Settings, Integrations.")}>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={run} disabled={busy}><ArrowPathIcon className={`size-5 ${busy ? "animate-spin" : ""}`} aria-hidden />{t(busy ? "Syncing…" : "Sync now")}</Button>
@@ -112,7 +121,7 @@ function DnsSync({ last, onSynced }: { last?: { at?: string; report?: SyncRow[] 
             {r.errors.map((e, i) => <span key={i} className="pl-5 text-[13px] text-warn">{tn(e)}</span>)}
           </li>))}</ul>}
       </div>
-    </Panel>
+    </div>
   )
 }
 
@@ -123,8 +132,18 @@ export function Dns() {
   const rows: any[] = data?.items ?? []
   // A change here reaches NextDNS and the proxies at once, not at the next round.
   const changed = () => { reload(); api("/api/dns/sync", { method: "POST" }).then(sync.reload, sync.reload) }
+  const [pasting, setPasting] = useState(false)
   return <CrudPage title={t("DNS records")} heading={t("DNS")} singular="DNS record" collection="dns_records" cols={DNS_COLS} defaults={{ type: "A" }} facet="type" importable onChanged={changed}
-    extra={<div className="grid items-start gap-4 xl:grid-cols-2"><DnsSync last={sync.data} onSynced={() => { sync.reload(); reload() }} /><DnsCheck records={rows} /><HostsImport onDone={changed} /></div>} />
+    actions={<Button onClick={() => setPasting(true)}><ClipboardDocumentListIcon className="size-5" aria-hidden />{t("Paste a hosts file")}</Button>}
+    extra={<>
+      {pasting && <HostsImport onDone={changed} onClose={() => setPasting(false)} />}
+      <Panel title={t("Topology")} help="Each record from the server that keeps it to what it points to: the machine holding the address, after the IPAM and the inventory, or the name a CNAME leads to. Also on the network map, under DNS.">
+        {data ? <DnsTopologyLoaded records={rows} /> : <Skeleton lines={5} />}
+      </Panel>
+      <Panel title={t("Sync and check")}>
+        <div className="grid items-start gap-6 lg:grid-cols-2"><DnsSync last={sync.data} onSynced={() => { sync.reload(); reload() }} /><DnsCheck records={rows} /></div>
+      </Panel>
+    </>} />
 }
 
 export const CABLE_COLORS: Record<string, string> = { Blue: "#2563eb", Yellow: "#eab308", Green: "#16a34a", Red: "#dc2626", Orange: "#ea580c", Purple: "#9333ea", Grey: "#6b7280", White: "#f3f4f6", Black: "#111827", Pink: "#db2777" }

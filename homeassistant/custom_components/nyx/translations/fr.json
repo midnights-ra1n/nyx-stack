@@ -28,8 +28,44 @@
   "options": {
     "step": {
       "init": {
-        "title": "Prises envoyées à Nyx",
-        "data": { "entities": "Prises à envoyer (capteurs de puissance)" }
+        "title": "Prises envoyées à Nyx, et le résumé",
+        "data": {
+          "entities": "Prises à envoyer (capteurs de puissance)",
+          "scan_minutes": "Lire le résumé toutes les"
+        },
+        "data_description": {
+          "scan_minutes": "À quelle fréquence Home Assistant demande à Nyx le résumé affiché par la carte Nyx. 5 minutes par défaut."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "État du homelab",
+        "state": {
+          "ok": "Sain",
+          "warn": "À surveiller",
+          "crit": "Critique"
+        }
+      },
+      "hosts_online": {
+        "name": "Hôtes en ligne"
+      },
+      "alerts": {
+        "name": "Alertes ouvertes"
+      },
+      "hosts_to_update": {
+        "name": "Hôtes à mettre à jour"
+      },
+      "probes_down": {
+        "name": "Services en panne"
+      },
+      "containers_running": {
+        "name": "Conteneurs actifs"
+      },
+      "availability_7d": {
+        "name": "Disponibilité (7 jours)"
       }
     }
   }

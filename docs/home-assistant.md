@@ -6,11 +6,18 @@ works, as long as Home Assistant has a power sensor for it: Meross (through
 [meross_lan](https://github.com/krahabb/meross_lan)), Shelly, TP-Link Tapo and Kasa, Zigbee or
 Z-Wave plugs, a whole-house meter.
 
+In return, it reads a **summary of the whole lab** from the monitor every five minutes
+(you choose how often) and shows it in Home Assistant: a few sensors, and the **Nyx card**
+for your dashboard. A summary, not metrics: the state of the lab, the hosts online, the
+open alerts, the hosts to update and the services down, with the few names worth reading.
+
 Nyx then shows each plug live on the monitor, keeps its history, and the
 [manager's costs](manager.md#costs) price what it used, with
 [EDF Tempo](integrations.md#edf-tempo) and off-peak hours when they apply.
 
 - [What it sends, and how often](#what-it-sends-and-how-often)
+- [The lab in Home Assistant](#the-lab-in-home-assistant)
+- [The Nyx card](#the-nyx-card)
 - [Requirements](#requirements)
 - [Install](#install)
 - [Set up](#set-up)
@@ -21,7 +28,7 @@ Nyx then shows each plug live on the monitor, keeps its history, and the
 - [How Nyx counts energy](#how-nyx-counts-energy)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
-- [Reference: the push API](#reference-the-push-api)
+- [Reference: the API](#reference-the-api)
 - [Development](#development)
 
 ## What it sends, and how often
@@ -48,8 +55,93 @@ The integration sends:
 - **every 30 seconds** in any case, because Home Assistant says nothing while a value holds
   still, and Nyx must keep counting.
 
-One request carries every plug. Nothing is kept on disk on the Home Assistant side, and no
-entity is created there.
+One request carries every plug. Nothing is kept on disk on the Home Assistant side.
+
+## The lab in Home Assistant
+
+Every **5 minutes** by default, the integration asks the monitor for a summary of the lab.
+Change it in **Configure**, **Read the summary every**: from 1 to 60 minutes. One small
+request; the monitor answers from memory, without reading its database.
+
+It makes one device, **Nyx**, with these sensors (named in Home Assistant's language):
+
+| Sensor | State | Attributes |
+| --- | --- | --- |
+| Lab status | `ok`, `warn` or `crit`: critical when a critical alert is open, to watch when any alert is | The whole summary, read by the [Nyx card](#the-nyx-card), and `url`, the monitor's address |
+| Hosts online | Hosts reporting now | `total`, `offline`: up to five hosts offline |
+| Open alerts | Alerts open now | `critical`, `problems`: up to five, critical first, then the newest |
+| Hosts to update | Hosts with updates waiting | `updating`: hosts whose update is running |
+| Services down | Probes failing now | `total`, `down`: up to five names |
+| Containers running | Docker containers running | `total` |
+| Availability (7 days) | Share of the probes' checks that passed over seven days, in % | |
+
+The attributes are kept out of Home Assistant's history: it records the states only, so the
+database does not grow with every list of names. A muted host is not listed offline.
+
+If the monitor cannot be reached, the sensors turn **unavailable** until it answers again;
+the plugs keep being sent all the same. A monitor older than the integration has no summary:
+the log says to update it.
+
+Use them in automations like any sensor, for example a notification on the phone when the
+lab turns critical:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.nyx_lab_status  # named after Home Assistant's language
+    to: crit
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: Homelab
+      message: "{{ state_attr('sensor.nyx_open_alerts', 'problems')[0].message }}"
+```
+
+## The Nyx card
+
+The integration brings its own dashboard card: there is no resource to add. After a
+restart, edit a dashboard, **Add card**, and search for **Nyx**. Or in YAML:
+
+```yaml
+type: custom:nyx-summary-card
+```
+
+It follows Home Assistant's colours and theme. What it shows is ticked in the card's editor,
+under **Show**; the card changes as you tick:
+
+| Part | Name in `show` | What it shows |
+| --- | --- | --- |
+| Large state banner | `banner` | A wide rounded block, green **All systems operational**, orange **Ongoing issues** or red **Critical issues ongoing**, with the number of open alerts. Its icon blinks on issues, twice as fast on critical ones; grey when Nyx cannot be reached. The same as on the monitor's overview and status pages |
+| Hosts | `hosts` | Hosts online out of all, with those offline |
+| Alerts | `alerts` | Open alerts, with the critical ones |
+| Updates | `updates` | Hosts with updates waiting, or updating |
+| Services | `services` | Probes up out of all, with those down |
+| Containers | `containers` | Containers running out of all, with those stopped |
+| Availability | `availability` | Share of the probes' checks that passed over seven days |
+| Problems to look at | `problems` | Up to five open alerts, critical first, or "Nothing to look at" |
+| Link to Nyx | `link` | Opens the monitor |
+
+Ticked to begin with: the banner, hosts, alerts, updates, services, problems and the link.
+Only the banner makes a large "all is well" sign for a wall tablet; only the tiles, a small
+card. Without the banner, the header shows the state as a small pill. A tap opens the Lab
+status sensor, with its history.
+
+The same in YAML:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `entity` | Found on its own | The Lab status sensor, when there are several monitors |
+| `title` | `Homelab` | The card's title. Empty, the card has no header |
+| `show` | See above | The parts to show, from the table above. Their order on the card stays the same |
+
+```yaml
+type: custom:nyx-summary-card
+title: ""
+show: [banner]
+```
+
+The card is in English or French, after Home Assistant's language. After an update of the
+integration, browsers take the new card on their own: its address carries the version.
 
 ## Requirements
 
@@ -145,7 +237,7 @@ by Nyx, or sent by Home Assistant.
 ## Change the plugs sent
 
 Home Assistant, **Settings, Devices and services, Nyx, Configure**: tick or untick power
-sensors and submit. The integration restarts with the new list. A plug that is no longer sent
+sensors, set how often the summary is read, and submit. The integration restarts with the new list. A plug that is no longer sent
 leaves the live view of the monitor after three minutes; its history stays.
 
 To change the address or the token, remove the integration and add it again.
@@ -184,8 +276,9 @@ from these samples.
 
 - **Home Assistant pushes; Nyx never reaches into Home Assistant.** No Home Assistant token or
   password is given to Nyx.
-- The Nyx token only allows sending plug readings: it cannot read anything from Nyx, nor
-  change any setting. Nyx keeps a hash of it, not the token.
+- The Nyx token only allows sending plug readings and reading the summary: counts, and the
+  names of hosts offline, services down and open alerts. It cannot read anything else from
+  Nyx, nor change any setting. Nyx keeps a hash of it, not the token.
 - Readings are checked on arrival: at most 500 plugs per request, names of at most 120
   characters, no negative, infinite or absurd values (more than 100 kW, 1 000 V, 500 A).
 - Use HTTPS when Home Assistant and Nyx are not on the same trusted network: the token
@@ -218,9 +311,9 @@ in the device's page.
 **The energy is too high or too low.** Check the unit of the energy sensor in Home
 Assistant: a sensor that says kWh but holds Wh is sent as it says.
 
-## Reference: the push API
+## Reference: the API
 
-The integration uses one call, which anything else can use too:
+The integration uses two calls, which anything else can use too. The first sends readings:
 
 ```http
 POST /api/integrations/power/push
@@ -234,13 +327,31 @@ Content-Type: application/json
 Nyx dates the readings itself, on arrival. The answer is `{"accepted": 1}`; `401` for a wrong
 token, `400` with a reason for invalid values. An empty list only checks the token. The token
 is created with `POST /api/integrations/power/token` (signed in), as the settings page does.
-See the [HTTP API](api.md).
+
+The second reads the summary, with the same token:
+
+```http
+GET /api/integrations/ha/summary
+Authorization: Bearer <token>
+```
+
+```json
+{"status": "warn", "hosts_online": 7, "hosts_total": 8, "hosts_offline": 1, "offline": ["pve2"],
+ "alerts": 1, "alerts_crit": 0, "problems": [{"severity": "warn", "message": "pve2 is offline"}],
+ "hosts_to_update": 3, "hosts_updating": 0, "probes_total": 12, "probes_down": 0, "down": [],
+ "containers_running": 24, "containers_total": 25, "availability_7d": 99.98, "cpu": 12.5, "mem": 40.1}
+```
+
+Lists hold at most five names. `availability_7d` is `null` without probes. `401` for a wrong
+token; a monitor older than this call answers `404`. See the [HTTP API](api.md).
 
 ## Development
 
 The integration lives in
 [`homeassistant/custom_components/nyx/`](../homeassistant/custom_components/nyx/). Units are
 converted in `units.py`, which imports nothing from Home Assistant, and `make test` checks it.
+The sensors are in `sensor.py`, and the card is one file with no build step,
+`nyx-summary-card.js`, that the integration serves at `/nyx_static/nyx-summary-card.js`.
 The full tests run against a real Home Assistant:
 
 ```sh
@@ -250,4 +361,6 @@ python3 -m venv .venv && .venv/bin/pip install pytest-homeassistant-custom-compo
 ```
 
 They set the integration up through its form, and check what it sends for a plug with its
-energy counter, a daily counter it must ignore and an unavailable voltage.
+energy counter, a daily counter it must ignore and an unavailable voltage; the sensors made
+from a summary; that the plugs still go when the monitor has no summary; and how often the
+summary is read.

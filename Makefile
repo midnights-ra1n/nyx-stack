@@ -18,6 +18,7 @@ test:
 	sh packaging/update.test.sh
 	sh packaging/install-server.test.sh
 	python3 homeassistant/tests/test_units.py
+	node homeassistant/tests/card.test.mjs
 
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm vite build --mode monitor && pnpm vite build --mode manager

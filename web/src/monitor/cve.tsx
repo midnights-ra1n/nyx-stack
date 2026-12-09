@@ -4,7 +4,7 @@ import { ArrowTopRightOnSquareIcon, ExclamationTriangleIcon } from "@heroicons/r
 import { createContext, useContext, useState } from "react"
 import { ErrorNote, Modal, Mono, Skeleton, Status } from "../ui/components"
 import { t } from "../ui/i18n"
-import { fmt, type Level, levelBg, useApi } from "../ui/lib"
+import { fmt, type Level, levelBg, newerThan, useApi } from "../ui/lib"
 import { Link } from "../ui/shell"
 
 /** A package's severity, as the agent reads it from dnf or the changelog, as a level. */
@@ -20,8 +20,11 @@ export const URGENCY: Record<string, { level: Level; label: string; hint: string
   urgent: { level: "crit", label: "Urgent restart", hint: "It puts to work the fix of a critical or high-severity flaw: restart now.", rank: 3 },
   soon: { level: "warn", label: "Restart soon", hint: "A new kernel or core library only applies once restarted: restart as soon as you can.", rank: 2 },
   recommended: { level: "info", label: "Restart recommended", hint: "Restart when it suits you: nothing urgent waits for it.", rank: 1 },
-  "": { level: "warn", label: "Restart needed", hint: "This agent does not say what waits for the restart.", rank: 0 },
+  "": { level: "warn", label: "Restart needed", hint: "This agent does not say what waits for the restart. Agents up to 1.4.0 cannot: update the agent.", rank: 0 },
 }
+
+/** CVEs and what waits for a restart came after 1.4.0: older agents send neither. */
+export const readsCves = (h: { agent_version?: string }) => newerThan(h.agent_version ?? "", "1.4.0")
 export const urgencyOf = (h: any) => URGENCY[h.restart?.urgency ?? ""] ?? URGENCY[""]
 
 export interface CveUse { id: string; severity: string; packages: string[]; hosts: { id: string; name: string }[] }

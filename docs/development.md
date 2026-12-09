@@ -39,7 +39,40 @@ It signs in as `admin@nyx.local` / `dev-password-123` (or `NYX_SIM_EMAIL` and
 `NYX_SIM_PASSWORD`), creating the account on a fresh database. Their tokens are kept in
 `dev/.sim-hosts.json`, so running it again feeds the same hosts. One host stops after its
 first report and one never reports, to show both states. It also adds a few probes in
-three categories, one of them down and one paused.
+three categories: pings to this machine, which stay up, and simulated HTTP probes the
+[simulator page](#the-simulator-page) sets, the PDU down to begin with; one is paused.
+
+#### The simulator page
+
+While it runs, `dev/fake-agents.mjs` also serves a control API on `127.0.0.1:8089`
+(`NYX_SIM_PORT`), and `pnpm dev:monitor` adds a **Development, Simulator** entry to the
+monitor's menu, at `/dev`. Vite proxies `/sim` to the simulator (`NYX_SIM` to aim
+elsewhere). The page exists in the Vite dev server only: in a build, `import.meta.env.DEV`
+is false and the page goes away with it, so neither the binaries nor the packages hold it.
+It is in English only, and left out of the French dictionary check.
+
+On it:
+
+- **Add a host**: a name, a type and the server it runs on. The simulator creates it on the
+  monitor and reports for it at once; it is kept in `dev/.sim-hosts.json` with its values.
+- **Hosts**: CPU, memory, disk, temperature, updates and offline, set in place for every
+  simulated host. **More** sets the rest: swap, memory size, security updates, SMART (none,
+  healthy, worn for a warning, failing for a critical disk), a failed service, Docker
+  containers and the stopped one, OS, address, reboot required, VPN tunnel. Values set by
+  hand are sent as they are; untick **Exact values** to let them wander. There is no Apply
+  button: a change is sent once typing pauses, and the host reports it at once. The values of the built-in fleet go back
+  to their defaults when the simulator restarts.
+- **Simulated probes**: HTTP probes aimed at the simulator, checked every 10 seconds (the
+  monitor's shortest interval), so a change shows at the next check. Up,
+  they answer with the HTTP status and after the delay set; down, with a 503.
+- **All healthy**, **Warnings** and **Critical** set the whole lab at once, to see the
+  state banners, badges, alerts and notifications move. They play on what alerts by
+  default: disks, memory, a failed service, SMART and probes (CPU does not alert unless a
+  host asks for it). All healthy closes every alert within one probe check. The page's
+  header shows the monitor's state of the lab, read every 2 seconds, and when the last
+  preset was sent, so its effect shows where it was clicked.
+- Every change the simulator receives is written to its log (`dev/.lab/agents.log` with
+  `dev/lab.sh`), as `sim PATCH /sim/hosts/<name> {…}`.
 
 Then `node dev/seed-manager.mjs` fills the manager with a sample homelab: hardware in a
 rack, on a shelving unit and on a desk, a few cables, and a network map of the monitored

@@ -5,7 +5,6 @@ import { urgencyOf } from "./cve"
 import { DistroIcon, distroName, distroOf, osName, ProxmoxIcon } from "../ui/brand-icons"
 import { Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, Modal, Mono, Panel, Progress, RangeSelect, Select, Stat, StateCell, Status, Table, Tabs, Td, TextArea, TimeSeries, Variable, ask, tell, Skeleton, PageSkeleton } from "../ui/components"
 import { api, fmt, type Level, levelBg, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
-import { Stepper } from "../ui/crud"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
 import { FirewallPanel } from "./firewall"
@@ -241,11 +240,14 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
   )
 }
 
+const INSTALL_TABS = [{ id: "linux", label: "Linux" }, { id: "ansible", label: "Ansible" }, { id: "windows", label: "Windows (beta)" }]
+
 /** The install command of a host, for the address the host can reach the monitor at. */
 function InstallCommand({ id }: { id: string }) {
   const { data: status } = useApi("/api/auth/status", { poll: false })
   const [typed, setTyped] = useStored("nyx.agent-url", "")
   const [url, setUrl] = useState(typed)
+  const [tab, setTab] = useState("linux")
   useEffect(() => { const t = setTimeout(() => setUrl(typed), 300); return () => clearTimeout(t) }, [typed])
   // Without NYX_PUBLIC_URL the server only knows localhost, which a remote host cannot reach.
   const fallback = status?.public_url?.includes("://localhost") ? location.origin : status?.public_url
@@ -254,78 +256,73 @@ function InstallCommand({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-4">
       <Input label="Monitor URL" value={typed} placeholder={fallback} className="font-mono" onChange={(e) => setTyped(e.target.value)} hint="The address this host reaches the monitor at. Remembered on this device." />
+      <div><Tabs tabs={INSTALL_TABS} value={tab} onChange={setTab} /></div>
       {error ? <ErrorNote>{error}</ErrorNote> : data && <>
-        <p className="text-fg2">{t("Run this as root on the host.")}</p>
-        <Copy text={data.curl} />
-        <p className="text-fg2">{t("Or use these variables with the Ansible role.")}</p>
-        <Copy text={Object.entries(data.ansible).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")} />
+        {tab === "linux" && <>
+          <p className="text-fg2">{t("Run this as root on the host.")}</p>
+          <Copy text={data.curl} />
+        </>}
+        {tab === "ansible" && <>
+          <p className="text-fg2">{t("Or use these variables with the Ansible role.")}</p>
+          <Copy text={Object.entries(data.ansible).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")} />
+        </>}
+        {tab === "windows" && <>
+          <p className="text-fg2">{t("In the Nyx tray agent, choose Edit configuration and paste these lines.")}</p>
+          <Copy text={`NYX_URL=${data.ansible?.nyx_agent_url ?? ""}\nNYX_TOKEN=${data.token}\nNYX_KEY=${data.key}\nNYX_KIND=${data.kind}`} />
+        </>}
       </>}
     </div>
   )
 }
 
-/** Adding a host in three steps: how it runs, its name and what it runs on, then the command that installs its agent. */
+/**
+ * Adding a host: a name, its type and what it runs on, then the command. The type defaults to
+ * automatic: the agent sees whether it runs in a VM, a container, on bare metal or on Proxmox.
+ */
 export function AddHostPage() {
   const hosts = useApi<any[]>("/api/hosts", { poll: false })
-  const [f, setF] = useState({ name: "", kind: "vm", parent: "", ct_autoinstall: false })
+  const [f, setF] = useState({ name: "", kind: "", parent: "", ct_autoinstall: false })
   const [res, setRes] = useState<any>()
-  const [at, setAt] = useState(0)
   const [error, setError] = useState("")
-  // Only a VM or a container runs on something, and only on one of your physical servers.
-  const nested = f.kind === "vm" || f.kind === "lxc"
+  // Watches for the agent's first report, so the page says when the install worked.
+  const live = useApi(res ? `/api/hosts/${res.id}` : null, { every: 3000 })
+  const online = !!live.data?.installed
   const servers = (hosts.data ?? []).filter((h) => h.kind === "physical" || h.kind === "proxmox")
+  // Only a VM or a container runs on something; automatic may turn out to be either.
+  const nested = ["", "vm", "lxc"].includes(f.kind)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (at === 0) return setAt(1)
-    if (at > 1) return
     setError("")
-    try { setRes(await api("/api/hosts", { body: { ...f, parent: nested ? f.parent : "" } })); setAt(2) } catch (err) { setError((err as Error).message) }
+    // Automatic is sent as a VM: the agent corrects it to what the machine is, Proxmox included.
+    const body = { ...f, kind: f.kind || "vm", parent: nested ? f.parent : "", ct_autoinstall: f.kind === "proxmox" && f.ct_autoinstall }
+    try { setRes(await api("/api/hosts", { body })) } catch (err) { setError((err as Error).message) }
   }
-  // Once the host exists, its type and name are set: only the command is left.
-  const go = (i: number) => { if (!res && i < 2) setAt(i) }
   return (
     <>
       <PageHeader title={t("Add host")} crumbs={[{ label: "Hosts", to: "/hosts" }, { label: "Add host" }]} />
       <form onSubmit={submit} className="max-w-3xl rounded-panel border border-line bg-surface">
-        <div className="border-b border-line px-5 py-3"><Stepper steps={["Type", "Details", "Install"]} at={at} onPick={go} /></div>
         <div className="flex flex-col gap-4 px-5 py-5">
-          {at === 0 && <fieldset>
-            <legend className="mb-2 text-[13px] text-fg2">{t("Deployment type")}</legend>
-            <div className="flex flex-wrap gap-2">
-              {KINDS.map((k) => {
-                const I = HOST_TYPES[k.value === "lxc" ? "ct" : k.value]?.icon ?? ServerIcon
-                const on = f.kind === k.value
-                return (
-                  <label key={k.value} className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border pl-3 pr-4 text-[13px] whitespace-nowrap transition-colors max-sm:h-11 has-focus-visible:outline-2 has-focus-visible:outline-accent ${on ? "border-accent bg-accent-soft text-fg" : "border-line2 text-fg2 hover:border-fg3 hover:text-fg"}`}>
-                    <input type="radio" className="sr-only" name="kind" checked={on} onChange={() => setF({ ...f, kind: k.value })} />
-                    <I className={`size-4 shrink-0 ${on ? "text-accent" : "text-fg3"}`} aria-hidden />{t(k.label)}
-                  </label>
-                )
-              })}
-            </div>
-            {(f.kind === "physical" || f.kind === "proxmox") && <p className="mt-3 text-xs text-fg3">{t("SMART monitoring is included; smartmontools is installed if missing.")}</p>}
-          </fieldset>}
-          {at === 1 && <>
+          {!res ? <>
             <Input label="Name" required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            {nested && <Select label="Runs on" value={f.parent} onChange={(e) => setF({ ...f, parent: e.target.value })} options={[{ value: "", label: "Nothing (top level)" }, ...servers.map((h) => ({ value: h.id, label: `${h.name} (${h.kind === "proxmox" ? "Proxmox" : t("Physical")})` }))]} />}
+            <Select label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} options={[{ value: "", label: "Automatic (detected by the agent)" }, ...KINDS]} hint={f.kind ? (f.kind === "physical" || f.kind === "proxmox" ? "SMART monitoring is included; smartmontools is installed if missing." : undefined) : "VM, container, physical server or Proxmox: the agent tells. A VPS has to be picked."} />
             {f.kind === "proxmox" && <Check label={WATCH_CTS} hint={WATCH_CTS_HINT} checked={f.ct_autoinstall} onChange={(e) => setF({ ...f, ct_autoinstall: e.target.checked })} />}
-          </>}
-          {at === 2 && res && <>
+            {nested && servers.length > 0 && <Select label="Runs on" value={f.parent} onChange={(e) => setF({ ...f, parent: e.target.value })} options={[{ value: "", label: "Nothing (top level)" }, ...servers.map((h) => ({ value: h.id, label: `${h.name} (${h.kind === "proxmox" ? "Proxmox" : t("Physical")})` }))]} />}
+          </> : <>
             <p className="text-[13px] text-fg2">{t("Run this command on {name}:", { name: f.name })}</p>
             <InstallCommand id={res.id} />
-            <p className="text-[13px] text-fg3">{t("The host turns online with the agent's first report, usually within a minute.")}</p>
+            <p role="status" className={`flex items-center gap-2 text-[13px] ${online ? "text-ok" : "text-fg3"}`}>
+              {online ? t("{name} is online.", { name: f.name }) : <><ArrowPathIcon className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />{t("Waiting for the agent's first report…")}</>}
+            </p>
           </>}
           <ErrorNote>{error}</ErrorNote>
         </div>
         <footer className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
-          {at === 2 && res ? <>
-            <Button variant="primary" onClick={() => navigate(`/hosts/${res.id}`)}>{t("Open {name}", { name: f.name })}</Button>
-            <Button onClick={() => { setRes(undefined); setF({ ...f, name: "" }); setAt(1) }}><PlusIcon className="size-5" aria-hidden />{t("Add another")}</Button>
+          {res ? <>
+            <Button variant={online ? "primary" : "secondary"} onClick={() => navigate(`/hosts/${res.id}`)}>{t("Open {name}", { name: f.name })}</Button>
+            <Button onClick={() => { setRes(undefined); setF({ ...f, name: "" }) }}><PlusIcon className="size-5" aria-hidden />{t("Add another")}</Button>
           </> : <>
-            {at > 0 && <Button onClick={() => setAt(at - 1)}>{t("Previous")}</Button>}
-            <Button variant="primary" type="submit">{t(at === 0 ? "Next" : "Finish adding")}</Button>
+            <Button variant="primary" type="submit">{t("Get the install command")}</Button>
             <Button onClick={() => navigate("/hosts")}>{t("Cancel")}</Button>
-            <span className="text-xs text-fg3">{t("Step {n} of {total}", { n: at + 1, total: 3 })}</span>
           </>}
         </footer>
       </form>
@@ -581,7 +578,7 @@ function TagHealth({ hosts, tags, value, onPick }: { hosts: any[]; tags: string[
         const worst = RANK.find((l) => of.some((h) => hostLevel(h.status) === l)) ?? "ok"
         return (
           <button key={tag} type="button" aria-pressed={value === tag} onClick={() => onPick(value === tag ? "" : tag)}
-            className={`inline-flex h-8 items-center gap-2 rounded-control border px-2.5 text-[13px] ${value === tag ? "border-accent bg-accent-soft" : "border-line2 hover:border-accent"}`}>
+            className={`inline-flex h-8 items-center gap-2 rounded-full border px-2.5 text-[13px] max-sm:h-10 ${value === tag ? "border-accent bg-accent-soft" : "border-line2 hover:border-accent"}`}>
             <Tag tag={tag} /><span className="text-fg2">{of.length}</span><Status cell level={worst} label="" />
           </button>
         )
@@ -764,15 +761,20 @@ function IssuesBadge({ level, issues }: { level: Level; issues?: { level: Level;
   )
 }
 
-/** A chart with its title and what it shows, as one card of a grid. */
-function ChartCard({ title, about, children }: { title: string; about: string; children: React.ReactNode }) {
+/** One history chart as a panel of its own, so the board can place each beside the others. */
+function ChartPanel({ title, about, edit, children }: { title: string; about: string; edit: any; children: React.ReactNode }) {
   return (
-    <section aria-label={t(title)} className="min-w-0 rounded-box border border-line p-3">
-      <h3 className="font-medium">{t(title)}</h3>
-      <p className="mb-2 text-xs text-fg3">{t(about)}</p>
+    <Panel title={t(title)} edit={edit}>
+      <p className="-mt-2 mb-2 text-xs text-fg3">{t(about)}</p>
       {children}
-    </section>
+    </Panel>
   )
+}
+
+// A layout saved when the charts were one "history" panel would stack all five where it was:
+// forgotten, the board deals the panels over both columns by their height again.
+for (const key of ["nyx.layout.host", "nyx.layout.host.phone"]) {
+  try { if (localStorage.getItem(key)?.includes('"history"')) localStorage.removeItem(key) } catch { /* storage off: nothing saved */ }
 }
 
 /** The line under a host's name: what it is at a glance, each fact with its icon. */
@@ -793,7 +795,7 @@ function HostFacts({ h }: { h: any }) {
 
 /** The host page's tabs with their panels in default columns. A tab with none of its panels on a host is left out. */
 const HOST_TABS = [
-  { id: "overview", label: "Overview", cols: [["details", "usage", "history"], ["disks", "smart"]] },
+  { id: "overview", label: "Overview", cols: [["details", "usage", "cpu", "disk", "temperature"], ["disks", "smart", "memory", "bandwidth"]] },
   { id: "services", label: "Services", cols: [["services", "containers"]] },
   { id: "logs", label: "Logs", cols: [["logs"]] },
   { id: "network", label: "Network", cols: [["vpn", "firewall"]] },
@@ -832,6 +834,11 @@ export function HostDetail({ id }: { id: string }) {
   // A VM with its own agent opens its noVNC console through the guest it runs as.
   const consoleLink = consoleUrl(proxmox.data?.url ?? "", h, h.kind === "vm" && !h.vmid ? guestOf(h, parent) : undefined)
   const points = series.data ?? []
+  const moveTo = async (to: string) => {
+    try { await api(`/api/hosts/${id}`, { method: "PATCH", body: { parent: to } }); reload() } catch (e) { setNote((e as Error).message) }
+  }
+  // Only a VM or a VPS sits under a server it picked; a container stays with its Proxmox host.
+  const movable = !h.vmid && !["lxc", "physical", "proxmox"].includes(h.kind)
   const saveTags = async (tags: string[]) => {
     try { await api(`/api/hosts/${id}`, { method: "PATCH", body: { tags } }); reload() } catch (e) { setNote((e as Error).message) }
   }
@@ -845,17 +852,11 @@ export function HostDetail({ id }: { id: string }) {
         <div className="flex justify-around gap-4"><Gauge label="CPU" value={h.cpu ?? 0} /><Gauge label="Memory" value={h.mem ?? 0} /></div>
       </Panel>
     ) },
-    { id: "history", title: "History", render: (edit: any) => (
-      <Panel title={t("History")} edit={edit}>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4">
-          <ChartCard title="CPU" about="Average use of all cores."><TimeSeries compact series={[{ name: t("CPU"), color: "var(--color-s1)", values: pointsOf(points, "cpu") }]} /></ChartCard>
-          <ChartCard title="Memory" about="Share of memory in use, cache left out."><TimeSeries compact series={[{ name: t("Memory"), color: "var(--color-s2)", values: pointsOf(points, "mem") }]} /></ChartCard>
-          <ChartCard title="Disk" about="The fullest file system at each moment."><TimeSeries compact series={[{ name: t("Fullest disk"), color: "var(--color-s3)", values: pointsOf(points, "disk") }]} /></ChartCard>
-          <ChartCard title="Bandwidth" about="Traffic of the physical interfaces."><TimeSeries compact fill={false} max={net.max} format={net.format} series={[{ name: t("Received"), color: "var(--color-s1)", values: pointsOf(points, "rx") }, { name: t("Sent"), color: "var(--color-s4)", values: pointsOf(points, "tx") }]} /></ChartCard>
-          <ChartCard title="Temperature" about="The hottest sensor.">{temps.length ? <TimeSeries compact {...axis("temp", temps.map((p) => p.v))} series={[{ name: t("Temperature"), color: "var(--color-s3)", values: temps }]} /> : <Empty>{t("No sensor reported.")}</Empty>}</ChartCard>
-        </div>
-      </Panel>
-    ) },
+    { id: "cpu", title: "CPU", render: (edit: any) => <ChartPanel title="CPU" about="Average use of all cores." edit={edit}><TimeSeries compact series={[{ name: t("CPU"), color: "var(--color-s1)", values: pointsOf(points, "cpu") }]} /></ChartPanel> },
+    { id: "memory", title: "Memory", render: (edit: any) => <ChartPanel title="Memory" about="Share of memory in use, cache left out." edit={edit}><TimeSeries compact series={[{ name: t("Memory"), color: "var(--color-s2)", values: pointsOf(points, "mem") }]} /></ChartPanel> },
+    { id: "disk", title: "Disk", render: (edit: any) => <ChartPanel title="Disk" about="The fullest file system at each moment." edit={edit}><TimeSeries compact series={[{ name: t("Fullest disk"), color: "var(--color-s3)", values: pointsOf(points, "disk") }]} /></ChartPanel> },
+    { id: "bandwidth", title: "Bandwidth", render: (edit: any) => <ChartPanel title="Bandwidth" about="Traffic of the physical interfaces." edit={edit}><TimeSeries compact fill={false} max={net.max} format={net.format} series={[{ name: t("Received"), color: "var(--color-s1)", values: pointsOf(points, "rx") }, { name: t("Sent"), color: "var(--color-s4)", values: pointsOf(points, "tx") }]} /></ChartPanel> },
+    { id: "temperature", title: "Temperature", render: (edit: any) => <ChartPanel title="Temperature" about="The hottest sensor." edit={edit}>{temps.length ? <TimeSeries compact {...axis("temp", temps.map((p) => p.v))} series={[{ name: t("Temperature"), color: "var(--color-s3)", values: temps }]} /> : <Empty>{t("No sensor reported.")}</Empty>}</ChartPanel> },
     { id: "services", title: "Services", absent: watched, render: (edit: any) => <HostServices host={h} edit={edit} /> },
     { id: "details", title: "Details", render: (edit: any) => {
       // Who the host is first, then its figures as small tiles.
@@ -942,6 +943,7 @@ export function HostDetail({ id }: { id: string }) {
         <div className="flex flex-col gap-4">
           <Select label="Deployment type" value={h.kind} onChange={(e) => send({ action: "set_kind", kind: e.target.value, ct_autoinstall: h.ct_autoinstall }, "Type change requested.")} options={KINDS} hint="Applied live, without reinstalling. The agent corrects VM, LXC and physical if the machine says otherwise." />
           {h.kind === "proxmox" && <Check label={WATCH_CTS} hint={WATCH_CTS_HINT} checked={h.ct_autoinstall} onChange={(e) => send({ action: "set_kind", kind: h.kind, ct_autoinstall: e.target.checked }, "Change requested.")} />}
+          {movable && <Select label="Runs on" value={h.parent ?? ""} onChange={(e) => moveTo(e.target.value)} options={[{ value: "", label: "Nothing (top level)" }, ...all.filter((p) => p.id !== id && (p.kind === "physical" || p.kind === "proxmox")).map((p) => ({ value: p.id, label: `${p.name} (${p.kind === "proxmox" ? "Proxmox" : t("Physical")})` }))]} hint="Where it sits in the host tree." />}
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get("dns")); send({ action: "set_dns", dns: v.split(/[\s,]+/).filter(Boolean) }, "DNS change requested.") }}>
             <Input label="DNS servers" name="dns" key={h.dns?.join()} defaultValue={h.dns?.join(", ") ?? ""} placeholder={t("The system's resolver")} hint="Only used to reach the monitor, for example 1.1.1.1, 1.0.0.1 to bypass a local NextDNS. Kept only if the monitor answers through them. Empty to go back to the system's." />
             <div><Button type="submit">{t("Apply DNS")}</Button></div>
@@ -981,7 +983,7 @@ export function HostDetail({ id }: { id: string }) {
       {alerting && <AlertSettings h={h} th={thresholds} onClose={() => setAlerting(false)} onSaved={reload} />}
       {watched && <p role="note" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{t("Measured by its Proxmox host, with no agent inside. Logs, updates and Docker state need an agent.")}</p>}
       {h.oci && !watched && <p role="note" className="mb-4 rounded-panel bg-warn-soft px-4 py-2.5 text-warn">{t("This container runs an OCI image: logs, updates and Docker state stay empty when the image lacks journald, a package manager or Docker.")}</p>}
-      {tabs.length > 1 && <div className="mb-4"><Tabs tabs={tabs} value={shown.id} onChange={pick} /></div>}
+      {tabs.length > 1 && <div className="mb-4"><Tabs line tabs={tabs} value={shown.id} onChange={pick} /></div>}
       {/* Overview keeps the "host" layout key so that boards arranged before the tabs stay as they were. */}
       <Board key={shown.id} id={shown.id === "overview" ? "host" : `host.${shown.id}`} panels={panels.filter((p) => shown.cols.flat().includes(p.id))}
         desktop={{ cols: shown.cols, hidden: [] }} phone={{ cols: [shown.cols.flat()], hidden: [] }} />

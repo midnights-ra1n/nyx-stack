@@ -262,9 +262,12 @@ fn cgroup_share(used_usec: u64, secs: f64, cores: f64) -> f32 {
 
 /// What the machine is, according to systemd. `None` where it cannot say, as in the
 /// Docker image, which has no systemd and watches the host it runs on.
+/// A Proxmox node is told by its tools, so that adding a host needs no type picked.
 fn detected_kind() -> Option<HostKind> {
     let out = Command::new("systemd-detect-virt").output().ok()?;
-    kind_of_virt(String::from_utf8_lossy(&out.stdout).trim())
+    let kind = kind_of_virt(String::from_utf8_lossy(&out.stdout).trim())?;
+    let pve = kind != HostKind::Lxc && std::path::Path::new("/usr/bin/pveversion").exists();
+    Some(if pve { HostKind::Proxmox } else { kind })
 }
 
 fn kind_of_virt(virt: &str) -> Option<HostKind> {
@@ -604,6 +607,7 @@ mod tests {
         assert_eq!(effective_kind(Vps, Some(Lxc)), Vps);
         assert_eq!(effective_kind(Vps, Some(Physical)), Vps, "a provider can hide its hypervisor");
         assert_eq!(effective_kind(Proxmox, Some(Vm)), Proxmox, "nested Proxmox");
+        assert_eq!(effective_kind(Vm, Some(Proxmox)), Proxmox, "added without a type, found by its tools");
     }
 
     #[test]

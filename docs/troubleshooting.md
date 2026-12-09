@@ -128,3 +128,19 @@ same steps are in `/var/log/nyx/update.log`. Then:
 ## The UI shows an old version
 
 The service worker caches assets. Reload twice, or clear the site's data.
+
+## A panel stays grey and says a part of Nyx is older
+
+The agents, the monitor and the manager can run different versions, beta or not, for
+instance while you update them one by one. Collection goes on: each side ignores what it
+does not know, and what it lacks is shown in grey with the reason, never as a zero.
+
+- **"The linked monitor runs an older version than this manager"**: the manager asked the
+  monitor for something added later, such as the hourly electricity behind **Costs**.
+  Update the monitor. Monitors up to 1.4.0 answered such a request with their web page,
+  which the manager used to show as `expected value at line 1 column 1`.
+- **"Agents up to 1.4.0 do not say…"**: CVEs of pending updates and what waits for a
+  restart come from newer agents. Update the agent from the host page or **Updates**.
+- **"This agent is older than the monitor and cannot do this"** in a host's command
+  results: the monitor sent an action the agent does not know. The agent skips it and keeps
+  reporting; update it to use the action.

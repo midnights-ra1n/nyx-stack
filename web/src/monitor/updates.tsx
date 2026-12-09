@@ -1,13 +1,13 @@
-import { ArrowPathIcon, ArrowUpCircleIcon, CheckBadgeIcon, ChevronRightIcon, MagnifyingGlassIcon, ShieldExclamationIcon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, ArrowUpCircleIcon, CheckBadgeIcon, CheckCircleIcon, ChevronRightIcon, ClipboardDocumentListIcon, CpuChipIcon, CubeIcon, MagnifyingGlassIcon, PowerIcon, ShieldExclamationIcon, Squares2X2Icon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, IconButton, Mono, Panel, Progress, SearchInput, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
+import { Button, Empty, ErrorNote, type Icon, IconButton, Mono, Panel, Pill, Progress, SearchInput, Status, Table, Tabs, Td, Unavailable, Variable, ask } from "../ui/components"
 import { DistroIcon, osName } from "../ui/brand-icons"
 import { t } from "../ui/i18n"
 import { api, type Level, levelSoft, levelText, useApi } from "../ui/lib"
 import { Link, PageHeader } from "../ui/shell"
 import { allTags, hasTag, TagList, tagOptions } from "../ui/tags"
 import { FleetUpdates, HostIcon, hostType, noAgent, useUpdatePolling } from "./hosts"
-import { byCve, CveCard, CveChip, CveList, CveScores, SEVERITY, severityLabel, urgencyOf, useCveSeverity } from "./cve"
+import { byCve, CveCard, CveChip, CveList, CveScores, readsCves, SEVERITY, severityLabel, urgencyOf, useCveSeverity } from "./cve"
 
 /** Hosts an update can reach: online, with an agent of their own. */
 export const reachable = (h: any) => h.status !== "off" && !!h.agent_version
@@ -21,14 +21,14 @@ export function updateRank(h: any) {
 const todo = (h: any) => h.updates > 0 || !!h.reboot_required || !!h.agent_outdated
 
 /** The filters above the list, with the hosts each keeps. */
-export const FILTERS: { id: string; label: string; level?: Level; keep: (h: any) => boolean }[] = [
-  { id: "todo", label: "To do", keep: todo },
-  { id: "security", label: "Security fixes", level: "crit", keep: (h) => h.security > 0 },
-  { id: "packages", label: "Packages", level: "info", keep: (h) => h.updates > 0 },
-  { id: "restart", label: "To restart", level: "warn", keep: (h) => !!h.reboot_required },
-  { id: "agent", label: "Old agents", level: "info", keep: (h) => !!h.agent_outdated },
-  { id: "current", label: "Up to date", level: "ok", keep: (h) => !todo(h) },
-  { id: "all", label: "All", keep: () => true },
+export const FILTERS: { id: string; label: string; icon: Icon; level?: Level; keep: (h: any) => boolean }[] = [
+  { id: "todo", label: "To do", icon: ClipboardDocumentListIcon, keep: todo },
+  { id: "security", label: "Security fixes", icon: ShieldExclamationIcon, level: "crit", keep: (h) => h.security > 0 },
+  { id: "packages", label: "Packages", icon: CubeIcon, level: "info", keep: (h) => h.updates > 0 },
+  { id: "restart", label: "To restart", icon: PowerIcon, level: "warn", keep: (h) => !!h.reboot_required },
+  { id: "agent", label: "Old agents", icon: CpuChipIcon, level: "info", keep: (h) => !!h.agent_outdated },
+  { id: "current", label: "Up to date", icon: CheckCircleIcon, level: "ok", keep: (h) => !todo(h) },
+  { id: "all", label: "All", icon: Squares2X2Icon, keep: () => true },
 ]
 
 interface Pkg { name: string; version: string; security: boolean; cves?: string[]; severity?: string }
@@ -177,6 +177,8 @@ export function Updates() {
   // Worst first, by the CVE's own severity when the NVD gave one.
   const rank = (c: { id: string; severity: string }) => SEVERITY[scores.data?.[c.id]?.severity.toLowerCase() ?? c.severity]?.rank ?? 0
   const cves = byCve(mine).sort((a, b) => rank(b) - rank(a) || (scores.data?.[b.id]?.score ?? 0) - (scores.data?.[a.id]?.score ?? 0))
+  // Hosts with updates whose agent is too old to say which CVEs they fix.
+  const blind = tagged.filter((h) => h.updates > 0 && h.agent_version && !readsCves(h))
   const shownCves = cves.filter((c) => !q || c.id.toLowerCase().includes(q) || c.packages.some((p) => p.toLowerCase().includes(q)) || c.hosts.some((h) => h.name.toLowerCase().includes(q)))
   const chosen = all.filter((h) => picked.has(h.id) && reachable(h))
   const waiting = tagged.filter((h) => reachable(h) && (h.updates > 0 || h.agent_outdated))
@@ -225,11 +227,7 @@ export function Updates() {
             const n = tagged.filter(f.keep).length
             const on = filter === f.id
             return (
-              <button key={f.id} type="button" aria-pressed={on} onClick={() => setFilter(f.id)}
-                className={`inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[13px] max-sm:h-11 ${on ? "border-accent bg-accent-soft text-accent" : "border-line2 text-fg2 hover:text-fg"}`}>
-                {t(f.label)}
-                <span className={`rounded-full px-1.5 text-xs tabular-nums ${n && f.level && !on ? `${levelSoft[f.level]} ${levelText[f.level]}` : "bg-raised"}`}>{n}</span>
-              </button>
+              <Pill key={f.id} on={on} icon={f.icon} label={t(f.label)} count={n} level={f.level} onClick={() => setFilter(f.id)} />
             )
           })}
         </div>
@@ -244,7 +242,7 @@ export function Updates() {
       </div>
 
       {view === "hosts" ? (
-        <Panel title={t(rows.length === 1 ? "1 host" : "{n} hosts", { n: rows.length })} flush>
+        <Panel title={t(rows.length === 1 ? "1 host" : "{n} hosts", { n: rows.length })} flush loading={!hosts.data && !hosts.error}>
           {rows.length === 0 ? (
             <div className="px-4 pb-4">{all.length ? <Empty>{t(filter === "todo" && !q ? "Nothing to do: every host is up to date." : "No host matches.")}</Empty> : <Empty>{t("No hosts yet. Add one to get an install command.")}</Empty>}</div>
           ) : (
@@ -264,8 +262,9 @@ export function Updates() {
           )}
         </Panel>
       ) : view === "cves" ? (
-        <Panel title={t(shownCves.length === 1 ? "1 CVE" : "{n} CVEs", { n: shownCves.length })} flush>
-          {shownCves.length === 0 ? <div className="px-4 pb-4"><Empty>{t(q ? "No CVE matches." : "No CVE named by the pending updates. Agents from this version read them from dnf, or from the Debian and Ubuntu changelogs, at their daily check.")}</Empty></div> : (
+        <Panel title={t(shownCves.length === 1 ? "1 CVE" : "{n} CVEs", { n: shownCves.length })} flush loading={!lists.data && !lists.error}>
+          {blind.length > 0 && <Unavailable className="p-4" reason={t("Not read on {hosts}: agents up to 1.4.0 do not say which CVEs an update fixes. Update the agent to see them.", { hosts: blind.map((h) => h.name).join(", ") })} />}
+          {shownCves.length === 0 ? !blind.length && <div className="px-4 pb-4"><Empty>{t(q ? "No CVE matches." : "No CVE named by the pending updates. Agents from this version read them from dnf, or from the Debian and Ubuntu changelogs, at their daily check.")}</Empty></div> : (
             <Table head={["CVE", "Severity", "Fixed by", "Hosts"]}>
               {shownCves.map((c) => (
                 <tr key={c.id}>
@@ -279,7 +278,7 @@ export function Updates() {
           )}
         </Panel>
       ) : (
-        <Panel title={t(packages.length === 1 ? "1 package" : "{n} packages", { n: packages.length })} flush>
+        <Panel title={t(packages.length === 1 ? "1 package" : "{n} packages", { n: packages.length })} flush loading={!lists.data && !lists.error}>
           {packages.length === 0 ? <div className="px-4 pb-4"><Empty>{t(q ? "No package matches." : "No pending package.")}</Empty></div> : (
             <Table head={["Package", "New version", "Hosts", "Security", "CVEs"]}>
               {packages.map((p) => (

@@ -41,6 +41,7 @@ pub fn run(cfg: &Config, http: &ureq::Agent, cmd: Command, tx: &Sender<Msg>) {
         }
         Action::InstallInCt { vmid, token, key } => install_in_ct(cfg, http, vmid, &token, &key),
         Action::SetKind { .. } | Action::SetDns { .. } => Ok(String::new()), // handled by the main loop
+        Action::Unsupported => Err(anyhow::anyhow!("this agent ({}) is older than the monitor and cannot do this: update the agent", env!("CARGO_PKG_VERSION"))),
     };
     let (ok, output) = match outcome {
         Ok(o) => (true, o),

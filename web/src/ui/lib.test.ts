@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest"
-import { isOverdue, samplesAt, sortRows } from "./lib"
+import { isOverdue, newerThan, samplesAt, sortRows } from "./lib"
+
+describe("newerThan", () => {
+  it("compares release numbers, a beta counting as its release", () => {
+    expect(newerThan("1.4.2-beta.1", "1.4.0")).toBe(true)
+    expect(newerThan("1.10.0", "1.9.9")).toBe(true)
+    expect(newerThan("1.4.0", "1.4.0")).toBe(false)
+    expect(newerThan("1.3.9", "1.4.0")).toBe(false)
+    expect(newerThan("", "1.4.0")).toBe(false)
+  })
+})
 
 describe("sortRows", () => {
   const rows = ["srv-10", "", "srv-9", "Alpha"]

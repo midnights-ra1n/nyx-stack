@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { arrange, curve, flows, H, INDENT, liveOf, parents, rate, TOP, treePath } from "./map-layout"
+import { arrange, curve, flows, H, INDENT, liveOf, parents, rate, separate, TOP, treePath } from "./map-layout"
 
 const nodes = [
   { id: "r", name: "router", type: "router" },
@@ -93,5 +93,19 @@ describe("live traffic", () => {
     expect(rate(150_000)).toBe("1.2 Mb/s")
     expect(rate(125_000_000, true)).toBe("1.0G")
     expect(rate(50)).toBe("400 b/s")
+  })
+})
+
+describe("separate", () => {
+  it("moves a card off another, down a row at a time, and leaves clear ones alone", () => {
+    const out = separate([{ id: "a", x: 0, y: 0 }, { id: "b", x: 20, y: 10 }, { id: "c", x: 400, y: 0 }])
+    expect(out[0]).toEqual({ id: "a", x: 0, y: 0 })
+    expect(out[1]).toEqual({ id: "b", x: 20, y: 76 })
+    expect(out[2]).toEqual({ id: "c", x: 400, y: 0 })
+  })
+  it("keeps the dragged card where it is and moves the other", () => {
+    const out = separate([{ id: "a", x: 0, y: 0 }, { id: "b", x: 0, y: 10 }], "b")
+    expect(out[1].y).toBe(10)
+    expect(out[0].y).toBeGreaterThanOrEqual(10 + 52)
   })
 })

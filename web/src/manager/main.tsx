@@ -3,7 +3,7 @@ import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDays
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
 import { App, mount, type NavConfig } from "../ui/shell"
-import { Backups, Costs, Discovery, Subscriptions } from "./assets"
+import { Backups, CostPrices, Costs, Discovery, Subscriptions } from "./assets"
 import { Components, Hardware, HardwareRecord, SearchPage, searchRecords, Virtual, VirtualRecord, Vpn } from "./inventory"
 import { Cabling, Dns } from "./network"
 import { Labels, PublicPage, RunbookRecord, Runbooks } from "./records"
@@ -29,6 +29,7 @@ function route(path: string) {
   if (path === "/subscriptions") return <Subscriptions />
   if (path === "/backups") return <Backups />
   if (path === "/costs") return <Costs />
+  if (path === "/costs/prices") return <CostPrices />
   if (path === "/labels") return <Labels />
   if (path === "/dns") return <Dns />
   if (path === "/cabling") return <Cabling />
@@ -63,7 +64,7 @@ function useNav(): NavConfig {
         { to: "/hardware", label: "Inventory", icon: ServerIcon, sub: [
           { to: "/virtual", label: "Virtual" }, { to: "/components", label: "Components" }, { to: "/racks", label: "Places" },
           { to: "/discovery", label: "Discovery" }, { to: "/labels", label: "Labels" }] },
-        { to: "/costs", label: "Costs", icon: BanknotesIcon, sub: [{ to: "/subscriptions", label: "Licences and subscriptions" }] },
+        { to: "/costs", label: "Costs", page: "Electricity costs", icon: BanknotesIcon, sub: [{ to: "/costs/prices", label: "Electricity prices" }, { to: "/subscriptions", label: "Licences and subscriptions" }] },
         { to: "/backups", label: "Backups", icon: ArchiveBoxIcon },
       ] },
       { label: "Network", items: [

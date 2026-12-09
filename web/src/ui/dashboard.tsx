@@ -191,7 +191,7 @@ export interface DashboardProps {
   id: string
   /** Where tabs and cards are saved, as `{ tabs, widgets }`. */
   setting: string
-  header: { title: string; subtitle?: ReactNode; crumbs?: { label: ReactNode; to?: string }[]; onRefresh?: () => void; variables?: ReactNode; actions?: ReactNode }
+  header: { title: string; subtitle?: ReactNode; banner?: ReactNode; crumbs?: { label: ReactNode; to?: string }[]; onRefresh?: () => void; variables?: ReactNode; actions?: ReactNode }
   /** The page's own panels, on the first tab. */
   builtins: BoardPanel[]
   desktop: Layout

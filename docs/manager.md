@@ -9,7 +9,7 @@ top of each of them to move between them.
 | --- | --- | --- |
 | Assets | Overview | |
 | | Inventory | Inventory, Virtual, Components, Places, [Discovery](#discovery), [Labels](#labels) |
-| | [Costs](#costs) | Costs, [Licences and subscriptions](#licences-and-subscriptions) |
+| | [Costs](#costs) | Electricity costs, [Electricity prices](#electricity-prices), [Licences and subscriptions](#licences-and-subscriptions) |
 | | [Backups](#backups) | |
 | Network | IPAM | IPAM, [DNS](#dns) |
 | | Network map | Network map, [Cabling](#cabling), VPN links |
@@ -326,13 +326,17 @@ What the homelab costs, counted live from what the Meross plugs of the
   drawn at: with **EDF Tempo**, its day's colour and whether it falls in peak or off-peak
   hours. What the plugs drew since their last sample counts too, so the figures move as the
   page refreshes.
-- **Electricity**: one row per plug, its draw now and its cost today, this week and this month.
-- **Subscriptions per month**: the monthly share of each [licence or subscription](#licences-and-subscriptions).
+- **Now**: what the plugs draw and what a kWh costs at this hour.
+- **Plugs**: one row per plug, its draw now and its cost today, this week and this month.
+
+Subscriptions are counted on their own tab, [Licences and subscriptions](#licences-and-subscriptions).
 
 The monitor keeps one sample per plug every 5 minutes; the manager reads them per hour
 (`/api/monitor/power_hours`), for the last 32 days.
 
-Enter the price of a kWh under **Prices** on the same page, and the currency. With **EDF
+### Electricity prices
+
+Enter the price of a kWh on the **Electricity prices** tab (`/costs/prices`), and the currency. With **EDF
 Tempo** ticked, enter the peak and off-peak price of each colour. RTE publishes the colour
 of each day, not the prices. To keep the prices current without typing them:
 
@@ -354,9 +358,10 @@ both. An hour whose colour is not known takes the average of a year of 300 blue,
 and 22 red days. The page also tells today's colour and prices, and tomorrow's colour once
 RTE has published it.
 
-**Electricity history** prices what the Meross plugs measured, day by day, as far back as
-the monitor's retention keeps it: a bar per day for the last month, coloured by its Tempo
-colour, and a row per month with its kWh, its off-peak kWh and its cost. Each day costs
+**Last 31 days**, on the **Electricity costs** tab, prices what the Meross plugs measured, day
+by day: one thin bar per day over a fixed 31 days, a short grey mark for a day not
+measured, coloured by its Tempo colour with a legend, then one line per month (the last 6)
+with its kWh and its cost. Hover a bar for the day's kWh and cost. Each day costs
 its own colour's peak and off-peak prices. RTE gives the colours of the current season
 only (from 1 September), so earlier days take the yearly average; without Tempo, every
 day takes the single price.
@@ -398,6 +403,11 @@ progress of the [work](#work), hardware per category, the fullest subnets,
 addressing conflicts, tasks due within seven days, recent deployments and warranties
 ending soon. **Customize** moves and hides them;
 the layout is kept per device.
+
+With a [linked monitor](deployment.md#linking-manager-and-monitor), the header also shows the
+[state of the lab](monitoring.md#the-state-of-the-lab), the same banner as on the monitor's
+overview: all systems operational, ongoing issues or critical issues ongoing. Without a link,
+or while the monitor cannot be reached, there is no banner.
 
 ### Cards and charts
 
@@ -662,7 +672,14 @@ any place. **Patch panel** and **PDU** are hardware categories of their own.
 
 The map is laid out like a drawing tool: a toolbar on top, the **Devices** to add on the
 left, the canvas in the middle, and the selection on the right. Switch between the
-**diagram**, a **tree** (guests under their host) and **by type** in the toolbar.
+**diagram**, a **tree** (guests under their host), **by type** and **DNS** in the toolbar.
+**DNS** shows the [DNS topology](#dns): each server, the names it keeps and the machines they
+point to.
+
+Cards never cover one another: a card placed on top of another, by hand or by an older
+version, is drawn a row lower, without changing its saved place. **DNS names**, under the
+map, writes on each card the first DNS name of its address (`+2` when there are more;
+hover for all), CNAMEs included.
 
 The map follows the hierarchy of your machines. A VM, container or other device linked
 to a Proxmox, physical or server node is its guest: it is listed under that host, inside
@@ -690,8 +707,9 @@ the map, shows what flows through the network, refreshed with the page:
   its state, and its card shows what it receives (↓) and sends (↑), in bits per second. An
   offline device has a dashed border.
 - Dots run along the links, blue toward the device for what it receives and green away from
-  it for what it sends, thicker and faster as the traffic grows. Links between machines and
-  network gear show the rate in the middle.
+  it for what it sends, thicker and faster as the traffic grows. Links between network gear
+  show the rate in the middle; any other link shows it when you hover one of its ends or
+  select it, so that the figures do not pile up.
 - A link to a switch, a router or the Internet carries the sum of the devices behind it,
   further from the Internet. Nothing measures the gear itself, so traffic between two
   devices behind the same switch is counted on the links above it too: read those rates as
@@ -765,18 +783,44 @@ on the map is drawn as a grey line labelled with both ports, and exported too. T
 devices get one line, however many cables join them, and a link you drew between them
 wins over the cable.
 
-**Export** gives SVG, draw.io, Mermaid, Graphviz DOT and JSON. SVG and draw.io draw the
-zones behind the devices, and JSON lists them; Mermaid and Graphviz leave them out.
+**Export** gives PNG, JPEG and an animated GIF of the diagram as it is drawn, live traffic
+and states included, then SVG, draw.io, Mermaid, Graphviz DOT and JSON. The images and the
+SVG are made in the browser, from the whole map whatever the zoom, with the Ubuntu font
+embedded and nothing sent anywhere:
+
+- **SVG**: the map exactly as drawn, cards, icons, zones and curved links, that opens alone
+  anywhere. In a browser its traffic dashes keep running along the links.
+- **PNG** and **JPEG** at twice the map's size (at most about 8000 px wide), on the panel's
+  background.
+- **GIF**: a 2-second loop at 15 frames a second where the traffic dashes run along the links,
+  each a whole number of dashes so that it loops without a jump. It is made as large as fits
+  in 4 MB, at most 2400 px wide, and smaller for a big map. Making it takes a few seconds.
+
+PNG, JPEG and GIF need the **Diagram** view open. On another view, and from the API
+(`/api/map/export/svg`), the server draws the SVG from the saved places: the same card size,
+Ubuntu embedded, curved links with their labels, VPN tunnels dashed in orange, and cards
+that overlap moved down a row. draw.io draws the zones behind the devices, and JSON lists
+them; Mermaid and Graphviz leave them out.
+
+On the map, the traffic of a link runs as short dashes: blue for what the device at its
+end receives, green for what it sends, half a dash apart so the two ways never sit on one
+another. They run faster, and a little thicker, as the traffic grows.
 
 ## DNS
 
 **DNS** keeps the local DNS records: name, type (A, AAAA, CNAME, PTR, TXT, MX, SRV, NS),
 value, zone and the server that holds them (Pi-hole, AdGuard Home, Unbound, the router…).
 
-- **Paste local DNS entries** reads a hosts file or Pi-hole's `custom.list`
+- **Topology**, across the page, draws the records in three columns: the server that keeps
+  them, their names (with their type), and what they point to. An address shows the machine
+  that holds it, from the IPAM, then the devices' management addresses and the guests'; a
+  CNAME points to the name it leads to. A target shared by several names is drawn once. The
+  same view is on the [network map](#network-map), under **DNS**.
+- **Paste a hosts file**, beside **Import a CSV**, reads a hosts file or Pi-hole's `custom.list`
   (`10.0.0.5 nas.lan`), dnsmasq or AdGuard Home lines (`address=/nas.lan/10.0.0.5`) and
-  AdGuard rewrites written `nas.lan 10.0.0.5`, and adds one record per name.
-- **Check the records** resolves every A, AAAA and CNAME record with the manager's own
+  AdGuard rewrites written `nas.lan 10.0.0.5`, lists what it found in a table, and adds one
+  record per name.
+- **Check the records**, under **Sync and check**, resolves every A, AAAA and CNAME record with the manager's own
   resolver and lists those that do not resolve, resolve to another address, point to an
   address the IPAM lacks, or to one the IPAM gives to another machine.
 
