@@ -2,6 +2,7 @@
 //! alone: the embedded database and access to it, sessions, passkeys, generic CRUD,
 //! notifications, the MCP endpoint and static UI serving.
 
+pub mod audit;
 pub mod auth;
 pub mod backup;
 pub mod crud;
@@ -79,6 +80,7 @@ pub struct Core {
     pub webauthn: Option<webauthn_rs::Webauthn>,
     pub passkey_flows: Mutex<auth::PasskeyFlows>,
     pub limiter: Mutex<auth::Limiter>,
+    pub accounts: Mutex<auth::Accounts>,
     /// Stops the server so that its supervisor starts it again, as after a restore.
     pub restart: tokio::sync::Notify,
 }
@@ -116,6 +118,7 @@ impl Core {
             webauthn,
             passkey_flows: Mutex::default(),
             limiter: Mutex::default(),
+            accounts: Mutex::default(),
             restart: tokio::sync::Notify::new(),
         }))
     }

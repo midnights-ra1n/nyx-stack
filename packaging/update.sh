@@ -11,6 +11,8 @@ set -eu
 # NYX_ROOT only exists for packaging/update.test.sh.
 ROOT="${NYX_ROOT:-}"
 REQUEST="$ROOT/var/lib/nyx/update/request"
+# Public half of the key that signs every release's SHA256SUMS, see docs/security.md.
+RELEASE_KEY="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENC7LZSlEK6hw+P4YV0+TEgu4VNTZ+PWKCIEQhEpZDPi8aEByZ9uiv8xxeeJQcRvAgoYh3k8fsY5BXbrldrI0yQ=="
 BASE=https://github.com/midnights-ra1n/nyx-stack/releases/download
 LOG="$ROOT/var/log/nyx/update.log"
 # Root's alone: the servers run as nyx, which owns everything under /var/lib/nyx.
@@ -72,11 +74,13 @@ fi
 
 # Stopped in this order: a server flushes its last metrics to nyx-db as it stops.
 SERVERS=""
-for p in nyx-monitor nyx-manager nyx-db; do installed "$p" && SERVERS="$SERVERS $p"; done
+for p in nyx-monitor nyx-manager nyx-db; do
+  if systemctl is-enabled --quiet "$p" || systemctl is-active --quiet "$p"; then SERVERS="$SERVERS $p"; fi
+done
 data() { echo "$ROOT/var/lib/nyx/${1#nyx-}"; }
 
 # Checked before anything stops: minimal images (RHEL, Alma, Debian cloud) can lack them.
-for c in curl tar gzip; do command -v "$c" >/dev/null 2>&1 || fail "$c is missing: install it (dnf install $c or apt install $c), then update again"; done
+for c in curl tar gzip openssl; do command -v "$c" >/dev/null 2>&1 || fail "$c is missing: install it (dnf install $c or apt install $c), then update again"; done
 
 step run "Checking free disk space"
 free_kb() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
@@ -87,8 +91,12 @@ done
 [ "$(free_kb "$SNAPSHOTS")" -gt "$need" ] || fail "Not enough free space in $SNAPSHOTS: $((need / 1024)) MB needed to save the databases"
 [ "$(free_kb "$TMP")" -gt 307200 ] || fail "Not enough free space in $TMP: 300 MB needed for the packages"
 
-curl -fsSL "$BASE/$TAG/SHA256SUMS" -o "$TMP/SHA256SUMS"
-for p in nyx-base nyx-monitor nyx-manager nyx-agent nyx-db; do
+step run "Checking the signature of the release"
+for f in SHA256SUMS SHA256SUMS.sig; do curl -fsSL "$BASE/$TAG/$f" -o "$TMP/$f"; done
+printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$(echo "$RELEASE_KEY" | fold -w 64)" >"$TMP/key.pem"
+openssl dgst -sha256 -verify "$TMP/key.pem" -signature "$TMP/SHA256SUMS.sig" "$TMP/SHA256SUMS" >/dev/null ||
+  fail "$TAG is not signed by the Nyx release key"
+for p in nyx-server nyx-agent; do
   if installed "$p"; then
     f="$(file "$p")"
     step run "Downloading and verifying $f"
@@ -96,7 +104,7 @@ for p in nyx-base nyx-monitor nyx-manager nyx-agent nyx-db; do
     (cd "$TMP" && grep " $f\$" SHA256SUMS | sha256sum -c -)
   fi
 done
-rm "$TMP/SHA256SUMS"
+rm "$TMP"/SHA256SUMS* "$TMP/key.pem"
 
 # Stopped, so that each copy is a database at rest.
 for p in $SERVERS; do
@@ -107,7 +115,7 @@ for p in $SERVERS; do
 done
 for p in $SERVERS; do
   [ -d "$(data "$p")/pb_data" ] || continue
-  snap="$SNAPSHOTS/$p-$(current "$p")-$(date -u +%Y%m%d-%H%M%S).tar.gz"
+  snap="$SNAPSHOTS/$p-$(current nyx-server)-$(date -u +%Y%m%d-%H%M%S).tar.gz"
   step run "Saving the database of $p to $snap"
   # PocketBase's own backups are copies already.
   tar -czf "$snap" -C "$(data "$p")" --exclude=pb_data/backups pb_data
@@ -116,8 +124,9 @@ done
 
 step run "Installing the packages"
 apply "$TMP"/*
-# The packages started them again.
+# The package started the enabled ones again. For any other, this does.
 WAS="$STOPPED"
+for p in $WAS; do systemctl start "$p"; done
 STOPPED=""
 command -v ss >/dev/null 2>&1 || { WAS=""; step run "ss is missing (iproute2): the servers are not awaited"; }
 

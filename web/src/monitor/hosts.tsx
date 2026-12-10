@@ -7,6 +7,8 @@ import { Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, 
 import { api, fmt, type Level, levelBg, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
+import { GpuPanel, Pools, UpsPanel } from "./hardware"
+import { mutedText, MuteSelect } from "./mute"
 import { FirewallPanel } from "./firewall"
 import { ReposPanel } from "./repos"
 import { HostLogs } from "./logs"
@@ -27,16 +29,17 @@ const kindLabel = (k: string) => KINDS.find((x) => x.value === k)?.label ?? k
 /** What a host can alert on, as the monitor names its checks. CPU, swap and restarts are off until picked. */
 export const CHECKS: [string, string][] = [
   ["offline", "Not responding"], ["cpu", "CPU, averaged over 5 minutes"], ["mem", "Memory"], ["swap", "Swap"],
-  ["disk", "Disk space"], ["temp", "Temperature"], ["smart", "Disk health (SMART)"], ["services", "Failed services"],
+  ["disk", "Disk space"], ["temp", "Temperature"], ["smart", "Disk health (SMART, ZFS, RAID, Btrfs)"], ["ups", "UPS on battery"], ["services", "Failed services"],
   ["containers", "Containers stopped with an error, restarting or unhealthy"], ["vpn", "VPN tunnels down"],
   ["updates", "Updates available"], ["reboot", "Restart required"],
 ]
-const DEFAULT_CHECKS = ["offline", "mem", "disk", "temp", "smart", "services", "containers", "vpn", "updates"]
+const DEFAULT_CHECKS = ["offline", "mem", "disk", "temp", "smart", "ups", "services", "containers", "vpn", "updates"]
 
 /** Alerts of one host: whether it alerts at all, on what, from which thresholds, and whether the MCP server tells about it. */
 function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: () => void; onSaved: () => void }) {
   const a = h.alerting ?? {}
-  const [muted, setMuted] = useState(!!h.muted)
+  const [mute, setMute] = useState({ muted: !!h.muted, until: h.muted_until ?? 0 })
+  const muted = mute.muted
   const [hidden, setHidden] = useState(!!h.mcp_hidden)
   const [checks, setChecks] = useState<string[]>(a.checks ?? DEFAULT_CHECKS)
   const [num, setNum] = useState<Record<string, string>>(Object.fromEntries(["warn", "crit", "temp_warn", "temp_crit", "offline_min"].map((k) => [k, a[k] ? String(a[k]) : ""])))
@@ -47,7 +50,7 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
     e.preventDefault()
     const n = (k: string) => Number(num[k]) || 0
     const alerting = { checks, warn: n("warn"), crit: n("crit"), temp_warn: n("temp_warn"), temp_crit: n("temp_crit"), offline_min: n("offline_min"), ignore: ignore.split("\n").map((l: string) => l.trim()).filter(Boolean) }
-    try { await api(`/api/hosts/${h.id}`, { method: "PATCH", body: { muted, mcp_hidden: hidden, alerting } }); onSaved(); onClose() } catch (err) { setError((err as Error).message) }
+    try { await api(`/api/hosts/${h.id}`, { method: "PATCH", body: { muted, muted_until: mute.until, mcp_hidden: hidden, alerting } }); onSaved(); onClose() } catch (err) { setError((err as Error).message) }
   }
   const field = (k: string, label: string, global: number | undefined, unit: string) => (
     <Input label={label} type="number" min={0} max={200} step="any" value={num[k]} placeholder={global != null ? `${global}` : ""} onChange={(e) => setNum({ ...num, [k]: e.target.value })} hint={t("Empty: {v} {unit}, as set in Settings.", { v: global ?? "—", unit })} />
@@ -56,14 +59,14 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
     <Modal title={t("Alerts of {name}", { name: h.name })} onClose={onClose} wide>
       <form onSubmit={save} className="flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-x-6 max-sm:grid-cols-1">
-          <Check label="Keep out of alerts" hint="Still measured and shown, with no alert and no notification. Pausing would stop measuring." checked={muted} onChange={(e) => setMuted(e.target.checked)} />
+          <MuteSelect value={mute} onChange={setMute} hint="Still measured and shown, with no alert and no notification. Pausing would stop measuring." />
           <Check label="Hide from the MCP server" hint="Assistants linked through MCP do not see this host, nor its alerts." checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
         </div>
         <fieldset disabled={muted} className="flex flex-col gap-5 disabled:opacity-50">
           <div>
             <legend className="mb-2 font-medium">{t("Alert on")}</legend>
             <div className="grid grid-cols-2 gap-x-6 max-sm:grid-cols-1">
-              {CHECKS.filter(([k]) => k !== "smart" || physical).map(([k, label]) => (
+              {CHECKS.filter(([k]) => k !== "smart" || physical || h.pools?.length).map(([k, label]) => (
                 <Check key={k} label={t(label)} checked={checks.includes(k)} onChange={(e) => setChecks(e.target.checked ? [...checks, k] : checks.filter((x) => x !== k))} />
               ))}
             </div>
@@ -795,7 +798,7 @@ function HostFacts({ h }: { h: any }) {
 
 /** The host page's tabs with their panels in default columns. A tab with none of its panels on a host is left out. */
 const HOST_TABS = [
-  { id: "overview", label: "Overview", cols: [["details", "usage", "cpu", "disk", "temperature"], ["disks", "smart", "memory", "bandwidth"]] },
+  { id: "overview", label: "Overview", cols: [["details", "usage", "cpu", "disk", "temperature"], ["disks", "pools", "smart", "ups", "gpus", "memory", "bandwidth"]] },
   { id: "services", label: "Services", cols: [["services", "containers"]] },
   { id: "logs", label: "Logs", cols: [["logs"]] },
   { id: "network", label: "Network", cols: [["vpn", "firewall"]] },
@@ -813,6 +816,7 @@ export function HostDetail({ id }: { id: string }) {
   const [note, setNote] = useState("")
   const [removing, setRemoving] = useState(false)
   const [alerting, setAlerting] = useState(false)
+  const [muting, setMuting] = useState(false)
   const thresholds = { warn: 75, crit: 90, temp_warn: 80, temp_crit: 90, ...useApi("/api/settings/thresholds", { poll: false }).data }
   const updating = !!h?.update && !h.update.done
   useUpdatePolling(updating, reload)
@@ -826,9 +830,9 @@ export function HostDetail({ id }: { id: string }) {
     await api(`/api/hosts/${id}`, { method: "DELETE" })
     navigate("/hosts")
   }
-  const mute = async () => {
-    if (!h.muted && !await ask(t("Keep {name} out of alerts and notifications? It stays measured, and its open alerts close without a notice.", { name: h.name }), { action: "Exclude" })) return
-    try { await api(`/api/hosts/${id}`, { method: "PATCH", body: { muted: !h.muted } }); reload() } catch (e) { setNote((e as Error).message) }
+  const mute = async (m: { muted: boolean; until: number }) => {
+    setMuting(false)
+    try { await api(`/api/hosts/${id}`, { method: "PATCH", body: { muted: m.muted, muted_until: m.until } }); reload() } catch (e) { setNote((e as Error).message) }
   }
   const parent = all.find((p) => p.id === h.parent)
   // A VM with its own agent opens its noVNC console through the guest it runs as.
@@ -873,6 +877,7 @@ export function HostDetail({ id }: { id: string }) {
         ["Swap", fmt.pct(h.swap), levelOf(h.swap)],
         ["Temperature", fmt.temp(h.temp)],
         ["Containers", h.containers_total ? `${h.containers_running}/${h.containers_total}` : "—"],
+        ...(h.full_days != null ? [["Disk full in", t("{n} days", { n: Math.ceil(h.full_days) }), h.full_days <= 7 ? "warn" : undefined] as [string, React.ReactNode, Level?]] : []),
         ["Received", fmt.bps(h.rx)],
         ["Sent", fmt.bps(h.tx)],
         ["Agent", h.agent_version || "—", h.agent_outdated ? "warn" : undefined],
@@ -900,10 +905,13 @@ export function HostDetail({ id }: { id: string }) {
         {h.smart?.length ? <DiskCards disks={h.smart} /> : <Empty>{t("No SMART data yet.")}</Empty>}
       </Panel>
     ) },
+    { id: "pools", title: "Pools", absent: !h.pools?.length, render: (edit: any) => <Panel title={t("Pools")} flush edit={edit}><Pools rows={h.pools} /></Panel> },
+    { id: "ups", title: "UPS", absent: !h.ups?.length, render: (edit: any) => <UpsPanel ups={h.ups} edit={edit} /> },
+    { id: "gpus", title: "Graphics cards", absent: !h.gpus?.length, render: (edit: any) => <GpuPanel gpus={h.gpus} edit={edit} /> },
     { id: "containers", title: "Containers", absent: !h.containers?.length, render: (edit: any) => (
       <Panel title={t("Containers")} flush edit={edit}>
         <Table head={["Name", "Status", "State"]}>
-          {h.containers?.map((c: any) => <tr key={c.name}><Td mono>{c.name}</Td><Td className="text-fg2">{tn(c.status)}</Td><StateCell level={c.state === "running" ? "ok" : "off"} label={c.state} /></tr>)}
+          {h.containers?.map((c: any) => <tr key={c.name}><Td mono>{c.name}</Td><Td className="text-fg2">{tn(c.status)}{c.outdated && <span className="block text-xs text-info">{t("Newer image available")}</span>}</Td><StateCell level={c.state === "running" ? "ok" : "off"} label={c.state} /></tr>)}
         </Table>
       </Panel>
     ) },
@@ -971,14 +979,20 @@ export function HostDetail({ id }: { id: string }) {
         onRefresh={reload}
         actions={<>
           <IssuesBadge level={hostLevel(h.status)} issues={h.issues} />
-          <Button aria-pressed={!!h.muted} onClick={mute}>{h.muted ? <><BellIcon className="size-5" aria-hidden />{t("Alert again")}</> : <><BellSlashIcon className="size-5" aria-hidden />{t("Exclude from alerts")}</>}</Button>
+          <Button aria-pressed={!!h.muted} onClick={() => (h.muted ? mute({ muted: false, until: 0 }) : setMuting(true))}>{h.muted ? <><BellIcon className="size-5" aria-hidden />{t("Alert again")}</> : <><BellSlashIcon className="size-5" aria-hidden />{t("Exclude from alerts")}</>}</Button>
           <Button onClick={() => setAlerting(true)}><AdjustmentsHorizontalIcon className="size-5" aria-hidden />{t("Alert settings")}</Button>
           {consoleLink && <a href={consoleLink} target="_blank" rel="noreferrer"><Button><CommandLineIcon className="size-5" aria-hidden />{t("Console")}</Button></a>}
           <CustomizeButton />
           <RangeSelect value={range} onChange={setRange} />
         </>}
       />
-      {h.muted && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-4 py-2.5 text-fg2"><BellSlashIcon className="size-5 shrink-0" aria-hidden />{t("Excluded from alerts: nothing about this host opens an alert or sends a notification.")}</p>}
+      {h.muted && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-4 py-2.5 text-fg2"><BellSlashIcon className="size-5 shrink-0" aria-hidden />{mutedText(h.muted_until)}</p>}
+      {muting && (
+        <Modal title={t("Keep {name} out of alerts", { name: h.name })} onClose={() => setMuting(false)}>
+          <p className="text-fg2">{t("It stays measured, and its open alerts close without a notice.")}</p>
+          <MuteSelect value={{ muted: false, until: 0 }} onChange={mute} hint="Takes effect as soon as you pick, and ends on its own." />
+        </Modal>
+      )}
       {h.mcp_hidden && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-4 py-2.5 text-fg2"><EyeSlashIcon className="size-5 shrink-0" aria-hidden />{t("Hidden from the MCP server: assistants do not see this host.")}</p>}
       {alerting && <AlertSettings h={h} th={thresholds} onClose={() => setAlerting(false)} onSaved={reload} />}
       {watched && <p role="note" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{t("Measured by its Proxmox host, with no agent inside. Logs, updates and Docker state need an agent.")}</p>}

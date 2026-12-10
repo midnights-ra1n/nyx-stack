@@ -23,6 +23,7 @@ load it in any OpenAPI viewer or client generator.
 A token acts as your account, with these limits:
 
 - **Read only** tokens may only `GET`. Anything else answers `403`.
+- A token of a [read-only account](security.md#accounts) can only read, whatever its scope.
 - No token reaches what is marked **Browser** below: settings, backups, the agents' install
   lines and keys, the password, passkeys, and the MCP, link, metrics, Home Assistant and
   API tokens. A token cannot make itself another one.
@@ -43,7 +44,7 @@ use a token from a server, a script or an app.
 | --- | --- |
 | Public | No authentication |
 | Session | Signed-in session cookie, or an API token (read-only tokens: `GET` only) |
-| Browser | Signed-in session cookie only: API tokens are refused |
+| Browser | Signed-in session cookie only: API tokens are refused, and read-only accounts too, except for what is their own (password, passkeys, API tokens) and the settings that hold no secret |
 | Agent | Signed by the host's key: see [security.md](security.md#agent-traffic) |
 | Link | `Authorization: Bearer <link token>` |
 | Token | MCP token |
@@ -54,7 +55,7 @@ use a token from a server, a script or an app.
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/health` | Public | Liveness |
-| GET | `/api/auth/status` | Public | Session state, signed-in email, whether HTTPS, passkeys and a shared database are on |
+| GET | `/api/auth/status` | Public | Session state, signed-in email and `role` (`admin` or `viewer`), whether HTTPS, passkeys and a shared database are on |
 | POST | `/api/auth/setup` | Public | Create the first account, once: `{"email", "password", "backup"?}`, where `backup` is a file from `/api/backup` to restore first |
 | POST | `/api/auth/login` | Public | Sign in, rate limited |
 | POST | `/api/auth/logout` | Session | Sign out |
@@ -66,6 +67,11 @@ use a token from a server, a script or an app.
 | GET | `/api/tokens` | Browser | Your API tokens: `id`, `name`, `hint` (first and last characters), `scope`, `expires`, `last_used`, `created` |
 | POST | `/api/tokens` | Browser | Create one: `{"name", "scope": "read"\|"write", "days"}`, `days` from 1 to 3650, or 0 for never. Returns it with `token`, shown this once |
 | DELETE | `/api/tokens/{id}` | Browser | Revoke a token |
+| GET | `/api/accounts` | Browser | The accounts: `id`, `email`, `role`, and `me` for yours |
+| POST | `/api/accounts` | Browser | Add one: `{"email", "password", "role": "admin"\|"viewer"}`, 10 characters at least for the password |
+| PATCH | `/api/accounts/{id}` | Browser | Change the `role` or set a new `password` for someone else. Refused on your own account |
+| DELETE | `/api/accounts/{id}` | Browser | Remove an account, its passkeys and its API tokens. Refused on your own |
+| GET | `/api/audit?page=` | Browser | The [audit log](security.md#audit-log), newest first, 100 per page: `{"items": [{"id", "created", "who", "via", "action", "target", "detail"}], "totalItems"}`. `via` is `web` or `token`, `action` the method and route |
 | GET | `/api/openapi.json` | Public | This API in OpenAPI 3.1 |
 | GET, POST | `/api/c/{coll}` | Session | List or create records |
 | GET, PATCH, DELETE | `/api/c/{coll}/{id}` | Session | Read, change or delete a record |
@@ -86,7 +92,7 @@ use a token from a server, a script or an app.
 API tokens cannot reach `mcp_tokens` through it.
 It accepts `sort`, `filter`, `page` and `perPage`.
 
-Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), `tempo`, `meross`,
+Settings: `thresholds`, `maintenance` (with `retention_days`, `agent_beta` and `image_updates`), `tempo`, `meross`, `ups` (`{"units": [{"name", "kind": "nut"|"apcupsd"|"snmp", "address", "snmp"?, "cert"?}], "shutdown": [{"ups", "host"?, "charge", "minutes", "hosts": [{"id", "last"?}]}]}`),
 `proxmox` and `updates` on the monitor. `link`, `nextcloud`, `proxmox`, `updates` and
 `reminders` (`task_days`, `warranty_days`) on the manager. `updates` holds `{"beta": true}` to include beta versions.
 
@@ -97,7 +103,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/overview` | Session | Fleet summary: hosts online, alerts, `hosts_to_update`, `hosts_updating` (updates still running), containers, average load |
 | GET, POST | `/api/hosts` | Session | List hosts, or add one with `name`, `kind` (`vm`, `lxc`, `physical`, `proxmox` or `vps`; send `vm` to let the agent find it), `parent` and `ct_autoinstall`. `parent` must be a physical or Proxmox host, and a name can only be used once. Each host carries its `vpn` tunnels |
 | GET, DELETE | `/api/hosts/{id}` | Session | Host details, or delete it. Its LXC containers go with it, other children stay at the top level |
-| PATCH | `/api/hosts/{id}` | Session | `{"name": "NAS"}` renames the host in Nyx, not on the machine; names are unique, ignoring case. `{"muted": true}` keeps the host out of alerts and notifications and closes its open alerts quietly, `false` brings it back. `{"tags": ["lab", "prod"]}` replaces its tags. `{"mcp_hidden": true}` leaves it out of the MCP server's answers. `{"parent": "ID"}` files it under that physical or Proxmox host, `""` at the top level; a container cannot move. `{"alerting": {"checks": ["offline", "cpu", "disk"], "warn": 85, "crit": 95, "temp_warn": 0, "temp_crit": 0, "offline_min": 10, "ignore": ["/boot/efi"]}}` sets what it alerts on: `checks` among `offline`, `cpu`, `mem`, `swap`, `disk`, `temp`, `smart`, `services`, `containers`, `vpn`, `updates` and `reboot` (left out, the defaults: all but `cpu`, `swap` and `reboot`), thresholds at 0 keep the global ones, `offline_min` delays the offline alert and `ignore` names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out |
+| PATCH | `/api/hosts/{id}` | Session | `{"name": "NAS"}` renames the host in Nyx, not on the machine; names are unique, ignoring case. `{"muted": true}` keeps the host out of alerts and notifications and closes its open alerts quietly, `false` brings it back; with `"muted_until": 1796900000` (epoch seconds), it comes back by itself then. `{"tags": ["lab", "prod"]}` replaces its tags. `{"mcp_hidden": true}` leaves it out of the MCP server's answers. `{"parent": "ID"}` files it under that physical or Proxmox host, `""` at the top level; a container cannot move. `{"alerting": {"checks": ["offline", "cpu", "disk"], "warn": 85, "crit": 95, "temp_warn": 0, "temp_crit": 0, "offline_min": 10, "ignore": ["/boot/efi"]}}` sets what it alerts on: `checks` among `offline`, `cpu`, `mem`, `swap`, `disk`, `temp`, `smart` (disks and pools), `ups`, `services`, `containers`, `vpn`, `updates` and `reboot` (left out, the defaults: all but `cpu`, `swap` and `reboot`), thresholds at 0 keep the global ones, `offline_min` delays the offline alert and `ignore` names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out |
 | GET | `/api/hosts/{id}/install` | Browser | Generated install line, Ansible variables, and `token`, `key`, `kind`, `ct_autoinstall`, `dns` and `relay_key` on their own for an agent set up by hand. `?url=` sets the address the host reaches the monitor at, by default `NYX_PUBLIC_URL` |
 | POST | `/api/hosts/{id}/command` | Session | Queue a command for the agent. `{"action": "service", "op": "start\|stop\|restart\|logs\|status\|cat", "name": "nginx"}` acts on a systemd service; the agent refuses to stop itself |
 | GET | `/api/results` | Session | The latest 200 command results of every host |
@@ -108,7 +114,9 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/services` | Session | systemd services across hosts, each with `host` and `host_id` |
 | GET | `/api/storage` | Session | Disks and SMART across hosts |
 | GET | `/api/logs` | Session | Recent log lines, `?host=&q=`. A line reads `<epoch> <<priority>> <service>: <message>` |
-| GET | `/api/probes` | Session | Probes and latest results, with `uptime_90d`, `muted` and `mcp_hidden`. A probe record's `muted` keeps it out of alerts while it runs; `mcp_hidden` keeps it out of the MCP server's answers |
+| GET | `/api/probes` | Session | Probes and latest results, with `uptime_90d`, `muted` and `mcp_hidden`. `type` is `ping`, `http`, `tcp`, `dns`, `cert`, `snmp` or `push`. A probe record's `muted` keeps it out of alerts while it runs; `mcp_hidden` keeps it out of the MCP server's answers |
+| GET, POST | `/api/push/{token}` | Public | Call of a [heartbeat probe](monitoring.md#heartbeats): the job is done. The token in the address is the only key |
+| GET, POST | `/api/push/{token}/fail` | Public | The same job failed: alerts at once |
 | POST | `/api/probes/reload` | Session | Apply probe changes now |
 | GET | `/api/pipelines` | Session | Followed pipelines and the state of their latest run |
 | POST | `/api/pipelines/refresh` | Session | Ask the forges now (after adding or editing a pipeline) |
@@ -121,6 +129,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/api/integrations/power` | Session | Plugs drawing now (`name`, `watts`, `volts`, `amps`, `source`), with `problems` for Meross plugs that could not be read |
 | GET | `/api/integrations/power/days` | Session | The plugs' kWh per Tempo day over the last year: `[{"day", "hp", "hc"}]`, peak and off-peak |
 | GET | `/api/integrations/power/hours` | Session | Each plug's kWh per hour over the last 32 days, `{"hours": [{"plug", "t", "kwh"}], "pending": {plug: Wh}, "now"}`: `t` is the hour's start in Unix seconds, `pending` what each live plug drew since its last sample |
+| GET | `/api/ups` | Session | UPSes of the network, then those of the hosts: `[{"name", "model", "status", "charge_pct", "runtime_s", "load_pct", "host", "host_id", "encrypted", "error"}]`. `encrypted` is `null` for those read by an agent. `status` holds the words of NUT (`OL`, `OB`, `LB`, `RB`), empty when it does not answer, and `error` says why |
 | POST | `/api/integrations/power/push` | Home Assistant token | `{"plugs": [{"name", "watts", "kwh"?, "volts"?, "amps"?}]}`: readings from Home Assistant. `kwh` is a counter that only grows. An empty list checks the token |
 | GET | `/api/integrations/ha/summary` | Home Assistant token | The lab in a few figures for Home Assistant's dashboard: `status` (`ok`, `warn` or `crit`, from the open alerts), the counts of `/api/overview`, `hosts_offline` and `probes_total`, `probes_down`, and at most five names in `offline` (hosts, muted ones left out), `down` (services) and `problems` (`[{"severity", "message"}]`, critical then newest) |
 | POST | `/api/integrations/power/token` | Browser | Create the Home Assistant token, replacing the old one |
@@ -141,6 +150,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days` and `agent_beta`), 
 | GET | `/metrics` | Metrics token | Prometheus metrics for [Grafana](grafana.md) |
 | GET | `/api/link/hosts` | Link | Hosts for the manager |
 | GET | `/api/link/overview` | Link | Fleet health for the manager's dashboard |
+| GET | `/api/link/heartbeats` | Link | Heartbeat probes and their last call, for the manager's backups: `[{"name", "last_push"}]` |
 | GET | `/api/link/tempo` | Link | EDF Tempo summary for the manager's dashboard, with the season's decided days in `days` |
 | GET | `/api/link/traffic` | Link | Each host's and agent-less guest's `state`, `rx` and `tx` (bytes per second), with `name`, `hostname`, `ip`, `kind` and `parent` (a name), for the live network map |
 | GET | `/api/link/power_hours` | Link | The same as `/api/integrations/power/hours`, for the manager's costs |

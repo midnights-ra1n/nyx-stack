@@ -1,7 +1,8 @@
 # Getting started
 
 This guide takes you from nothing to a monitored host with an alert on your phone. It
-uses Docker. For packages, see [deployment.md](deployment.md).
+uses Docker. Without it, the [installer](deployment.md#1-install) does step 1 with a few
+questions.
 
 ## 1. Start the monitor
 

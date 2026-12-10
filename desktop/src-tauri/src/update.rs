@@ -47,18 +47,7 @@ fn manifest(channel: &str) -> Result<Url, String> {
     Ok(Url::parse(&format!("https://github.com/{REPO}/releases/download/{tag}/latest.json")).unwrap())
 }
 
-/// The Arch package (its binary marked `pacman` by the release workflow) and the NixOS one
-/// are updated by pacman and Nix: the app's own installer would run `dpkg` on them.
-fn by_package_manager() -> bool {
-    matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Pacman))
-        || std::env::current_exe().is_ok_and(|p| p.starts_with("/nix/store"))
-}
-
 async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
-    if by_package_manager() {
-        let lang = i18n::resolve(&app.state::<Shared>().get().lang);
-        return Err(i18n::t(lang, "Nyx is updated by your package manager.").into());
-    }
     let channel = app.state::<Shared>().get().update_channel;
     let url = tauri::async_runtime::spawn_blocking(move || manifest(&channel)).await.map_err(|e| e.to_string())??;
     let updater = app.updater_builder().endpoints(vec![url]).map_err(|e| e.to_string())?.build().map_err(|e| e.to_string())?;

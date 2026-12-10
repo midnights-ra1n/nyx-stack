@@ -187,7 +187,7 @@ const RATE_LABELS: Record<string, string> = {
 }
 const RATE_OPTIONS = Object.entries(RATE_LABELS).map(([value, label]) => ({ value, label }))
 // As the monitor names them in alert keys: see `alert_type` in pages.rs.
-const ALERT_KINDS = [["offline", "Not responding"], ["cpu", "CPU"], ["mem", "Memory"], ["swap", "Swap"], ["disk", "Disk space"], ["temp", "Temperature"], ["smart", "Disk health (SMART)"], ["services", "Failed services"], ["containers", "Containers"], ["vpn", "VPN tunnels down"], ["updates", "Updates available"], ["reboot", "Restart required"], ["probe", "Probe down"], ["cert", "Certificate expiring"], ["snmp", "SNMP reading"], ["pipeline", "Pipeline failed"]]
+const ALERT_KINDS = [["offline", "Not responding"], ["cpu", "CPU"], ["mem", "Memory"], ["swap", "Swap"], ["disk", "Disk space"], ["temp", "Temperature"], ["smart", "Disk health (SMART, ZFS, RAID, Btrfs)"], ["ups", "UPS on battery"], ["services", "Failed services"], ["containers", "Containers"], ["vpn", "VPN tunnels down"], ["updates", "Updates available"], ["reboot", "Restart required"], ["probe", "Probe down"], ["cert", "Certificate expiring"], ["snmp", "SNMP reading"], ["pipeline", "Pipeline failed"]]
 
 /** How fast something flashes, then whether all the time or in bursts. */
 function SpeedPick({ name, value, onChange }: { name: string; value: string; onChange: (v: string) => void }) {

@@ -24,7 +24,7 @@ const SKIP_COLLECTIONS: &[&str] = &["notif_claims"];
 /// The new install keeps its own: replacing it would sign the restorer out.
 const SKIP_SETTINGS: &[&str] = &["session_secret"];
 /// Metrics history: optional, as it makes most of the file.
-const HISTORY: &[&str] = &["rollups", "probe_rollups", "power_samples", "notif_events"];
+const HISTORY: &[&str] = &["rollups", "probe_rollups", "power_samples", "notif_events", "audit"];
 
 /// Every collection that holds Nyx data, system and auth ones excluded.
 async fn collections(pb: &Pb) -> anyhow::Result<Vec<String>> {
@@ -34,8 +34,16 @@ async fn collections(pb: &Pb) -> anyhow::Result<Vec<String>> {
     Ok(base.filter_map(|c| c["name"].as_str()).filter(|n| !SKIP_COLLECTIONS.contains(n)).map(String::from).collect())
 }
 
-fn kept(coll: &str, r: &Value) -> bool {
-    coll != "settings" || !r["key"].as_str().is_some_and(|k| SKIP_SETTINGS.contains(&k))
+/// What belongs to one account. The restoring one inherits them, so a backup only carries those
+/// of the administrator `me` who makes it: a viewer's passkey must not open their session.
+const PERSONAL: &[&str] = &["passkeys", "api_tokens"];
+
+fn kept(coll: &str, r: &Value, me: &str) -> bool {
+    match coll {
+        "settings" => !r["key"].as_str().is_some_and(|k| SKIP_SETTINGS.contains(&k)),
+        c if PERSONAL.contains(&c) => r["user"] == me,
+        _ => true,
+    }
 }
 
 #[derive(Deserialize)]
@@ -46,7 +54,7 @@ struct ExportQuery {
 
 /// Written page by page into one buffer, so memory holds the file once and never
 /// the whole history as JSON values.
-async fn export(_: Person, State(core): State<Arc<Core>>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
+async fn export(Person(me): Person, State(core): State<Arc<Core>>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
     let now = chrono::Utc::now();
     let mut buf = serde_json::to_vec(&json!({"format": FORMAT, "version": env!("CARGO_PKG_VERSION"), "created": pb_date(now)}))?;
     buf.pop(); // reopen the object for "collections"
@@ -62,7 +70,7 @@ async fn export(_: Person, State(core): State<Arc<Core>>, Query(q): Query<Export
         let mut failed = None;
         core.pb
             .each(name, "", "", "*", |mut r| {
-                if !kept(name, &r) {
+                if !kept(name, &r, &me) {
                     return;
                 }
                 if let Some(o) = r.as_object_mut() {
@@ -108,7 +116,7 @@ pub async fn restore(pb: &Pb, backup: &Value) -> ApiResult<()> {
         }
         if name == "settings" {
             // Keyed: the new install already wrote some of them under other ids.
-            for r in rows.iter().filter(|r| kept(name, r)) {
+            for r in rows.iter().filter(|r| kept(name, r, "")) {
                 pb.set_setting(r["key"].as_str().ok_or_else(invalid)?, &r["value"]).await.map_err(failed)?;
             }
             continue;
@@ -119,13 +127,16 @@ pub async fn restore(pb: &Pb, backup: &Value) -> ApiResult<()> {
     Ok(())
 }
 
-/// Passkeys restored from a backup belonged to an account that no longer exists.
-pub async fn adopt_passkeys(pb: &Pb, uid: &str) -> anyhow::Result<()> {
-    let keys = pb.list("passkeys", "", "").await?;
-    let reqs = keys.iter().map(|r| {
-        json!({"method": "PATCH", "url": format!("/api/collections/passkeys/records/{}", r["id"].as_str().unwrap_or_default()), "body": {"user": uid}})
-    });
-    pb.batch(reqs.collect()).await
+/// Passkeys and API tokens restored from a backup belonged to an account that no longer exists.
+pub async fn adopt_credentials(pb: &Pb, uid: &str) -> anyhow::Result<()> {
+    for coll in PERSONAL {
+        let rows = pb.list(coll, "", "").await?;
+        let reqs = rows.iter().map(|r| {
+            json!({"method": "PATCH", "url": format!("/api/collections/{coll}/records/{}", r["id"].as_str().unwrap_or_default()), "body": {"user": uid}})
+        });
+        pb.batch(reqs.collect()).await?;
+    }
+    Ok(())
 }
 
 pub fn router() -> Router<Arc<Core>> {
@@ -138,8 +149,14 @@ mod tests {
 
     #[test]
     fn the_session_secret_stays_with_the_install() {
-        assert!(!kept("settings", &json!({"key": "session_secret"})));
-        assert!(kept("settings", &json!({"key": "meross"})));
-        assert!(kept("hosts", &json!({"key": "session_secret"})), "only settings are keyed");
+        assert!(!kept("settings", &json!({"key": "session_secret"}), "me"));
+        assert!(kept("settings", &json!({"key": "meross"}), "me"));
+        assert!(kept("hosts", &json!({"key": "session_secret"}), "me"), "only settings are keyed");
+    }
+
+    #[test]
+    fn a_backup_leaves_out_the_keys_of_other_accounts() {
+        assert!(kept("passkeys", &json!({"user": "me"}), "me") && kept("api_tokens", &json!({"user": "me"}), "me"));
+        assert!(!kept("passkeys", &json!({"user": "viewer"}), "me") && !kept("api_tokens", &json!({"user": "viewer"}), "me"));
     }
 }

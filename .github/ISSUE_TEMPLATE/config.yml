@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/midnights-ra1n/nyx-stack/security/advisories/new
+    about: Privately, never in an issue
+  - name: Troubleshooting
+    url: https://github.com/midnights-ra1n/nyx-stack/blob/stable/docs/troubleshooting.md
+    about: Common problems and their answers

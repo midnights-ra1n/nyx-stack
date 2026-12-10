@@ -1,0 +1,77 @@
+# Changelog
+
+What users notice in each stable release. Files and betas are on the
+[releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
+
+## 1.5.0 (2026-12-10)
+
+**Coming from 1.4.2 or older, packages only:** the **Update** button of these versions cannot
+install this one, as the server packages became one. Run the
+[installer](docs/deployment.md#coming-from-142-or-older) once. It saves the databases, and
+keeps data and settings. Docker installs and agents have nothing to do.
+
+### Added
+
+- Interactive installer for the servers, which ends with the address to open.
+- Read-only accounts, and an audit log of every change and sign-in.
+- Probes: TCP port, a text that a website must hold, and heartbeats for backups and cron jobs.
+  A heartbeat can fill the date of the last backup in the manager.
+- Pools (ZFS, mdadm, Btrfs), and NVIDIA and AMD graphics cards.
+- [UPSes](docs/integrations.md#ups-eaton-apc-and-others): Eaton, APC and others, on a host through
+  NUT or apcupsd, or on the network through NUT, apcupsd or their SNMP card. NUT is read over TLS
+  when the server offers it. Nyx can shut hosts down before the battery is empty, off by default.
+- A warning when a disk will be full within 7 days.
+- Newer versions of the images that containers run. Off by default.
+- Hosts and probes kept out of alerts for a chosen time.
+- Releases are signed, and the servers refuse one that is not.
+
+### Changed
+
+- A usage or temperature alert closes after five minutes under its threshold. It used to wait
+  for three points under it, so 74.6 % kept a 75 % alert open for as long as it lasted.
+- One alert, not one per guest, when a server goes down with its guests.
+- A release holds about 25 files instead of 50: the server, the agent, the desktop app and the
+  Home Assistant integration. `nyx-server` replaces `nyx-base`, `nyx-monitor`, `nyx-manager`
+  and `nyx-db`. One macOS app serves Apple silicon and Intel, and `nyx-mcp` comes with the
+  desktop app.
+
+### Removed
+
+- The desktop app's `.msi`, Arch package and NixOS expression: see
+  [desktop.md](docs/desktop.md#install) for what to take instead.
+
+### Security
+
+- Dependencies with known vulnerabilities updated (`serde_json`, `url`, `cookie`,
+  `gorilla/websocket`), and looked for on every change and every week.
+
+## 1.4.2 (2026-12-09)
+
+CVEs fixed by pending updates and how urgent a restart is, phone systems, live power, Liquid
+Glass on macOS, configurable update checks.
+
+## 1.4.1 (2026-12-06)
+
+Desktop app for Windows, macOS and Linux.
+
+## 1.4.0 (2026-12-04)
+
+Home Assistant integration, live network map, new updates page, EDF Tempo costs, iOS app.
+
+## 1.3.0 (2026-12-03)
+
+A larger manager: cabling, DNS, licences, backups, costs, labels, CSV import, relations, files,
+shared links, decisions, runbooks, planning and journal.
+
+## 1.2.0 (2026-11-29)
+
+The agent installs itself in new Proxmox containers.
+
+## 1.1.0 (2026-11-27)
+
+Updates check first, save the databases and show each step. Interventions, tabbed dashboards
+and per-host alerting.
+
+## 1.0.0 (2026-11-26)
+
+First stable release.

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nyx API",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "The HTTP API of the Nyx monitor (port 8081) and manager (port 8082). Generated from docs/api.md: see it for the details, and docs/security.md for the tokens.\n\nAnswers are JSON; errors are `{\"error\": \"message\"}`. Not versioned yet: expect changes before 2.0."
   },
   "servers": [
@@ -102,8 +102,8 @@
         "tags": [
           "Both servers"
         ],
-        "summary": "Session state, signed-in email, whether HTTPS, passkeys and a shared database are on",
-        "description": "Session state, signed-in email, whether HTTPS, passkeys and a shared database are on\n\nAccess: Public.",
+        "summary": "Session state, signed-in email and role (admin or viewer), whether HTTPS, passkeys and a shared database are on",
+        "description": "Session state, signed-in email and role (admin or viewer), whether HTTPS, passkeys and a shared database are on\n\nAccess: Public.",
         "security": [],
         "responses": {
           "200": {
@@ -490,6 +490,167 @@
             }
           }
         ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/accounts": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "The accounts",
+        "description": "The accounts: id, email, role, and me for yours\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Add one",
+        "description": "Add one: {\"email\", \"password\", \"role\": \"admin\"|\"viewer\"}, 10 characters at least for the password\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/accounts/{id}": {
+      "patch": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Change the role or set a new password for someone else",
+        "description": "Change the role or set a new password for someone else. Refused on your own account\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Remove an account, its passkeys and its API tokens",
+        "description": "Remove an account, its passkeys and its API tokens. Refused on your own\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/audit": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "The audit log, newest first, 100 per page",
+        "description": "The audit log, newest first, 100 per page: {\"items\": [{\"id\", \"created\", \"who\", \"via\", \"action\", \"target\", \"detail\"}], \"totalItems\"}. via is web or token, action the method and route\n\nAccess: Browser.",
         "security": [
           {
             "session": []
@@ -1418,7 +1579,7 @@
           "Monitor"
         ],
         "summary": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case",
-        "description": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case. {\"muted\": true} keeps the host out of alerts and notifications and closes its open alerts quietly, false brings it back. {\"tags\": [\"lab\", \"prod\"]} replaces its tags. {\"mcp_hidden\": true} leaves it out of the MCP server's answers. {\"parent\": \"ID\"} files it under that physical or Proxmox host, \"\" at the top level; a container cannot move. {\"alerting\": {\"checks\": [\"offline\", \"cpu\", \"disk\"], \"warn\": 85, \"crit\": 95, \"temp_warn\": 0, \"temp_crit\": 0, \"offline_min\": 10, \"ignore\": [\"/boot/efi\"]}} sets what it alerts on: checks among offline, cpu, mem, swap, disk, temp, smart, services, containers, vpn, updates and reboot (left out, the defaults: all but cpu, swap and reboot), thresholds at 0 keep the global ones, offline_min delays the offline alert and ignore names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out\n\nAccess: Session.",
+        "description": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case. {\"muted\": true} keeps the host out of alerts and notifications and closes its open alerts quietly, false brings it back; with \"muted_until\": 1796900000 (epoch seconds), it comes back by itself then. {\"tags\": [\"lab\", \"prod\"]} replaces its tags. {\"mcp_hidden\": true} leaves it out of the MCP server's answers. {\"parent\": \"ID\"} files it under that physical or Proxmox host, \"\" at the top level; a container cannot move. {\"alerting\": {\"checks\": [\"offline\", \"cpu\", \"disk\"], \"warn\": 85, \"crit\": 95, \"temp_warn\": 0, \"temp_crit\": 0, \"offline_min\": 10, \"ignore\": [\"/boot/efi\"]}} sets what it alerts on: checks among offline, cpu, mem, swap, disk, temp, smart (disks and pools), ups, services, containers, vpn, updates and reboot (left out, the defaults: all but cpu, swap and reboot), thresholds at 0 keep the global ones, offline_min delays the offline alert and ignore names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out\n\nAccess: Session.",
         "parameters": [
           {
             "name": "id",
@@ -1783,7 +1944,7 @@
           "Monitor"
         ],
         "summary": "Probes and latest results, with uptime_90d, muted and mcp_hidden",
-        "description": "Probes and latest results, with uptime_90d, muted and mcp_hidden. A probe record's muted keeps it out of alerts while it runs; mcp_hidden keeps it out of the MCP server's answers\n\nAccess: Session.",
+        "description": "Probes and latest results, with uptime_90d, muted and mcp_hidden. type is ping, http, tcp, dns, cert, snmp or push. A probe record's muted keeps it out of alerts while it runs; mcp_hidden keeps it out of the MCP server's answers\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -1801,6 +1962,122 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/push/{token}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Call of a heartbeat probe",
+        "description": "Call of a heartbeat probe: the job is done. The token in the address is the only key\n\nAccess: Public.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Call of a heartbeat probe",
+        "description": "Call of a heartbeat probe: the job is done. The token in the address is the only key\n\nAccess: Public.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/push/{token}/fail": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The same job failed",
+        "description": "The same job failed: alerts at once\n\nAccess: Public.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The same job failed",
+        "description": "The same job failed: alerts at once\n\nAccess: Public.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }
@@ -2170,6 +2447,34 @@
         ],
         "summary": "Each plug's kWh per hour over the last 32 days, {\"hours\": [{\"plug\", \"t\", \"kwh\"}], \"pending\": {plug",
         "description": "Each plug's kWh per hour over the last 32 days, {\"hours\": [{\"plug\", \"t\", \"kwh\"}], \"pending\": {plug: Wh}, \"now\"}: t is the hour's start in Unix seconds, pending what each live plug drew since its last sample\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ups": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "UPSes of the network, then those of the hosts",
+        "description": "UPSes of the network, then those of the hosts: [{\"name\", \"model\", \"status\", \"charge_pct\", \"runtime_s\", \"load_pct\", \"host\", \"host_id\", \"encrypted\", \"error\"}]. encrypted is null for those read by an agent. status holds the words of NUT (OL, OB, LB, RB), empty when it does not answer, and error says why\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -2875,6 +3180,31 @@
         ],
         "summary": "Fleet health for the manager's dashboard",
         "description": "Fleet health for the manager's dashboard\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/heartbeats": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Heartbeat probes and their last call, for the manager's backups",
+        "description": "Heartbeat probes and their last call, for the manager's backups: [{\"name\", \"last_push\"}]\n\nAccess: Link.",
         "security": [
           {
             "linkToken": []

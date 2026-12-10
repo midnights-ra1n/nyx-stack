@@ -5,6 +5,7 @@
 //! fields are `None` when the agent has nothing new, which keeps reports small.
 
 pub mod relay;
+pub mod ups;
 
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -101,6 +102,53 @@ pub struct Report {
     /// from hosts without systemd.
     #[serde(default)]
     pub services: Option<Vec<Service>>,
+    /// ZFS pools, Linux software RAID and Btrfs file systems, sent when they changed. The three
+    /// below are absent from older agents.
+    #[serde(default)]
+    pub pools: Option<Vec<Pool>>,
+    /// UPSes of the NUT server on this host.
+    #[serde(default)]
+    pub ups: Option<Vec<Ups>>,
+    #[serde(default)]
+    pub gpus: Option<Vec<Gpu>>,
+}
+
+/// Disks working as one, which can lose a member while each survivor still passes SMART.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Pool {
+    /// `tank`, `md0`, or the mount point of a Btrfs file system.
+    pub name: String,
+    /// `zfs`, `raid` or `btrfs`.
+    pub kind: String,
+    /// In the words of its tool: `ONLINE`, `DEGRADED`, `raid1 [2/1]`…
+    pub state: String,
+    pub health: Health,
+    /// Why it is not healthy.
+    pub reason: String,
+    /// A scrub, resilver or rebuild running or last done, as its tool says it.
+    pub activity: String,
+}
+
+/// A UPS, as `upsc` describes it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Ups {
+    pub name: String,
+    pub model: String,
+    /// NUT's flags: `OL` on mains, `OB` on battery, `LB` low battery, `RB` replace battery…
+    pub status: String,
+    pub charge_pct: Option<f32>,
+    pub runtime_s: Option<u64>,
+    pub load_pct: Option<f32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Gpu {
+    pub name: String,
+    pub load_pct: Option<f32>,
+    pub mem_used: u64,
+    pub mem_total: u64,
+    pub temp_c: Option<f32>,
+    pub power_w: Option<f32>,
 }
 
 /// A systemd service, as `systemctl show` describes it.
@@ -364,6 +412,9 @@ pub struct Container {
     /// Memory limit of the container, or the host's memory when it has none.
     #[serde(default)]
     pub mem_limit: u64,
+    /// Digest the image was pulled by, `sha256:…`, to tell a newer one. Empty when built here.
+    #[serde(default)]
+    pub digest: String,
 }
 
 /// Names Docker accepts for a container.
@@ -521,6 +572,8 @@ pub enum Action {
     Container { op: String, name: String },
     /// `start`, `stop`, `restart`, `logs`, `status` or `cat` (its unit file) of a systemd service.
     Service { op: String, name: String },
+    /// Stop the machine, its UPS being nearly empty.
+    PowerOff,
     /// What an agent older than its monitor reads in place of a command it does not know.
     Unsupported,
 }

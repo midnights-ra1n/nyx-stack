@@ -316,6 +316,12 @@ A backup never tested, or tested too long ago, sends a reminder at most once a m
 until a newer test date is entered. Set the delay under **Settings, General, Reminders**.
 Each device and guest has a **Backups** tab with its own.
 
+**Heartbeat in Nyx Monitor** fills the date of the last backup by itself. With a [linked
+monitor](deployment.md#linking-manager-and-monitor), create a
+[heartbeat probe](monitoring.md#heartbeats) there, have the backup job call it, and write
+the probe's name here. The date follows within five minutes of each call, and never goes
+back.
+
 ## Costs
 
 What the homelab costs, counted live from what the Meross plugs of the

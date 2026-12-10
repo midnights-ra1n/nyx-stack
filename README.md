@@ -11,7 +11,7 @@ Nyx has three parts. Each one works without the others.
 
 | Part | What it does | Port |
 | --- | --- | --- |
-| **Monitor** | Dashboards, hosts, containers, SMART, alerts, logs, status pages, wall displays, and ICMP, HTTP, DNS, certificate and SNMP probes | 8081 |
+| **Monitor** | Dashboards, hosts, containers, SMART, alerts, logs, status pages, wall displays, and ICMP, HTTP, TCP, DNS, certificate, SNMP and heartbeat probes | 8081 |
 | **Manager** | Hardware and virtual inventory, IPAM (nested subnets, VLANs, VRFs, address map, ping scan, conflict detection), routing simulation, dashboard widgets, network map, cabling, local DNS, licences, backups, costs, QR labels, CSV import, discovery from the agents and Proxmox, relations and impact, files, read-only share links, and the work to do: tasks, repeating interventions, deployments, decisions, runbooks, planning and journal | 8082 |
 | **Agent** | One small Rust binary on each host. It opens no port and only calls the monitor | none |
 
@@ -21,12 +21,62 @@ health, EDF Tempo and pipelines.
 
 ## Project status
 
-Nyx 1.4.0 is the current stable release, with images and packages on the
-[releases page](https://github.com/midnights-ra1n/nyx-stack/releases). It is a young
-project: its tests pass, but it has only seen light use on real systems, so keep backups
-and report what breaks. You can also [build it from source](docs/development.md).
+The [latest release](https://github.com/midnights-ra1n/nyx-stack/releases/latest) is stable,
+and [CHANGELOG.md](CHANGELOG.md) says what each one brings. It is a young project: its tests
+pass, but it has only seen light use on real systems, so keep backups and report what breaks.
+You can also [build it from source](docs/development.md).
 
-## Quick start with Docker
+## Install the server
+
+On Debian, Ubuntu, RHEL, Fedora or Alma, x86_64 or arm64, run this on the machine that will
+host Nyx:
+
+```sh
+curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh
+```
+
+It asks a few questions, and Enter keeps the answer in brackets:
+
+```
+What do you want on this machine?
+
+  1) Monitor    dashboards, hosts, probes, alerts, status pages       port 8081
+  2) Manager    inventory, IP addresses, network map, tasks, backups  port 8082
+  3) Both
+  4) Shared database alone, for servers on other machines (advanced)  port 8090
+
+Your choice [1]: 3
+```
+
+1. **What to install:** the monitor, the manager, or both.
+2. **Their address:** the machine's own, or your domain if a reverse proxy serves them.
+3. **The firewall:** whether to open the ports, when `ufw` or `firewalld` is on.
+4. **A confirmation**, with the summary. Nothing is installed before it.
+
+It then downloads the package, checks its
+[signature](docs/security.md#checking-a-release), installs it with `apt` or `dnf`, starts the
+servers, waits until they answer, and ends with the address to open:
+
+```
+------------------------------------------------------------------
+ Nyx 1.5.0 is running. Open it in a browser:
+
+   Monitor   http://192.168.1.10:8081
+   Manager   http://192.168.1.10:8082
+------------------------------------------------------------------
+```
+
+Then:
+
+1. Open the address and create your account right away: the first visitor becomes the owner.
+2. In the monitor, choose **Add host** and run the line it gives on each machine to watch.
+
+Run the same command later to upgrade or to add the other server: it saves the databases
+first and keeps your data and settings. For a script, name the servers and it asks nothing:
+`… | sudo sh -s -- monitor manager`. Each step, installing without the script, HTTPS and
+backups are in the [deployment guide](docs/deployment.md#packages).
+
+## Or with Docker
 
 Save this as `compose.yaml`, put your machine's address in the URL, and run
 `docker compose up -d`:
@@ -49,25 +99,27 @@ volumes:
   monitor-data:
 ```
 
-Open port 8081 and create your account. Choose **Add host** and run the generated line on
-each machine to monitor.
-
 The manager and the agent have files as short: see
-[minimal compose files](docs/deployment.md#minimal-compose-files). Without Docker, on
-Debian, Ubuntu, RHEL, Fedora or Alma, one command installs the packages:
+[minimal compose files](docs/deployment.md#minimal-compose-files).
 
-```sh
-curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh -s -- monitor
-```
+## Downloads
 
-HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
+A [release](https://github.com/midnights-ra1n/nyx-stack/releases/latest) holds four things:
+
+| You want | File |
+| --- | --- |
+| The server, monitor and manager | `nyx-server` (`.deb`, `.rpm`), which the command above installs |
+| The agent, on each machine to watch | `nyx-agent` (`.deb`, `.rpm`), or the line that **Add host** gives |
+| The desktop app | `nyx-desktop` (`.dmg`, `-setup.exe`, `.deb`, `.rpm`, `.AppImage`) |
+| The Home Assistant integration | `nyx-home-assistant.zip` |
 
 ## Features
 
 - **Agent:** uptime, CPU, RAM, swap, network, disks, temperature, Docker containers,
   systemd services (state, uptime, memory, CPU, restarts, logs and unit file),
   system updates (and applying them), and light log collection. SMART health with
-  remaining life on physical hosts. 1.4 MB binary, about 13 MB of RAM.
+  remaining life on physical hosts, ZFS, RAID and Btrfs pools, UPS through NUT, NVIDIA and
+  AMD cards. 1.4 MB binary, about 13 MB of RAM.
 - **Host types:** VM, physical, Proxmox and VPS. Change the type live, without
   reinstalling. On Proxmox, the agent can install itself in new containers.
 - **Install anywhere:** a generated `curl` line, an Ansible role, `.deb` and `.rpm`
@@ -76,8 +128,13 @@ HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
   update the packages of a whole tag from one page, security fixes first.
 - **Your own charts:** pick a measure, some hosts and a look; `$host` and `$tag`
   variables at the top switch every chart at once.
-- **Probes:** ping, website, DNS, HTTPS certificate expiry, and SNMP v1, v2c and v3
-  with presets for switches, servers, UPS, printers, Synology and MikroTik.
+- **Probes:** ping, website (with a text it must hold), TCP port, DNS, HTTPS certificate
+  expiry, heartbeats that a backup or a cron job sends, and SNMP v1, v2c and v3 with
+  presets for switches, servers, UPS, printers, Synology and MikroTik.
+- **Alerts that stay quiet:** one alert when a server takes its guests down, a warning days
+  before a disk is full, and hosts or probes kept out of alerts for an hour or a week.
+- **Accounts and audit log:** administrators and read-only accounts, and a list of who
+  changed what.
 - **Status pages:** as many public pages as you like, built from Grafana-style panels,
   with your colours and logo. They show only what you pick, never addresses or targets,
   and each can be embedded in another site if you allow it.
@@ -97,7 +154,7 @@ HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
   VLAN, VPN) and coloured zones.
 - **English and French:** the interface follows the browser's language, or the one you pick.
 - **Integrations:** Nextcloud tasks and calendar, EDF Tempo (RTE), Proxmox noVNC
-  console, Meross power plugs, Prometheus metrics for Grafana, an MCP server for AI
+  console, Meross power plugs, UPSes (Eaton, APC and others), Prometheus metrics for Grafana, an MCP server for AI
   assistants, and passkeys.
 - **Update channels:** stable releases by default, or opt in to beta from the settings.
 - **Your pages, your layout:** nearly every page is made of blocks. Slide them, hide
@@ -111,8 +168,7 @@ HTTPS, backups and updates are in the [deployment guide](docs/deployment.md).
 - **Windows agent (beta):** a tray app that holds the agent's configuration and type,
   set from its menu. Metrics come in a later beta: see
   [agent.md](docs/agent.md#windows-beta).
-- **Desktop app:** Windows, macOS and Linux (x86_64 and arm64; Debian, Fedora, Arch and
-  NixOS packages) get one window for the monitor and the
+- **Desktop app:** Windows, macOS and Linux (x86_64 and arm64) get one window for the monitor and the
   manager, the same menu bar on all three, a tray icon, start at login and native
   notifications. It shows the web interface itself: see [desktop.md](docs/desktop.md).
 - **Long history, small database:** keep 30 to 365 days. Past a week, history is stored
@@ -192,13 +248,14 @@ Both interfaces work as installable web apps.
 - [Manager](docs/manager.md): inventory, IPAM, map, work
 - [Notifications](docs/notifications.md): channels, rules, templates
 - [Desktop app](docs/desktop.md): Windows, macOS and Linux, with native notifications
-- [Integrations](docs/integrations.md): Nextcloud, Tempo, Proxmox, Meross, Home Assistant, MCP, passkeys
+- [Integrations](docs/integrations.md): Nextcloud, Tempo, Proxmox, Meross, UPS, Home Assistant, MCP, passkeys
 - [Home Assistant](docs/home-assistant.md): send any power plug Home Assistant knows to Nyx
 - [Grafana](docs/grafana.md): dashboards in five minutes, and every metric Nyx exposes
 - [Security](docs/security.md): trust model and hardening
 - [Troubleshooting](docs/troubleshooting.md)
 - [HTTP API](docs/api.md) and [data model](docs/data-model.md): reference
 - [Development](docs/development.md): building and testing
+- [Contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md)
 - [Third-party software](THIRD-PARTY.md)
 
 ## Licence

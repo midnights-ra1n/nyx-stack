@@ -1,14 +1,14 @@
-//! Dashboard sessions (stateless signed cookie) and passkeys.
+//! Accounts and their roles, dashboard sessions (stateless signed cookie) and passkeys.
 
-use crate::{random_hex, ApiError, ApiResult, Core};
+use crate::{audit, random_hex, ApiError, ApiResult, Core};
 use axum::{
     body::to_bytes,
     extract::{FromRequestParts, Path, Request, State},
-    http::{header, request::Parts, HeaderMap, StatusCode},
+    http::{header, request::Parts, HeaderMap, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
-    Json, Router,
+    routing::{delete, get, patch, post},
+    Extension, Json, Router,
 };
 use nyx_proto::{sign, verify};
 use serde::Deserialize;
@@ -24,6 +24,13 @@ const SESSION_S: u64 = 7 * 86400;
 const MAX_FAILS: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(60);
 const FLOW_TTL: Duration = Duration::from_secs(300);
+/// How long a role is trusted without asking the database: what a change made on the other
+/// server of a shared database, or straight in the database, takes to count here.
+const ACCOUNT_TTL: Duration = Duration::from_secs(30);
+/// Settings without a secret, which pages need to show things as they were set.
+const PLAIN_SETTINGS: &[&str] = &["/api/settings/thresholds", "/api/settings/maintenance", "/api/settings/reminders", "/api/settings/charts", "/api/settings/map_layout", "/api/settings/monitor_dashboard", "/api/settings/dashboard", "/api/settings/costs"];
+/// Requests with a body that only compute an answer.
+const READS_BY_POST: &[&str] = &["/api/ipam/simulate", "/api/notify/translate"];
 /// Room for a backup with its metrics history.
 const SETUP_BODY: usize = 512 << 20;
 
@@ -33,8 +40,9 @@ fn now() -> u64 {
 
 /// Authenticated user id, and how: extracting it is what protects a route. A browser
 /// session or an [API token](tokens), whose scope the extractor already enforced.
+/// The flag is set for an account that may only read: the extractor refused it the rest.
 #[derive(Clone)]
-pub struct Session(pub String, pub Via);
+pub struct Session(pub String, pub Via, pub bool);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Via {
@@ -42,17 +50,79 @@ pub enum Via {
     Token,
 }
 
-/// A person signed in with a browser, not an API token. For what hands out secrets or
-/// credentials: tokens, keys, backups, the password and passkeys.
+/// An administrator signed in with a browser, not an API token. For what hands out secrets or
+/// credentials: tokens, keys, backups and accounts.
 pub struct Person(pub String);
+
+/// Anyone signed in with a browser, whatever their role, for what is their own: the password
+/// and the passkeys.
+pub struct Me(pub String);
+
+const NOT_A_TOKEN: &str = "an API token cannot do this: sign in to the web interface";
+const READ_ONLY: &str = "this account can only read";
+
+#[derive(Clone)]
+pub struct Account {
+    pub email: String,
+    pub viewer: bool,
+}
+
+/// Accounts lately seen, so that a page with twenty requests asks the database once.
+#[derive(Default)]
+pub struct Accounts(HashMap<String, (Option<Account>, Instant)>);
+
+/// `None` for an account that was deleted: its sessions and tokens end with it.
+pub async fn account(core: &Core, uid: &str) -> anyhow::Result<Option<Account>> {
+    if let Some((a, _)) = core.accounts.lock().unwrap().0.get(uid).filter(|(_, t)| t.elapsed() < ACCOUNT_TTL) {
+        return Ok(a.clone());
+    }
+    let row = core.pb.first("users", &format!("id = {}", crate::pb_quote(uid))).await?;
+    // Any role but the two known ones only reads.
+    let found = row.map(|r| Account { email: r["email"].as_str().unwrap_or_default().into(), viewer: !matches!(r["role"].as_str(), None | Some("" | "admin")) });
+    let mut seen = core.accounts.lock().unwrap();
+    seen.0.retain(|_, (_, t)| t.elapsed() < ACCOUNT_TTL);
+    seen.0.insert(uid.into(), (found.clone(), Instant::now()));
+    Ok(found)
+}
+
+fn reads(method: &Method, path: &str) -> bool {
+    matches!(*method, Method::GET | Method::HEAD) || (*method == Method::POST && READS_BY_POST.contains(&path))
+}
+
+/// Who a request comes from and whether they may only read, before any check of the latter.
+async fn identify(parts: &Parts) -> Result<Session, ApiError> {
+    let core = parts.extensions.get::<Arc<Core>>().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "core missing"))?;
+    let signed_out = || ApiError::new(StatusCode::UNAUTHORIZED, "login required");
+    let (uid, via) = match crate::tokens::bearer(&parts.headers) {
+        Some(token) => (crate::tokens::check(core, token, &parts.method).await?, Via::Token),
+        None => (cookie_value(&parts.headers, &cookie_name(&core.secret)).and_then(|v| decode(&core.secret, v, now())).ok_or_else(signed_out)?, Via::Cookie),
+    };
+    let account = account(core, &uid).await?.ok_or_else(signed_out)?;
+    if let Some(trail) = parts.extensions.get::<audit::Trail>() {
+        trail.who(&uid, via);
+    }
+    Ok(Session(uid, via, account.viewer))
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Me {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
+        match identify(parts).await? {
+            Session(uid, Via::Cookie, _) => Ok(Me(uid)),
+            _ => Err(ApiError::new(StatusCode::FORBIDDEN, NOT_A_TOKEN)),
+        }
+    }
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for Person {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
         match Session::from_request_parts(parts, state).await? {
-            Session(uid, Via::Cookie) => Ok(Person(uid)),
-            Session(_, Via::Token) => Err(ApiError::new(StatusCode::FORBIDDEN, "an API token cannot do this: sign in to the web interface")),
+            Session(_, Via::Token, _) => Err(ApiError::new(StatusCode::FORBIDDEN, NOT_A_TOKEN)),
+            Session(_, _, true) if !PLAIN_SETTINGS.contains(&parts.uri.path()) => Err(ApiError::new(StatusCode::FORBIDDEN, READ_ONLY)),
+            Session(uid, ..) => Ok(Person(uid)),
         }
     }
 }
@@ -82,21 +152,26 @@ impl<S: Send + Sync> FromRequestParts<S> for Session {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
-        let core = parts.extensions.get::<Arc<Core>>().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "core missing"))?;
-        if let Some(token) = crate::tokens::bearer(&parts.headers) {
-            return crate::tokens::check(core, token, &parts.method).await.map(|uid| Session(uid, Via::Token));
+        let session = identify(parts).await?;
+        if session.2 && !reads(&parts.method, parts.uri.path()) {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, READ_ONLY));
         }
-        cookie_value(&parts.headers, &cookie_name(&core.secret))
-            .and_then(|v| decode(&core.secret, v, now()))
-            .map(|uid| Session(uid, Via::Cookie))
-            .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "login required"))
+        Ok(session)
     }
 }
 
-/// Middleware making [`Core`] reachable from the [`Session`] extractor.
+/// Middleware making [`Core`] reachable from the [`Session`] extractor, and keeping the audit log.
 pub async fn inject(State(core): State<Arc<Core>>, mut req: Request, next: Next) -> Response {
-    req.extensions_mut().insert(core);
-    next.run(req).await
+    req.extensions_mut().insert(core.clone());
+    let Some(action) = audit::action(&req) else { return next.run(req).await };
+    let trail = audit::Trail::default();
+    req.extensions_mut().insert(trail.clone());
+    let res = next.run(req).await;
+    if res.status().is_success() {
+        // The answer does not wait for the log.
+        tokio::spawn(async move { audit::finish(&core, trail, action).await });
+    }
+    res
 }
 
 /// `Secure` follows the page the browser is on, not the public URL: a browser silently drops a
@@ -140,23 +215,25 @@ async fn has_users(core: &Core) -> anyhow::Result<bool> {
 
 async fn status(State(core): State<Arc<Core>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let uid = cookie_value(&headers, &cookie_name(&core.secret)).and_then(|v| decode(&core.secret, v, now()));
-    let email = match &uid {
-        Some(uid) => core.pb.get("users", uid).await.ok().map(|u| u["email"].clone()),
+    let me = match &uid {
+        Some(uid) => account(&core, uid).await?,
         None => None,
     };
+    let admin = me.as_ref().is_some_and(|a| !a.viewer);
     Ok(Json(json!({
         "needs_setup": !has_users(&core).await?,
-        "authenticated": uid.is_some(),
+        "authenticated": me.is_some(),
         "passkeys": core.webauthn.is_some(),
         "https": core.https_enabled(),
         "public_url": core.env.public_url,
         "shared_database": core.shared,
-        "email": email,
+        "email": me.as_ref().map(|a| &a.email),
+        "role": me.as_ref().map(|a| if a.viewer { "viewer" } else { "admin" }),
         // The link carries the key in its fragment, which browsers never send anywhere.
         "relay": core.env.relay_url.as_ref().map(|url| json!({
             "url": url,
             "connected": crate::relay::connected(),
-            "link": uid.as_ref().and(core.env.relay_key.as_ref()).map(|k| format!("{url}/#relay={k}")),
+            "link": Some(()).filter(|()| admin).and(core.env.relay_key.as_ref()).map(|k| format!("{url}/#relay={k}")),
         })),
     })))
 }
@@ -187,7 +264,7 @@ async fn setup(State(core): State<Arc<Core>>, req: Request) -> ApiResult<Respons
     let body = json!({"email": c.email, "password": c.password, "passwordConfirm": c.password, "verified": true});
     let user = core.pb.create("users", &body).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     if c.backup.is_some() {
-        crate::backup::adopt_passkeys(&core.pb, user["id"].as_str().unwrap_or_default()).await?;
+        crate::backup::adopt_credentials(&core.pb, user["id"].as_str().unwrap_or_default()).await?;
         // Roles keep hosts, probes and settings in memory: a fresh start loads the restored ones.
         core.restart.notify_one();
     }
@@ -199,9 +276,16 @@ async fn login(State(core): State<Arc<Core>>, headers: HeaderMap, Json(c): Json<
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many attempts, wait a minute"));
     }
     match core.pb.user_login(&c.email, &c.password).await {
-        Ok(user) => Ok(logged_in(&core, &headers, &user)),
+        Ok(user) => {
+            audit::write(&core, &c.email, "web", "login", "", "password").await;
+            Ok(logged_in(&core, &headers, &user))
+        }
         Err(_) => {
             core.limiter.lock().unwrap().fail(&c.email);
+            // Only for an account that exists: made-up ones would let anyone fill the log.
+            if core.pb.first("users", &format!("email = {}", crate::pb_quote(&c.email))).await.is_ok_and(|u| u.is_some()) {
+                audit::write(&core, &c.email, "web", "login failed", "", "").await;
+            }
             Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid email or password"))
         }
     }
@@ -219,7 +303,7 @@ struct PasswordChange {
 
 /// shortcut: sessions are stateless, so other browsers stay signed in until their
 /// cookie expires. Upgrade to a per-user session epoch if that ever matters.
-async fn change_password(session: Person, State(core): State<Arc<Core>>, Json(b): Json<PasswordChange>) -> ApiResult<Json<Value>> {
+async fn change_password(session: Me, State(core): State<Arc<Core>>, Json(b): Json<PasswordChange>) -> ApiResult<Json<Value>> {
     if b.password.len() < 10 {
         return Err(ApiError::bad_request("password must be at least 10 characters"));
     }
@@ -233,6 +317,79 @@ async fn change_password(session: Person, State(core): State<Arc<Core>>, Json(b)
         return Err(ApiError::bad_request("the current password is wrong"));
     }
     core.pb.update("users", &session.0, &json!({"password": b.password, "passwordConfirm": b.password})).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    Ok(Json(Value::Null))
+}
+
+// Accounts ---------------------------------------------------------------------
+
+async fn accounts(Person(uid): Person, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
+    let rows = core.pb.list("users", "", "email").await?;
+    Ok(Json(json!(rows.iter().map(|u| json!({"id": u["id"], "email": u["email"], "role": if u["role"] == "viewer" { "viewer" } else { "admin" }, "created": u["created"], "me": u["id"] == uid})).collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+struct NewAccount {
+    email: String,
+    password: String,
+    role: String,
+}
+
+fn role(name: &str) -> ApiResult<&str> {
+    if ["admin", "viewer"].contains(&name) { Ok(name) } else { Err(ApiError::bad_request("role is admin or viewer")) }
+}
+
+async fn add_account(_: Person, State(core): State<Arc<Core>>, Extension(trail): Extension<audit::Trail>, Json(b): Json<NewAccount>) -> ApiResult<Json<Value>> {
+    if b.password.len() < 10 {
+        return Err(ApiError::bad_request("password must be at least 10 characters"));
+    }
+    let body = json!({"email": b.email.trim(), "password": b.password, "passwordConfirm": b.password, "verified": true, "role": role(&b.role)?});
+    let user = core.pb.create("users", &body).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    trail.note(b.email.trim(), b.role);
+    Ok(Json(json!({"id": user["id"]})))
+}
+
+#[derive(Deserialize)]
+struct AccountPatch {
+    role: Option<String>,
+    /// A new one, for someone who forgot theirs.
+    password: Option<String>,
+}
+
+/// Never one's own: the last administrator could otherwise lock everyone out.
+fn someone_else(me: &str, id: &str) -> ApiResult<()> {
+    if me == id { Err(ApiError::bad_request("another administrator has to do this to your account")) } else { Ok(()) }
+}
+
+async fn update_account(Person(me): Person, State(core): State<Arc<Core>>, Path(id): Path<String>, Extension(trail): Extension<audit::Trail>, Json(b): Json<AccountPatch>) -> ApiResult<Json<Value>> {
+    someone_else(&me, &id)?;
+    let mut body = serde_json::Map::new();
+    if let Some(r) = &b.role {
+        body.insert("role".into(), role(r)?.into());
+    }
+    if let Some(p) = &b.password {
+        if p.len() < 10 {
+            return Err(ApiError::bad_request("password must be at least 10 characters"));
+        }
+        body.insert("password".into(), p.as_str().into());
+        body.insert("passwordConfirm".into(), p.as_str().into());
+    }
+    let user = core.pb.update("users", &id, &Value::Object(body)).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    core.accounts.lock().unwrap().0.remove(&id);
+    trail.note(user["email"].as_str().unwrap_or_default(), b.role.unwrap_or_else(|| "new password".into()));
+    Ok(Json(Value::Null))
+}
+
+async fn delete_account(Person(me): Person, State(core): State<Arc<Core>>, Path(id): Path<String>, Extension(trail): Extension<audit::Trail>) -> ApiResult<Json<Value>> {
+    someone_else(&me, &id)?;
+    let user = core.pb.get("users", &id).await.map_err(|_| ApiError::not_found())?;
+    for coll in ["passkeys", "api_tokens"] {
+        for row in core.pb.list(coll, &format!("user = {}", crate::pb_quote(&id)), "").await? {
+            core.pb.delete(coll, row["id"].as_str().unwrap_or_default()).await?;
+        }
+    }
+    core.pb.delete("users", &id).await?;
+    core.accounts.lock().unwrap().0.remove(&id);
+    trail.note(user["email"].as_str().unwrap_or_default(), "");
     Ok(Json(Value::Null))
 }
 
@@ -271,7 +428,7 @@ async fn user_passkeys(core: &Core, uid: &str) -> anyhow::Result<Vec<(String, Pa
     Ok(rows.into_iter().filter_map(|r| Some((r["id"].as_str()?.to_string(), serde_json::from_value(r["data"].clone()).ok()?))).collect())
 }
 
-async fn register_start(session: Person, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
+async fn register_start(session: Me, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
     let w = webauthn(&core)?;
     let user = core.pb.get("users", &session.0).await?;
     let email = user["email"].as_str().unwrap_or_default();
@@ -291,19 +448,19 @@ struct RegisterFinish {
     credential: RegisterPublicKeyCredential,
 }
 
-async fn register_finish(session: Person, State(core): State<Arc<Core>>, Json(b): Json<RegisterFinish>) -> ApiResult<Json<Value>> {
+async fn register_finish(session: Me, State(core): State<Arc<Core>>, Json(b): Json<RegisterFinish>) -> ApiResult<Json<Value>> {
     let (state, _) = core.passkey_flows.lock().unwrap().register.remove(&session.0).ok_or_else(|| ApiError::bad_request("no registration in progress"))?;
     let key = webauthn(&core)?.finish_passkey_registration(&b.credential, &state).map_err(|e| ApiError::bad_request(e.to_string()))?;
     core.pb.create("passkeys", &json!({"user": session.0, "name": b.name, "data": key})).await?;
     Ok(Json(Value::Null))
 }
 
-async fn list_passkeys(session: Person, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
+async fn list_passkeys(session: Me, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
     let rows = core.pb.list("passkeys", &format!("user = {}", crate::pb_quote(&session.0)), "created").await?;
     Ok(Json(json!(rows.iter().map(|r| json!({"id": r["id"], "name": r["name"], "created": r["created"]})).collect::<Vec<_>>())))
 }
 
-async fn delete_passkey(session: Person, State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn delete_passkey(session: Me, State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let row = core.pb.get("passkeys", &id).await.map_err(|_| ApiError::not_found())?;
     if row["user"] != session.0 {
         return Err(ApiError::not_found());
@@ -321,12 +478,18 @@ struct LoginStart {
 async fn login_start(State(core): State<Arc<Core>>, Json(b): Json<LoginStart>) -> ApiResult<Json<Value>> {
     let w = webauthn(&core)?;
     let none = || ApiError::bad_request("no passkey for this account");
-    // A server has a single account (setup refuses a second), so the email is optional.
-    let filter = match b.email.trim() {
-        "" => String::new(),
-        email => format!("email = {}", crate::pb_quote(email)),
-    };
-    let user = core.pb.first("users", &filter).await?.ok_or_else(none)?;
+    // The email can be left out where there is a single account.
+    let user = match b.email.trim() {
+        "" => {
+            let mut users = core.pb.list("users", "", "").await?;
+            if users.len() > 1 {
+                return Err(ApiError::bad_request("enter your email first: this server has several accounts"));
+            }
+            users.pop()
+        }
+        email => core.pb.first("users", &format!("email = {}", crate::pb_quote(email))).await?,
+    }
+    .ok_or_else(none)?;
     let uid = user["id"].as_str().unwrap_or_default().to_string();
     let keys: Vec<Passkey> = user_passkeys(&core, &uid).await?.into_iter().map(|(_, k)| k).collect();
     if keys.is_empty() {
@@ -358,6 +521,7 @@ async fn login_finish(State(core): State<Arc<Core>>, headers: HeaderMap, Json(b)
         }
     }
     let user = core.pb.get("users", &uid).await?;
+    audit::write(&core, user["email"].as_str().unwrap_or_default(), "web", "login", "", "passkey").await;
     Ok(logged_in(&core, &headers, &user))
 }
 
@@ -374,7 +538,10 @@ pub fn router() -> Router<Arc<Core>> {
         .route("/api/auth/passkey/register/finish", post(register_finish))
         .route("/api/auth/passkeys", get(list_passkeys))
         .route("/api/auth/passkeys/{id}", delete(delete_passkey))
+        .route("/api/accounts", get(accounts).post(add_account))
+        .route("/api/accounts/{id}", patch(update_account).delete(delete_account))
         .merge(crate::tokens::router())
+        .merge(audit::router())
 }
 
 #[cfg(test)]
@@ -399,6 +566,17 @@ mod tests {
         let mut h = HeaderMap::new();
         h.insert(header::COOKIE, format!("{}=old; {}=new", cookie_name("b"), cookie_name("a")).parse().unwrap());
         assert_eq!(cookie_value(&h, &cookie_name("a")), Some("new"));
+    }
+
+    #[test]
+    fn a_viewer_reads_and_changes_nothing() {
+        assert!(reads(&Method::GET, "/api/hosts") && reads(&Method::HEAD, "/api/hosts") && reads(&Method::POST, "/api/ipam/simulate"));
+        for m in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(!reads(&m, "/api/hosts/abc"), "{m}");
+        }
+        assert!(!reads(&Method::DELETE, "/api/ipam/simulate"));
+        assert!(role("owner").is_err() && role("").is_err() && role("viewer").is_ok());
+        assert!(someone_else("a", "a").is_err() && someone_else("a", "b").is_ok());
     }
 
     #[test]

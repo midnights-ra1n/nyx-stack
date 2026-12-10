@@ -1,7 +1,7 @@
 //! Gathers host metrics. Slow-changing data is read on its own schedule and sent
 //! only when it changed, which keeps both CPU use and reports small.
 
-use crate::{config::Config, packages, proxmox, smart};
+use crate::{config::Config, hardware, packages, proxmox, smart};
 use nyx_proto::*;
 use std::{
     collections::HashMap,
@@ -60,6 +60,8 @@ pub struct Collector {
     containers: Option<Vec<Container>>,
     /// CPU counters of each container at the last report: its own, then the whole system's.
     container_cpu: HashMap<String, (u64, u64)>,
+    /// What each image in use was pulled as, by image ID, then by repository.
+    digests: Digests,
     services: Option<Vec<nyx_proto::Service>>,
     service_cpu: crate::services::CpuSeen,
     services_every: Every,
@@ -70,6 +72,10 @@ pub struct Collector {
     smart: Option<Vec<SmartDisk>>,
     firewall: Option<nyx_proto::Firewall>,
     repos: Option<Vec<nyx_proto::RepoFile>>,
+    pools_every: Every,
+    pools: Option<Vec<Pool>>,
+    ups: Option<Vec<Ups>>,
+    gpus: Option<Vec<Gpu>>,
 }
 
 impl Collector {
@@ -93,6 +99,7 @@ impl Collector {
             cgroup_cpu: None,
             containers: None,
             container_cpu: HashMap::new(),
+            digests: Digests::new(),
             services: None,
             service_cpu: Default::default(),
             services_every: Every(RARE, None),
@@ -102,6 +109,10 @@ impl Collector {
             smart: None,
             firewall: None,
             repos: None,
+            pools_every: Every(RARE, None),
+            pools: None,
+            ups: None,
+            gpus: None,
         })
     }
 
@@ -117,6 +128,7 @@ impl Collector {
     /// Prometheus text for the optional local endpoint: this report plus the slow
     /// readings it may not carry, as last measured.
     pub fn metrics(&self, r: &Report) -> String {
+        let r = &Report { pools: self.pools.clone(), ups: self.ups.clone(), gpus: self.gpus.clone(), ..r.clone() };
         crate::metrics::render(r, self.containers.as_deref().unwrap_or_default(), self.smart.as_deref().unwrap_or_default())
     }
 
@@ -135,6 +147,8 @@ impl Collector {
         self.firewall_every.reset();
         self.repos = None;
         self.repos_every.reset();
+        (self.pools, self.ups, self.gpus) = (None, None, None);
+        self.pools_every.reset();
         self.updates_dirty = self.updates.is_some();
         self.slow.reset();
         self.smart_every.reset();
@@ -149,7 +163,7 @@ impl Collector {
         logs.drain(..excess);
         self.pending_logs = logs;
         self.pending_results.splice(0..0, failed.results);
-        if failed.containers.is_some() || failed.services.is_some() || failed.guests.is_some() || failed.smart.is_some() || failed.updates.is_some() || failed.firewall.is_some() || failed.repos.is_some() {
+        if failed.containers.is_some() || failed.services.is_some() || failed.guests.is_some() || failed.smart.is_some() || failed.updates.is_some() || failed.firewall.is_some() || failed.repos.is_some() || failed.pools.is_some() || failed.ups.is_some() || failed.gpus.is_some() {
             self.resync();
         }
     }
@@ -200,7 +214,7 @@ impl Collector {
         (r.reboot_required, r.reboot_for) = packages::reboot_required(&r.kernel);
 
         if self.slow.due() {
-            r.containers = changed(&mut self.containers, docker_containers(&mut self.container_cpu));
+            r.containers = changed(&mut self.containers, docker_containers(&mut self.container_cpu, &mut self.digests));
             if let Some(list) = crate::services::scan(&mut self.service_cpu, System::boot_time().unwrap_or(0)) {
                 // A state change goes out at once; CPU and memory alone every 5 minutes.
                 let moved = self.services.as_ref().is_none_or(|old| !crate::services::same_states(old, &list));
@@ -208,6 +222,11 @@ impl Collector {
                     self.services = Some(list.clone());
                     r.services = Some(list);
                 }
+            }
+            r.ups = changed(&mut self.ups, Some(hardware::ups()));
+            // A container sees the cards and the arrays of its host, which reports them itself.
+            if !in_ct {
+                r.gpus = changed(&mut self.gpus, Some(hardware::gpus()));
             }
             r.logs.extend(journal("warning", "100", JOURNAL_CURSOR));
         }
@@ -223,6 +242,9 @@ impl Collector {
         }
         if kind.has_physical_disks() && self.smart_every.due() {
             r.smart = changed(&mut self.smart, smart::scan());
+        }
+        if !in_ct && self.pools_every.due() {
+            r.pools = changed(&mut self.pools, Some(hardware::pools()));
         }
         if self.firewall_every.due() {
             r.firewall = changed(&mut self.firewall, crate::firewall::scan());
@@ -385,8 +407,18 @@ fn real_disks(disks: &Disks) -> Vec<Disk> {
 const MAX_STATS: usize = 60;
 
 /// Containers with what the running ones use. CPU needs two readings, so the first is 0.
-fn docker_containers(before: &mut HashMap<String, (u64, u64)>) -> Option<Vec<Container>> {
-    let mut list = parse_containers(&docker_get("/containers/json?all=1")?)?;
+fn docker_containers(before: &mut HashMap<String, (u64, u64)>, digests: &mut Digests) -> Option<Vec<Container>> {
+    let body = docker_get("/containers/json?all=1")?;
+    let mut list = parse_containers(&body)?;
+    let used = image_ids(&body);
+    // The images are only listed when one was pulled or built since the last time.
+    if used.iter().any(|(_, id)| !digests.contains_key(id)) {
+        let mut known = docker_get("/images/json").map(|b| parse_digests(&b)).unwrap_or_default();
+        *digests = used.iter().map(|(_, id)| (id.clone(), known.remove(id).unwrap_or_default())).collect();
+    }
+    for c in &mut list {
+        c.digest = used.iter().find(|(id, _)| *id == c.id).and_then(|(_, image)| digest_of(&c.image, digests.get(image)?)).unwrap_or_default();
+    }
     let mut now = HashMap::new();
     for c in list.iter_mut().filter(|c| c.state == "running").take(MAX_STATS) {
         let Some(s) = docker_get(&format!("/containers/{}/stats?stream=false&one-shot=true", c.id)).and_then(|b| parse_stats(&b)) else { continue };
@@ -398,6 +430,26 @@ fn docker_containers(before: &mut HashMap<String, (u64, u64)>) -> Option<Vec<Con
     }
     *before = now;
     Some(list)
+}
+
+/// `repository@sha256:…` of each image, by image ID.
+type Digests = HashMap<String, Vec<String>>;
+
+/// `(container, image)` IDs.
+fn image_ids(containers: &str) -> Vec<(String, String)> {
+    let json: Vec<serde_json::Value> = serde_json::from_str(containers).unwrap_or_default();
+    json.iter().filter_map(|c| Some((c["Id"].as_str()?.chars().take(12).collect(), c["ImageID"].as_str()?.to_string()))).collect()
+}
+
+fn parse_digests(images: &str) -> Digests {
+    let json: Vec<serde_json::Value> = serde_json::from_str(images).unwrap_or_default();
+    json.iter().filter_map(|i| Some((i["Id"].as_str()?.to_string(), i["RepoDigests"].as_array()?.iter().filter_map(|d| d.as_str().map(String::from)).collect()))).collect()
+}
+
+/// One image can come from several repositories: the digest is the one of `image`'s own.
+fn digest_of(image: &str, digests: &[String]) -> Option<String> {
+    let repo = image.rsplit_once(':').filter(|(_, tag)| !tag.contains('/')).map_or(image, |(r, _)| r);
+    digests.iter().find_map(|d| d.split_once('@').filter(|(r, _)| *r == repo).map(|(_, digest)| digest.to_string()))
 }
 
 struct Stats {
@@ -563,6 +615,16 @@ mod tests {
         assert_eq!((c[0].name.as_str(), c[0].state.as_str()), ("db", "exited"));
         assert_eq!(c[1].image, "nginx");
         assert!(parse_containers("nope").is_none());
+    }
+
+    #[test]
+    fn a_container_gets_the_digest_its_image_was_pulled_by() {
+        let d = parse_digests(r#"[{"Id":"sha256:1","RepoDigests":["nginx@sha256:a","ghcr.io/x/nginx@sha256:b"]},{"Id":"sha256:2","RepoDigests":null}]"#);
+        assert_eq!(digest_of("nginx:1.27", &d["sha256:1"]).as_deref(), Some("sha256:a"));
+        assert_eq!(digest_of("ghcr.io/x/nginx", &d["sha256:1"]).as_deref(), Some("sha256:b"));
+        assert_eq!(digest_of("localhost:5000/nginx", &d["sha256:1"]), None);
+        assert!(!d.contains_key("sha256:2"), "built here");
+        assert_eq!(image_ids(r#"[{"Id":"0123456789abcdef","ImageID":"sha256:1"}]"#), [("0123456789ab".to_string(), "sha256:1".to_string())]);
     }
 
     #[test]

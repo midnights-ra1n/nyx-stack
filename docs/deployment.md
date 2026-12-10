@@ -353,7 +353,7 @@ docker compose up -d
 ```
 
 The image tag picks the [channel](#release-channels): `stable`, `beta` or a fixed version
-such as `1.4.0` (`NYX_VERSION` in `.env` with the full file). To go back after a bad update, set the previous version and run the same two
+such as `1.5.0` (`NYX_VERSION` in `.env` with the full file). To go back after a bad update, set the previous version and run the same two
 commands. Restore a backup too if the new version changed the database.
 
 With a shared database, update `db` first. **Check on GitHub** in the UI still tells you
@@ -418,85 +418,113 @@ the [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
 ### Which packages
 
-| Package | Contents | Install it for |
+| Package | Contents | Install it on |
 | --- | --- | --- |
-| `nyx-monitor` | The monitor with its built-in database, and agent binaries for both architectures | Monitoring |
-| `nyx-manager` | The manager with its built-in database | Management |
-| `nyx-db` | The [external database](database.md), on its own. Optional | One login across both servers |
-| `nyx-agent` | The agent alone | Each host, see [agent.md](agent.md#installing) |
-| `nyx-base` | `nyx-notify` and the updater, shared by both servers. Not a database | Nothing: the installer adds it to every server |
+| `nyx-server` | The monitor, the manager and the optional [shared database](database.md), their notifier and updater, and the agent binaries that the monitor hands out | The machine that runs Nyx |
+| `nyx-agent` | The agent alone | Each host to monitor, see [agent.md](agent.md#installing) |
 
-Files are named after the version and the architecture:
+`nyx-server` holds the three servers, and only those you enable run: the others cost their
+disk space and nothing else.
 
 | | x86_64 | arm64 |
 | --- | --- | --- |
-| Debian, Ubuntu | `nyx-monitor_1.4.0-1_amd64.deb` | `nyx-monitor_1.4.0-1_arm64.deb` |
-| RHEL, Fedora, Alma | `nyx-monitor-1.4.0-1.x86_64.rpm` | `nyx-monitor-1.4.0-1.aarch64.rpm` |
+| Debian, Ubuntu | `nyx-server_1.5.0-1_amd64.deb` | `nyx-server_1.5.0-1_arm64.deb` |
+| RHEL, Fedora, Alma | `nyx-server-1.5.0-1.x86_64.rpm` | `nyx-server-1.5.0-1.aarch64.rpm` |
 
 ### 1. Install
 
-One command, as root. Pick the roles: `monitor`, `manager`, both, and `db` only for the
-[external database](database.md):
+One command, which asks what to install:
 
 ```sh
-curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh -s -- monitor
+curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh
+```
+
+| It asks | Enter keeps |
+| --- | --- |
+| What you want: the monitor, the manager, both, or the shared database alone | The monitor, or what is installed already |
+| With both, whether they share one database and one set of accounts | No: each has its own |
+| The address of each server, for people and agents: your domain if a reverse proxy serves it | `http://<this machine>:8081` or `:8082` |
+| Whether to open the ports, when `ufw` or `firewalld` is on | Yes |
+| A last confirmation, with the summary | Yes |
+
+Then it:
+
+1. downloads `nyx-server` for this system and architecture, and checks it against the
+   release's [signed checksums](security.md#checking-a-release);
+2. on an upgrade, stops the servers and saves their databases to `/var/backups/nyx`;
+3. installs the package with `apt` or `dnf`, which also install what it needs (`curl`, `tar`,
+   `gzip`, `openssl`, and `procps` and `iproute` when available);
+4. writes the address to `/etc/nyx/<server>.env` as `NYX_PUBLIC_URL`, for a new server only;
+5. starts the servers, waits until they answer, and shows the address to open:
+
+```
+------------------------------------------------------------------
+ Nyx 1.5.0 is running. Open it in a browser:
+
+   Monitor   http://192.168.1.10:8081
+   Manager   http://192.168.1.10:8082
+------------------------------------------------------------------
+```
+
+Nothing is installed if a check fails, and the servers it stopped are started again if the
+package manager fails. Run it again at any time: to upgrade, or to add the other server.
+
+**Without questions**, for a script or cloud-init, name the servers, among `monitor`,
+`manager` and `db`. The addresses are the machine's own, and the firewall is left alone:
+
+```sh
 curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh -s -- monitor manager
 ```
 
-The installer:
-
-- picks `.deb` or `.rpm` and the architecture of the machine;
-- downloads the packages of its own release, with `nyx-base`, and checks each one against
-  the release's `SHA256SUMS`;
-- installs them with `apt` or `dnf`, which also installs what they need (`curl`, `tar`,
-  `gzip`, and `procps` and `iproute` when available).
-
 `latest` is the stable channel. For a beta, take `install-server.sh` from that release's
-page instead. Read the script before running it if you prefer: it is short.
+page instead. To read the script first, download it, then run `sudo sh install-server.sh`.
 
 #### Without the installer
 
 For a machine without internet access, or to see each step. Take the latest version from
-the releases page, and swap `nyx-monitor` for what you want. On Debian or Ubuntu:
+the releases page. On Debian or Ubuntu:
 
 ```sh
-VERSION=1.4.0 ARCH=amd64    # or arm64
+VERSION=1.5.0 ARCH=amd64    # or arm64
 BASE=https://github.com/midnights-ra1n/nyx-stack/releases/download/v$VERSION
-for p in nyx-base nyx-monitor; do curl -fsSLO "$BASE/${p}_$VERSION-1_$ARCH.deb"; done
-curl -fsSLO "$BASE/SHA256SUMS"
-sha256sum --ignore-missing -c SHA256SUMS
+curl -fsSLO "$BASE/nyx-server_$VERSION-1_$ARCH.deb" -O "$BASE/SHA256SUMS" -O "$BASE/SHA256SUMS.sig"
 ```
 
 On RHEL, Fedora or Alma:
 
 ```sh
-VERSION=1.4.0 ARCH=x86_64   # or aarch64
+VERSION=1.5.0 ARCH=x86_64   # or aarch64
 BASE=https://github.com/midnights-ra1n/nyx-stack/releases/download/v$VERSION
-for p in nyx-base nyx-monitor; do curl -fsSLO "$BASE/$p-$VERSION-1.$ARCH.rpm"; done
-curl -fsSLO "$BASE/SHA256SUMS"
-sha256sum --ignore-missing -c SHA256SUMS
+curl -fsSLO "$BASE/nyx-server-$VERSION-1.$ARCH.rpm" -O "$BASE/SHA256SUMS" -O "$BASE/SHA256SUMS.sig"
 ```
 
-Each file must print `OK`. Then install them together:
+Check the signature and the checksum as in [Checking a release](security.md#checking-a-release),
+then install, and enable the servers you want:
 
 ```sh
-sudo apt install ./nyx-base_*.deb ./nyx-monitor_*.deb      # Debian, Ubuntu
-sudo dnf install ./nyx-base-*.rpm ./nyx-monitor-*.rpm      # RHEL, Fedora, Alma
+sudo apt install ./nyx-server_*.deb                  # Debian, Ubuntu
+sudo dnf install ./nyx-server-*.rpm                  # RHEL, Fedora, Alma
+sudo systemctl enable --now nyx-monitor nyx-manager  # one of them, or both
 ```
 
-Keep the `./`: without it the package manager looks for the name in its repositories.
-Install `nyx-base` in the same command: both servers need it, and there is no repository
-to fetch it from.
+Keep the `./`: without it the package manager looks for the name in its repositories. The
+install creates the `nyx` user and `/var/lib/nyx`.
 
-The first install creates the `nyx` user and `/var/lib/nyx`, then starts the services.
+#### Coming from 1.4.2 or older
 
-### 2. Set the public URL
+Up to 1.4.2, each server was a package of its own, with `nyx-base`. Those versions look for
+packages that no longer exist, so their **Update** button stops at the download, before
+anything is changed. Run the [installer](#1-install) once instead, on each machine with a
+server: press Enter to upgrade what it finds. It saves the databases, replaces the old
+packages with `nyx-server`, and starts the same servers again, with their data and settings.
+The **Update** button works from then on. Docker installs and agents have nothing to do.
 
-The server starts on `http://localhost:8081`, which is no use to agents. Set the URL
-people and agents reach it on, then restart:
+### 2. Change the public URL
+
+The installer asks for it. To change it later, edit the file and restart:
 
 ```sh
-echo 'NYX_PUBLIC_URL=https://monitor.example.com' | sudo tee -a /etc/nyx/monitor.env
+sudoedit /etc/nyx/monitor.env              # NYX_PUBLIC_URL=https://monitor.example.com
 sudo systemctl restart nyx-monitor
 ```
 
@@ -533,7 +561,7 @@ sudo firewall-cmd --permanent --add-port=8081/tcp && sudo firewall-cmd --reload 
 
 | Path | Contents |
 | --- | --- |
-| `/etc/nyx/monitor.env`, `manager.env` | Your settings, yours to create. Upgrades leave them alone |
+| `/etc/nyx/monitor.env`, `manager.env` | Your settings. Upgrades leave them alone |
 | `/etc/nyx/db.env` | Generated credentials of `nyx-db` |
 | `/var/lib/nyx/monitor`, `manager`, `db` | Data. This is what you back up |
 | `/usr/share/nyx/agents` | Agent binaries the monitor hands out |
@@ -561,7 +589,7 @@ button. Nothing changes on the machine until every check has passed:
 | --- | --- | --- |
 | Request | The server checks that its database answers and that no earlier request is stuck | Nothing is requested, the reason shows next to the button |
 | Disk space | Room to save the databases, plus 300 MB for the packages | Stops, nothing changed |
-| Download | Each package is checked against the release's `SHA256SUMS` | Stops, nothing changed |
+| Download | The release's [signature](security.md#checking-a-release) is checked, then each package against its `SHA256SUMS` | Stops, nothing changed |
 | Snapshot | The servers on this machine stop, and each database is saved to `/var/backups/nyx` | The servers start again on the version they had |
 | Install | The packages are installed, which starts the servers again | The servers start again, on whatever version is installed |
 | Restart | Each server must open its port within 3 minutes: it only does once its database has migrated and answers | Marked as failed, see below |
@@ -573,14 +601,14 @@ On the machine, the same steps are in `/var/log/nyx/update.log`, and the details
 
 #### Going back after a failed update
 
-The snapshot is named after the package and the version it was taken from, for example
-`nyx-monitor-1.0.0-1-20261127-100000.tar.gz`. To put it back, install that version's
-packages again as in [Without the installer](#without-the-installer), then:
+The snapshot is named after the server and the version it was taken from, for example
+`nyx-monitor-1.5.0-1-20261227-100000.tar.gz`. To put it back, install that version's
+package again as in [Without the installer](#without-the-installer), then:
 
 ```sh
 sudo systemctl stop nyx-monitor
 sudo mv /var/lib/nyx/monitor/pb_data /var/lib/nyx/monitor/pb_data.failed
-sudo tar -xzf /var/backups/nyx/nyx-monitor-1.0.0-1-20261127-100000.tar.gz -C /var/lib/nyx/monitor
+sudo tar -xzf /var/backups/nyx/nyx-monitor-1.5.0-1-20261227-100000.tar.gz -C /var/lib/nyx/monitor
 sudo systemctl start nyx-monitor
 ```
 
@@ -588,8 +616,8 @@ The same goes for `nyx-manager` and `nyx-db`, with their own directory. Remove
 `pb_data.failed` once everything works.
 
 To update by hand, run the [installer](#1-install) of the new release again, or download
-the new files and install them as above. Services restart by themselves, and your settings and data stay. Upgrade `nyx-db`
-first if you use it.
+the new files and install them as above. Services restart by themselves, and your settings and data stay. With
+`nyx-db` on a machine of its own, upgrade that one first.
 
 Agents update themselves from the monitor, once a day at the hour set in **Settings,
 Monitoring**, when **Update agents automatically** is on. You can also force one from
@@ -600,11 +628,13 @@ agents to beta too. **Use beta agents** does this for the agents alone, see
 ### Removing
 
 ```sh
-sudo apt remove nyx-monitor nyx-base      # Debian, Ubuntu
-sudo dnf remove nyx-monitor nyx-base      # RHEL, Fedora, Alma
+sudo apt remove nyx-server      # Debian, Ubuntu
+sudo dnf remove nyx-server      # RHEL, Fedora, Alma
 ```
 
-This stops the services and leaves your data and settings in place, so reinstalling
+To stop only one of them, `sudo systemctl disable --now nyx-manager` is enough.
+
+Removing stops the servers and leaves your data and settings in place, so reinstalling
 picks up where you stopped. To delete them too, once no Nyx package is left on the
 machine, and after a backup:
 

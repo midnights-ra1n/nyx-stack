@@ -86,6 +86,7 @@ function backupCols(names: string[], months: number): Col[] {
     { key: "schedule", label: "How often", type: "select", options: SCHEDULES },
     { key: "retention", label: "Kept", suggest: ["7 daily, 4 weekly, 6 monthly", "14 days", "30 days", "1 year"], formOnly: true },
     { key: "last_backup_at", label: "Last backup", type: "date" },
+    { key: "heartbeat", label: "Heartbeat in Nyx Monitor", suggest: true, formOnly: true, hint: "Name of a heartbeat probe in the linked monitor: each call of the job then fills the date of the last backup." },
     { key: "last_test_at", label: "Last restore test", type: "date", hint: `A reminder goes out once a test is older than ${months} months.` },
     { key: "restore", label: "Restore", listOnly: true, render: (b) => { const s = restoreState(b, months); return <Status cell level={s.level} label={s.label} /> } },
     { key: "notes", label: "Notes", type: "area", formOnly: true, hint: "How to restore it, and what the last test showed." },

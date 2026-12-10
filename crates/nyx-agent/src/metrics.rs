@@ -126,6 +126,26 @@ pub fn render(r: &Report, containers: &[Container], smart: &[SmartDisk]) -> Stri
         if let Some(v) = d.power_on_hours { o.gauge("nyx_smart_power_on_hours", "Hours powered on", &l, v as f64); }
         o.gauge("nyx_smart_bad_sectors", "Reallocated and pending sectors", &l, d.bad_sectors as f64);
     }
+    for p in r.pools.iter().flatten() {
+        let health = match p.health { Health::Ok => 0.0, Health::Warn => 1.0, Health::Crit => 2.0 };
+        o.gauge("nyx_pool_health", "ZFS, RAID or Btrfs: 0 ok, 1 warning, 2 critical", &with(&h, &[("pool", &p.name), ("type", &p.kind)]), health);
+    }
+    for u in r.ups.iter().flatten() {
+        let l = with(&h, &[("ups", &u.name), ("model", &u.model)]);
+        o.gauge("nyx_ups_on_battery", "1 while the mains is out", &l, f64::from(u8::from(u.status.split_whitespace().any(|f| f == "OB"))));
+        if let Some(v) = u.charge_pct { o.gauge("nyx_ups_battery_percent", "Battery charge", &l, f64::from(v)); }
+        if let Some(v) = u.runtime_s { o.gauge("nyx_ups_runtime_seconds", "Time left on battery", &l, v as f64); }
+        if let Some(v) = u.load_pct { o.gauge("nyx_ups_load_percent", "Load", &l, f64::from(v)); }
+    }
+    for (i, g) in r.gpus.iter().flatten().enumerate() {
+        let i = i.to_string();
+        let l = with(&h, &[("gpu", &i), ("model", &g.name)]);
+        if let Some(v) = g.load_pct { o.gauge("nyx_gpu_usage_percent", "GPU usage", &l, f64::from(v)); }
+        if let Some(v) = g.temp_c { o.gauge("nyx_gpu_temperature_celsius", "GPU temperature", &l, f64::from(v)); }
+        if let Some(v) = g.power_w { o.gauge("nyx_gpu_power_watts", "GPU power draw", &l, f64::from(v)); }
+        o.gauge("nyx_gpu_memory_used_bytes", "GPU memory used", &l, g.mem_used as f64);
+        o.gauge("nyx_gpu_memory_total_bytes", "GPU memory size", &l, g.mem_total as f64);
+    }
     for c in containers {
         let l = with(&h, &[("container", &c.name), ("image", &c.image), ("state", &c.state)]);
         let running = c.state == "running";

@@ -376,7 +376,7 @@ export function TextArea({ label, hint, ...p }: { label: string; hint?: ReactNod
   return <Field label={label} hint={hint}>{(id) => <textarea id={id} rows={6} {...p} className={`${fieldBase} rounded-box py-2 font-mono text-[13px]`} />}</Field>
 }
 
-export function Select({ label, options, hint, value, onChange, required, disabled, name }: { label: string; hint?: ReactNode; options: (string | { value: string; label: string })[] } & React.SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ label, options, hint, value, onChange, required, disabled, name }: { label: string; hint?: ReactNode; options: (string | Choice)[] } & React.SelectHTMLAttributes<HTMLSelectElement>) {
   const choices = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o))
   // Callers read `e.target.value`, as from a native select.
   const pick = (v: string) => onChange?.({ target: { value: v }, currentTarget: { value: v } } as React.ChangeEvent<HTMLSelectElement>)

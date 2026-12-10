@@ -1,19 +1,22 @@
-//! Active checks: ICMP, HTTP(S), DNS, TLS certificate expiry and SNMP.
+//! Active checks: ICMP, TCP, HTTP(S), DNS, TLS certificate expiry and SNMP. And one passive:
+//! a heartbeat, a job that calls Nyx when it is done, and is missed when it does not.
 //!
 //! Hundreds of probes must stay cheap: start times are spread out, at most
 //! [`MAX_CONCURRENT`] run at once, and sockets and HTTP clients are shared.
 
 use crate::{
     snmp,
-    state::{App, Wanted},
+    state::{epoch, App, Wanted},
 };
 use anyhow::{bail, Context};
+use axum::extract::{Path, State};
 use chrono::Utc;
 use hickory_resolver::{
     config::{NameServerConfig, ResolverConfig},
     net::runtime::TokioRuntimeProvider,
     Resolver,
 };
+use nyx_srv::{pb_date, random_hex, ApiError, ApiResult};
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use std::{
@@ -33,6 +36,10 @@ const DEFAULT_INTERVAL_S: u64 = 60;
 const MAX_CONCURRENT: usize = 32;
 /// Upper bound of the start offset that keeps probes from firing together.
 const MAX_STAGGER_S: u64 = 30;
+/// How much of a page is searched for the text it must hold.
+const KEYWORD_BODY: usize = 1 << 20;
+/// How often a heartbeat is looked at, and the least delay allowed past its period.
+const HEARTBEAT_CHECK_S: u64 = 60;
 
 /// Long-lived handles shared by every probe.
 pub struct Shared {
@@ -106,6 +113,11 @@ pub struct ProbeDef {
     pub dns_server: String,
     pub warn_days: i64,
     pub expect_status: u16,
+    /// Text a website must hold, empty for any page.
+    pub keyword: String,
+    /// Heartbeats: the secret of the address the job calls, and its last call.
+    pub push_token: String,
+    last_push: i64,
     /// An `https://` website probe also follows its certificate.
     pub watch_cert: bool,
     pub snmp: Option<Arc<snmp::Config>>,
@@ -124,6 +136,10 @@ pub struct ProbeLive {
     pub message: String,
     pub cert_days: Option<i64>,
     pub fails: u32,
+    /// Heartbeats: last time the job said it was done, 0 for never, and whether it failed since.
+    pub last_push: i64,
+    push_failed: bool,
+    saved_push: i64,
     pub history: VecDeque<bool>,
     /// `(unix time, ms)`, for charts on wall displays.
     pub latencies: VecDeque<(i64, f32)>,
@@ -140,8 +156,9 @@ impl ProbeLive {
     pub(crate) fn new(def: ProbeDef) -> Self {
         let spread = def.interval_s.min(MAX_STAGGER_S).max(1);
         let offset = def.id.bytes().map(u64::from).sum::<u64>() % spread;
+        let last_push = def.last_push;
         Self {
-            def, next: Instant::now() + Duration::from_secs(offset), running: false, up: None, latency_ms: 0.0, message: String::new(), cert_days: None,
+            last_push, push_failed: false, saved_push: last_push, def, next: Instant::now() + Duration::from_secs(offset), running: false, up: None, latency_ms: 0.0, message: String::new(), cert_days: None,
             fails: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(), window_up: 0, window_total: 0, window_latency: 0.0, window_values: HashMap::new(),
         }
     }
@@ -193,7 +210,7 @@ impl ProbeLive {
     pub fn to_json(&self) -> Value {
         json!({"id": self.def.id, "name": self.def.name, "type": self.def.kind, "target": self.def.target, "up": self.up,
             "latency_ms": self.latency_ms, "message": self.message, "cert_days": self.cert_days, "warn_days": self.def.warn_days,
-            "readings": self.readings, "history": self.history.iter().collect::<Vec<_>>(), "muted": self.def.muted, "mcp_hidden": self.def.mcp_hidden})
+            "last_push": self.last_push, "readings": self.readings, "history": self.history.iter().collect::<Vec<_>>(), "muted": self.def.muted, "mcp_hidden": self.def.mcp_hidden})
     }
 }
 
@@ -205,7 +222,7 @@ pub struct Outcome {
     snmp: Vec<snmp::Val>,
 }
 
-fn parse_def(r: &Value) -> ProbeDef {
+pub(crate) fn parse_def(r: &Value) -> ProbeDef {
     let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
     let n = |k: &str| r[k].as_u64().unwrap_or(0);
     ProbeDef {
@@ -217,6 +234,9 @@ fn parse_def(r: &Value) -> ProbeDef {
         dns_server: s("dns_server"),
         warn_days: Some(n("warn_days") as i64).filter(|d| *d > 0).unwrap_or(21),
         expect_status: n("expect_status") as u16,
+        keyword: s("keyword"),
+        push_token: s("push_token"),
+        last_push: epoch(&r["last_push"]),
         watch_cert: s("target").starts_with("https://"),
         snmp: (r["type"] == "snmp").then(|| serde_json::from_value(r["snmp"].clone()).unwrap_or_default()).map(Arc::new),
         muted: r["muted"].as_bool().unwrap_or(false),
@@ -227,7 +247,14 @@ fn parse_def(r: &Value) -> ProbeDef {
 /// Sync the running set with the `probes` collection. The alerts of probes kept out of
 /// them close without a notice.
 pub async fn reload(app: &App) -> anyhow::Result<()> {
-    let defs: Vec<ProbeDef> = app.core.pb.list("probes", "enabled = true", "").await?.iter().map(parse_def).collect();
+    let mut rows = app.core.pb.list("probes", "enabled = true", "").await?;
+    for r in &mut rows {
+        let patch = housekeeping(r, Utc::now().timestamp());
+        if let Some(p) = patch {
+            *r = app.core.pb.update("probes", r["id"].as_str().unwrap_or_default(), &p).await?;
+        }
+    }
+    let defs: Vec<ProbeDef> = rows.iter().map(parse_def).collect();
     let muted: Vec<String> = defs.iter().filter(|d| d.muted).map(|d| d.id.clone()).collect();
     let live: Vec<String> = defs.iter().map(|d| d.id.clone()).collect();
     {
@@ -243,6 +270,16 @@ pub async fn reload(app: &App) -> anyhow::Result<()> {
         }
     }
     app.close_quietly(|k| quiet_alert(k, &live, &muted)).await
+}
+
+/// What a probe's record needs before it runs: a heartbeat its secret address, and a mute
+/// that reached its date its end.
+fn housekeeping(r: &Value, now: i64) -> Option<Value> {
+    let until = epoch(&r["muted_until"]);
+    if r["muted"] == true && until > 0 && until <= now {
+        return Some(json!({"muted": false, "muted_until": ""}));
+    }
+    (r["type"] == "push" && r["push_token"].as_str().is_none_or(str::is_empty)).then(|| json!({"push_token": random_hex(16)}))
 }
 
 /// Whether a probe alert is to close without a word: its probe is muted, or no longer runs
@@ -261,10 +298,16 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
         st.probes
             .values_mut()
             .filter(|p| !p.running && p.next <= now)
-            .map(|p| {
+            .filter_map(|p| {
+                let heartbeat = p.def.kind == "push";
+                p.next = now + Duration::from_secs(if heartbeat { HEARTBEAT_CHECK_S.min(p.def.interval_s) } else { p.def.interval_s });
+                // Not set up on its side yet: neither up nor down.
+                if heartbeat && p.last_push == 0 && !p.push_failed {
+                    p.message = "Waiting for the first call.".into();
+                    return None;
+                }
                 p.running = true;
-                p.next = now + Duration::from_secs(p.def.interval_s);
-                p.def.clone()
+                Some(p.def.clone())
             })
             .collect()
     };
@@ -300,8 +343,9 @@ fn alerts_for(p: &ProbeLive) -> Vec<Wanted> {
     if d.muted {
         return out;
     }
-    if p.fails >= FAILS_TO_ALERT {
-        out.push(Wanted { key: format!("probe:{}", d.id), kind: "state", severity: "crit", message: format!("{} is down: {}", d.name, p.message), detail: format!("Target: {}", d.target), host: d.target.clone() });
+    // A missed heartbeat already had its delay: no lost packet to rule out.
+    if p.fails >= if d.kind == "push" { 1 } else { FAILS_TO_ALERT } {
+        out.push(Wanted { key: format!("probe:{}", d.id), kind: "state", severity: "crit", message: format!("{} is down: {}", d.name, p.message), detail: if d.kind == "push" { String::new() } else { format!("Target: {}", d.target) }, host: if d.kind == "push" { d.name.clone() } else { d.target.clone() } });
     }
     if let (Some(days), true) = (p.cert_days, p.up == Some(true)) {
         if days <= d.warn_days {
@@ -339,17 +383,40 @@ async fn check(app: &App, def: &ProbeDef, started: Instant) -> anyhow::Result<Ou
             Ok(Outcome { latency_ms: rtt.as_secs_f64() * 1000.0, message: format!("reply from {ip}"), ..Outcome::default() })
         }
         "http" => {
-            let res = app.probes.http_via(def.dns_server.parse().ok())?.get(&def.target).send().await.context("request failed")?;
+            let mut res = app.probes.http_via(def.dns_server.parse().ok())?.get(&def.target).send().await.context("request failed")?;
             let code = res.status().as_u16();
             let ok = if def.expect_status > 0 { code == def.expect_status } else { res.status().is_success() || res.status().is_redirection() };
             if !ok {
                 bail!("HTTP {code}");
             }
             let latency_ms = ms();
+            if !def.keyword.is_empty() {
+                let mut body = vec![];
+                while let Some(chunk) = res.chunk().await.context("the page was cut short")? {
+                    body.extend_from_slice(&chunk);
+                    if body.len() >= KEYWORD_BODY {
+                        break;
+                    }
+                }
+                if !String::from_utf8_lossy(&body).contains(&def.keyword) {
+                    bail!("HTTP {code}, but the page does not hold the expected text");
+                }
+            }
             // A failure here says nothing about the site, which just answered.
             let cert_days = if def.watch_cert { cert_days_left(&app.probes.cert_http, &def.target).await.ok() } else { None };
             let message = cert_days.map_or(format!("HTTP {code}"), |d| format!("HTTP {code}, certificate expires in {d} days"));
             Ok(Outcome { latency_ms, message, cert_days, ..Outcome::default() })
+        }
+        "tcp" => {
+            let (host, port) = host_port(&def.target)?;
+            let ip = resolve(host, &servers).await?;
+            tokio::net::TcpStream::connect((ip, port)).await.with_context(|| format!("port {port} does not answer"))?;
+            Ok(Outcome { latency_ms: ms(), message: format!("port {port} open on {ip}"), ..Outcome::default() })
+        }
+        "push" => {
+            let (last, failed) = app.lock().probes.get(&def.id).map_or((0, false), |p| (p.last_push, p.push_failed));
+            heartbeat(last, failed, def.interval_s as i64, Utc::now().timestamp())?;
+            Ok(Outcome { message: "called in time".into(), ..Outcome::default() })
         }
         "dns" => {
             let message = lookup(&def.target, &servers).await?.to_string();
@@ -367,6 +434,64 @@ async fn check(app: &App, def: &ProbeDef, started: Instant) -> anyhow::Result<Ou
         }
         other => bail!("unknown probe type {other}"),
     }
+}
+
+/// `nas.lan:22` or `[fd00::1]:22`.
+fn host_port(target: &str) -> anyhow::Result<(&str, u16)> {
+    let (host, port) = target.trim().rsplit_once(':').context("the target is a host and a port, such as nas.lan:22")?;
+    let port = port.parse().ok().filter(|p| *p > 0).context("the port is a number from 1 to 65535")?;
+    Ok((host.trim_start_matches('[').trim_end_matches(']'), port))
+}
+
+/// A job may run long: a tenth of its period, and at least a minute, is no miss.
+fn heartbeat(last: i64, failed: bool, period: i64, now: i64) -> anyhow::Result<()> {
+    if failed {
+        bail!("the job said it failed");
+    }
+    if now - last > period + (period / 10).max(HEARTBEAT_CHECK_S as i64) {
+        bail!("no call for {}", crate::state::lasted(now - last));
+    }
+    Ok(())
+}
+
+/// The address a job calls: `/api/push/{token}` when it is done, `/fail` after it when it failed.
+async fn called(app: &App, token: &str, failed: bool) -> ApiResult<&'static str> {
+    let now = Utc::now().timestamp();
+    let save = {
+        let mut st = app.lock();
+        let p = st.probes.values_mut().find(|p| p.def.kind == "push" && !p.def.push_token.is_empty() && p.def.push_token == token).ok_or_else(ApiError::not_found)?;
+        p.push_failed = failed;
+        p.next = Instant::now();
+        if failed {
+            None
+        } else {
+            p.last_push = now;
+            // Once a minute is precise enough to survive a restart, whatever the job does.
+            (now - p.saved_push >= 60).then(|| { p.saved_push = now; p.def.id.clone() })
+        }
+    };
+    if let Some(id) = save {
+        app.core.pb.update("probes", &id, &json!({"last_push": pb_date(Utc::now())})).await?;
+    }
+    Ok("ok")
+}
+
+async fn push_done(State(app): State<Arc<App>>, Path(token): Path<String>) -> ApiResult<&'static str> {
+    called(&app, &token, false).await
+}
+
+async fn push_failed(State(app): State<Arc<App>>, Path(token): Path<String>) -> ApiResult<&'static str> {
+    called(&app, &token, true).await
+}
+
+/// Without a session: the token in the address is the secret. GET and POST, as `curl` and
+/// `wget` have it.
+pub fn router(app: Arc<App>) -> axum::Router {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/push/{token}", get(push_done).post(push_done))
+        .route("/api/push/{token}/fail", get(push_failed).post(push_failed))
+        .with_state(app)
 }
 
 /// Through `servers` when set, so a local resolver such as NextDNS does not log every probe.
@@ -429,6 +554,37 @@ mod tests {
         assert!(quiet_alert("probe:b:snmp:temp", &live, &muted), "muted");
         assert!(quiet_alert("probe:gone", &live, &muted), "deleted or paused");
         assert!(!quiet_alert("host:x:disk:/", &live, &muted), "not a probe's");
+    }
+
+    #[test]
+    fn a_tcp_target_is_a_host_and_a_port() {
+        assert_eq!(host_port("nas.lan:22").unwrap(), ("nas.lan", 22));
+        assert_eq!(host_port("[fd00::1]:443").unwrap(), ("fd00::1", 443));
+        for bad in ["nas.lan", "nas.lan:", "nas.lan:0", "nas.lan:70000"] {
+            assert!(host_port(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_heartbeat_is_missed_past_its_period_and_some_slack() {
+        let day = 86400;
+        assert!(heartbeat(0, false, day, day + 8000).is_ok(), "a tenth late");
+        assert!(heartbeat(0, false, day, day + 9000).is_err());
+        assert!(heartbeat(0, false, 60, 119).is_ok() && heartbeat(0, false, 60, 121).is_err());
+        assert!(heartbeat(100, true, day, 101).is_err(), "the job failed");
+        let mut p = ProbeLive::new(parse_def(&json!({"id": "p", "name": "backup", "type": "push"})));
+        p.record(Err(anyhow::anyhow!("no call for 2 days")));
+        assert_eq!((alerts_for(&p)[0].severity, alerts_for(&p)[0].host.as_str()), ("crit", "backup"), "at the first miss");
+    }
+
+    #[test]
+    fn records_get_their_token_and_lose_a_mute_that_ended() {
+        let past = json!({"type": "ping", "muted": true, "muted_until": "2026-01-01 00:00:00.000Z"});
+        assert_eq!(housekeeping(&past, 1_900_000_000), Some(json!({"muted": false, "muted_until": ""})));
+        assert_eq!(housekeeping(&past, 0), None, "not yet");
+        assert_eq!(housekeeping(&json!({"type": "ping", "muted": true, "muted_until": ""}), 1_900_000_000), None, "without an end");
+        assert_eq!(housekeeping(&json!({"type": "push", "push_token": ""}), 0).unwrap()["push_token"].as_str().unwrap().len(), 32);
+        assert_eq!(housekeeping(&json!({"type": "push", "push_token": "x"}), 0), None);
     }
 
     #[test]

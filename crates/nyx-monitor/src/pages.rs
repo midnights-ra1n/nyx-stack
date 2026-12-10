@@ -54,7 +54,7 @@ const BURST_FLASHES: f32 = 3.0;
 /// Elements of a wall that can be kept from flashing.
 const FLASH_PARTS: [&str; 8] = ["overall", "header", "notice", "tiles", "alerts", "numbers", "incidents", "text"];
 /// Kinds of alert a wall can give a speed of their own, as [`alert_type`] names them.
-const ALERT_TYPES: [&str; 16] = ["offline", "cpu", "mem", "swap", "disk", "temp", "smart", "services", "containers", "vpn", "updates", "reboot", "probe", "cert", "snmp", "pipeline"];
+const ALERT_TYPES: [&str; 17] = ["offline", "cpu", "mem", "swap", "disk", "temp", "smart", "ups", "services", "containers", "vpn", "updates", "reboot", "probe", "cert", "snmp", "pipeline"];
 const MAX_SPEEDS: usize = 500;
 /// The id of the monitor's own heartbeat among the probe rollups.
 pub const MONITOR: &str = "_monitor";
@@ -802,6 +802,8 @@ fn alert_type(key: &str) -> &str {
     match (parts.next().unwrap_or_default(), parts.nth(1)) {
         ("host", Some("svc")) => "services",
         ("host", Some("ct")) => "containers",
+        ("host", Some("diskfull")) => "disk",
+        ("host", Some("pool")) => "smart",
         ("host" | "probe", Some(check)) => check,
         (first, _) => first, // offline, probe (down), pipeline
     }
@@ -966,20 +968,20 @@ pub fn router(app: Arc<App>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{probes::ProbeDef, state::OpenAlert};
+    use crate::state::OpenAlert;
     use nyx_proto::{Disk, HostKind, Report};
 
     fn fleet(now: i64) -> Fleet {
         let mut st = Fleet::default();
         st.hosts.insert("h1".into(), Host::from_record(&json!({"id": "h1", "name": "pve-secret", "hostname": "pve.lan", "ip": "192.0.2.10", "token": "tok", "key": "k"})));
         st.apply("h1", Report { cpu_pct: 42.0, mem_used: 50, mem_total: 100, disks: vec![Disk { mount: "/data/private".into(), used: 10, total: 100, ..Disk::default() }], kind: HostKind::Vm, ..Report::default() }, now);
-        let def = ProbeDef { id: "p1".into(), name: "Website".into(), kind: "http".into(), target: "https://internal.example.lan/admin".into(), interval_s: 60, dns_server: String::new(), watch_cert: false, warn_days: 14, expect_status: 200, snmp: None, muted: false, mcp_hidden: false };
+        let def = crate::probes::parse_def(&json!({"id": "p1", "name": "Website", "type": "http", "target": "https://internal.example.lan/admin", "warn_days": 14, "expect_status": 200}));
         let mut p = ProbeLive::new(def);
         p.up = Some(true);
         p.latency_ms = 12.0;
         p.message = "200 from internal.example.lan".into();
         st.probes.insert("p1".into(), p);
-        st.alerts.insert("a".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: "disk full on pve-secret".into(), opened: "2026-11-05".into() });
+        st.alerts.insert("a".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: "disk full on pve-secret".into(), opened: "2026-11-05".into(), calm_since: Default::default() });
         st
     }
 
@@ -1330,8 +1332,8 @@ mod tests {
 
         let now = Local::now();
         let mut st = fleet(now.timestamp());
-        st.alerts.insert("host:h1:disk:/".into(), OpenAlert { id: "b".into(), severity: "warn".into(), message: "disk".into(), opened: "2026-11-04".into() });
-        st.alerts.insert("probe:p1:cert".into(), OpenAlert { id: "c".into(), severity: "warn".into(), message: "cert".into(), opened: "2026-11-03".into() });
+        st.alerts.insert("host:h1:disk:/".into(), OpenAlert { id: "b".into(), severity: "warn".into(), message: "disk".into(), opened: "2026-11-04".into(), calm_since: Default::default() });
+        st.alerts.insert("probe:p1:cert".into(), OpenAlert { id: "c".into(), severity: "warn".into(), message: "cert".into(), opened: "2026-11-03".into(), calm_since: Default::default() });
         let speeds = set(&[("crit", "2"), ("type:disk", "0.5"), ("type:cert", "0.5"), ("probe:p1", "never")]);
         let cfg = Config { panels: vec![panel("alerts", &[], ""), panel("tiles", &[("host", "h1", ""), ("probe", "p1", "")], "")], speeds, ..Config::default() };
         let wall = build(&st, "wall", &cfg, now);

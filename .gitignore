@@ -17,3 +17,5 @@ __pycache__/
 dev/.lab/
 # Built from web/src/desktop by `make desktop-ui`
 desktop/ui/home/
+# nyx-mcp for the desktop app, built by the release workflow
+desktop/src-tauri/bin/

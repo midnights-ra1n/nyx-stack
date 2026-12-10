@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
 import { BarGauge, Empty, Meter, Mono, Panel, Stat, StateCell, Status, Table, Td, Variable } from "../ui/components"
 import { fmt, type Level, levelBg, levelOf, useApi } from "../ui/lib"
+import { Pools } from "./hardware"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { t, tn } from "../ui/i18n"
 
@@ -85,14 +86,15 @@ export function DiskCards({ disks, hosts }: { disks: any[]; hosts?: boolean }) {
 }
 
 /** Disks and file systems that need a look, worst first, for the overview and the storage page. */
-function needsAttention(disks: any[], smart: any[], th: { warn: number; crit: number }) {
+function needsAttention(disks: any[], smart: any[], pools: any[], th: { warn: number; crit: number }) {
   const full = disks.map((d) => ({ key: d.host_id + d.mount, level: levelOf(d.pct, th.warn, th.crit), to: `/hosts/${d.host_id}`, what: `${d.host} ${d.mount}`, why: t("{pct} % full, {free} free", { pct: d.pct.toFixed(0), free: fmt.bytes(d.total - d.used) }) }))
   const worn = smart.map((d) => ({ key: d.host_id + d.device, level: d.health as Level, to: `/hosts/${d.host_id}`, what: `${d.host} ${d.device}`, why: tn(d.reason) }))
-  return [...full, ...worn].filter((x) => x.level !== "ok").sort((a, b) => Number(b.level === "crit") - Number(a.level === "crit"))
+  const broken = pools.map((p) => ({ key: `${p.host_id}pool${p.name}`, level: p.health as Level, to: `/hosts/${p.host_id}`, what: `${p.host} ${p.name}`, why: tn(p.reason) }))
+  return [...full, ...broken, ...worn].filter((x) => x.level !== "ok").sort((a, b) => Number(b.level === "crit") - Number(a.level === "crit"))
 }
 
-function Attention({ disks, smart, th }: { disks: any[]; smart: any[]; th: { warn: number; crit: number } }) {
-  const items = needsAttention(disks, smart, th)
+function Attention({ disks, smart, pools, th }: { disks: any[]; smart: any[]; pools: any[]; th: { warn: number; crit: number } }) {
+  const items = needsAttention(disks, smart, pools, th)
   if (!items.length) return <Empty>{t("All disks and file systems look fine.")}</Empty>
   return (
     <ul className="divide-y divide-line">
@@ -104,7 +106,7 @@ function Attention({ disks, smart, th }: { disks: any[]; smart: any[]; th: { war
 /** What storage needs a look at, without its own frame: for the overview panel and a dashboard card. */
 export function DiskAttention() {
   const { data } = useApi("/api/storage")
-  return <Attention disks={data?.disks ?? []} smart={data?.smart ?? []} th={data?.thresholds ?? DEFAULT_TH} />
+  return <Attention disks={data?.disks ?? []} smart={data?.smart ?? []} pools={data?.pools ?? []} th={data?.thresholds ?? DEFAULT_TH} />
 }
 
 /** Block of the overview: what storage needs a look. */
@@ -124,6 +126,7 @@ export function Storage() {
   const mine = (d: any) => !host || d.host_id === host
   const disks = (data?.disks ?? []).filter(mine)
   const smart = (data?.smart ?? []).filter(mine)
+  const pools = (data?.pools ?? []).filter(mine)
   const { used, free, total } = capacity(disks)
   const unhealthy = smart.filter((d: any) => d.health !== "ok").length
   const hottest = Math.max(-Infinity, ...smart.map((d: any) => d.temp_c ?? -Infinity))
@@ -145,7 +148,7 @@ export function Storage() {
         {total > 0 && <div className="mt-5"><Meter pct={(used / total) * 100} warn={th.warn} crit={th.crit} /></div>}
       </Panel>
     ) },
-    { id: "attention", title: "Needs attention", render: (edit: any) => <Panel title={t("Needs attention")} edit={edit}><Attention disks={disks} smart={smart} th={th} /></Panel> },
+    { id: "attention", title: "Needs attention", render: (edit: any) => <Panel title={t("Needs attention")} edit={edit}><Attention disks={disks} smart={smart} pools={pools} th={th} /></Panel> },
     { id: "hosts", title: "Usage per host", render: (edit: any) => (
       <Panel title={t("Usage per host")} edit={edit}>{perHost.length ? <BarGauge warn={th.warn} crit={th.crit} rows={perHost} /> : <Empty>{t("No file system reported yet.")}</Empty>}</Panel>
     ) },
@@ -154,6 +157,7 @@ export function Storage() {
         {disks.length ? <FileSystems rows={disks} th={th} hosts={!host} /> : <div className="px-4 pb-4"><Empty>{t("No file system reported yet.")}</Empty></div>}
       </Panel>
     ) },
+    { id: "pools", title: "Pools", absent: !pools.length, render: (edit: any) => <Panel title={t("Pools")} flush edit={edit}><Pools rows={pools} hosts={!host} /></Panel> },
     { id: "smart", title: "Physical disks", render: (edit: any) => (
       <Panel title={t("Physical disks")} edit={edit} help="Attention from 20 % life left or any bad sector, critical from 10 % or a failed self-assessment. Refreshed every 30 minutes.">
         {smart.length ? <DiskCards disks={smart} hosts={!host} /> : <Empty>{t("SMART data comes from physical hosts.")}</Empty>}
@@ -171,8 +175,8 @@ export function Storage() {
         phone={{ cols: [["capacity", "attention"]], hidden: ["hosts"] }} />
       <div className="mt-4">
         <Board id="storage" panels={panels.filter((p) => !TOP.includes(p.id))}
-          desktop={{ cols: [["files", "smart"]], hidden: [] }}
-          phone={{ cols: [["smart", "files"]], hidden: [] }} />
+          desktop={{ cols: [["files", "pools", "smart"]], hidden: [] }}
+          phone={{ cols: [["pools", "smart", "files"]], hidden: [] }} />
       </div>
     </>
   )

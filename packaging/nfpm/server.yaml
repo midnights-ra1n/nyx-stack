@@ -1,0 +1,41 @@
+name: nyx-server
+version: ${VERSION}
+arch: ${ARCH}
+platform: linux
+release: 1
+maintainer: nyx-stack contributors
+homepage: https://github.com/midnights-ra1n/nyx-stack
+license: ${LICENSE}
+description: Nyx servers, the monitor and the manager, with their built-in database. Each one runs only once enabled
+# Up to 1.4.2 each server was a package of its own. nfpm's `replaces` is Obsoletes in an .rpm.
+replaces: [nyx-base, nyx-monitor, nyx-manager, nyx-db]
+overrides:
+  deb:
+    conflicts: [nyx-base, nyx-monitor, nyx-manager, nyx-db]
+    # What update.sh runs. A new hard dependency would break `dpkg -i` and `rpm -U`, which
+    # refuse a missing one without fetching it.
+    depends: [curl, tar, gzip, openssl]
+    recommends: [procps, iproute2]
+  rpm:
+    # A file, so that RHEL's curl-minimal satisfies it as well as curl.
+    depends: [/usr/bin/curl, tar, gzip, openssl]
+    recommends: [procps-ng, iproute]
+contents:
+  - { src: "LICENSE", dst: "/usr/share/doc/nyx-server/copyright" }
+  - { src: "THIRD-PARTY.md", dst: "/usr/share/doc/nyx-server/THIRD-PARTY.md" }
+  - { src: "licenses/UFL-1.0.txt", dst: "/usr/share/doc/nyx-server/UFL-1.0.txt" }
+  - { src: "dist/linux-${ARCH}/nyx-monitor", dst: "/usr/bin/nyx-monitor", file_info: { mode: 0o755 } }
+  - { src: "dist/linux-${ARCH}/nyx-manager", dst: "/usr/bin/nyx-manager", file_info: { mode: 0o755 } }
+  - { src: "dist/linux-${ARCH}/nyx-db", dst: "/usr/bin/nyx-db", file_info: { mode: 0o755 } }
+  - { src: "dist/linux-${ARCH}/nyx-notify", dst: "/usr/libexec/nyx/nyx-notify", file_info: { mode: 0o755 } }
+  - { src: "packaging/update.sh", dst: "/usr/libexec/nyx/update.sh", file_info: { mode: 0o755 } }
+  - { src: "dist/linux-amd64/nyx-agent", dst: "/usr/share/nyx/agents/nyx-agent-linux-x86_64", file_info: { mode: 0o755 } }
+  - { src: "dist/linux-arm64/nyx-agent", dst: "/usr/share/nyx/agents/nyx-agent-linux-aarch64", file_info: { mode: 0o755 } }
+  - { src: "packaging/systemd/nyx-monitor.service", dst: "/usr/lib/systemd/system/nyx-monitor.service" }
+  - { src: "packaging/systemd/nyx-manager.service", dst: "/usr/lib/systemd/system/nyx-manager.service" }
+  - { src: "packaging/systemd/nyx-db.service", dst: "/usr/lib/systemd/system/nyx-db.service" }
+  - { src: "packaging/systemd/nyx-update.service", dst: "/usr/lib/systemd/system/nyx-update.service" }
+  - { src: "packaging/systemd/nyx-update.path", dst: "/usr/lib/systemd/system/nyx-update.path" }
+scripts:
+  postinstall: packaging/nfpm/scripts/server-post.sh
+  preremove: packaging/nfpm/scripts/server-pre-rm.sh

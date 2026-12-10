@@ -36,7 +36,7 @@ const FLEET = [
   { name: "matrix", kind: "vm", parent: "pve-orion", ip: "10.0.20.20", mem: 4, updates: 12, security: 2, os: "Fedora Linux 43 (Server Edition)" },
   { name: "k3s-worker", kind: "vm", parent: "pve-orion", ip: "10.0.20.21", mem: 8, cpu: 22, disk: 81, os: "Rocky Linux 10.0 (Red Quartz)" },
   { name: "forgejo-runner", kind: "lxc", parent: "pve-orion", ip: "10.0.20.30", mem: 4, docker: ["runner"], os: "Arch Linux" },
-  { name: "nas-01", kind: "physical", ip: "10.0.10.5", cores: 4, mem: 32, temp: 63, smart: "worn", disk: 87 },
+  { name: "nas-01", kind: "physical", ip: "10.0.10.5", cores: 4, mem: 32, temp: 63, smart: "worn", disk: 87, storage: true },
   { name: "vps-gateway", kind: "vps", ip: "203.0.113.10", mem: 2, updates: 7, security: 3, reboot: true, vpn: true, os: "Ubuntu 22.04.5 LTS" },
   { name: "vps-mail", kind: "vps", ip: "203.0.113.11", mem: 4, docker: ["mailserver", "roundcube"] },
   { name: "backup-01", kind: "vm", ip: "10.0.10.40", mem: 2, dies: true },
@@ -130,6 +130,14 @@ function makeAgent(spec, creds) {
       disks, temp_c: temp == null ? null : +temp.toFixed(1),
       containers: spec.docker?.length ? spec.docker.map((c, i) => ({ name: c, image: `${c}:latest`, state: c === spec.stopped ? "exited" : "running", status: c === spec.stopped ? "Exited (1) 3 hours ago" : "Up 4 days", id: `a1b2c3d4e5f${i}`, cpu_pct: rnd(0, 20), mem_used: Math.round(rnd(50, 900)) * 1024 ** 2, mem_limit: memTotal })) : null,
       smart: first ? smartOf(spec) : null,
+      ...(first && spec.storage && {
+        pools: [
+          { name: "tank", kind: "zfs", state: "DEGRADED", health: "crit", reason: "degraded, a disk failed or went missing", activity: "resilver in progress since Sun Nov  8 00:36:02 2026" },
+          { name: "md0", kind: "raid", state: "raid1 [2/2]", health: "ok", reason: "", activity: "" },
+        ],
+        ups: [{ name: "eaton", model: "Eaton Ellipse PRO 850", status: "OB DISCHRG", charge_pct: 82, runtime_s: 1260, load_pct: 31 }],
+        gpus: [{ name: "NVIDIA T400 4GB", load_pct: 12, mem_used: GB, mem_total: 4 * GB, temp_c: 47, power_w: 18 }],
+      }),
       updates: first ? updates : null,
       guests: guests.length ? guests.map((g) => g.status === "running" ? { ...g, uptime_s: Math.round(now - started), cpu_pct: rnd(0, 6), mem_used: Math.round(rnd(0.2, 0.7) * g.mem_total), rx_bps: Math.round(rnd(1e3, 2e5)), tx_bps: Math.round(rnd(1e3, 1e5)) } : g) : null,
       logs: reports % 4 === 0 ? [`${now} <6> sshd: Accepted publickey for admin from 10.0.10.100`, ...(spec.failed ? [`${now} <3> ${spec.failed}: Error: serial port /dev/ttyACM0 not found`] : [])] : [],

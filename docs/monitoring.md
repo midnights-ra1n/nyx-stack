@@ -462,7 +462,7 @@ the selected probe with its last 60 checks, current and average response time, u
 over the recent checks and over 90 days, one bar per day, the response time chart and
 its SNMP readings. **Pause** stops a probe without deleting it. **Keep out of alerts**, in
 its settings, leaves it running and charted but never alerting: its open alerts close
-without a notice. **Hide from the MCP server** leaves it out of what assistants see. Search and the **Show**
+without a notice. It can end by itself, after an hour or a week for example. **Hide from the MCP server** leaves it out of what assistants see. Search and the **Show**
 filter narrow the list.
 
 Each line of the list holds a probe's state, name, target, last response time, uptime
@@ -487,16 +487,47 @@ the website check itself fails.
 | Type | Checks |
 | --- | --- |
 | Ping | ICMP reachability and latency; the host name can resolve through a chosen server, so pings stay out of a local NextDNS or Pi-hole log |
-| Website | HTTP status and response time |
+| Website | HTTP status and response time, and that the page holds a text you expect, if you give one (read in its first megabyte, upper and lower case matter) |
+| TCP port | That a port accepts connections, as `host:port`, for a service that is not a website: SSH, a database, a game server |
 | DNS | That a name resolves, through a chosen server |
 | Certificate | Days until an HTTPS certificate expires |
 | SNMP | Any OID, on any device that speaks SNMP |
+| Heartbeat | That a job ran: it calls Nyx when it is done, see [Heartbeats](#heartbeats) |
 
 **DNS for probes** (Settings → Monitoring) sets the DNS servers every probe resolves names through, for example `1.1.1.1, 9.9.9.9` when this server's own resolver fails or logs every check. A probe's own server still wins. Empty uses the system resolver.
 
 **Probe DNS** at the top of the Network page shows the DNS server of every ping and website probe and changes it for one probe or for all the ticked ones at once. Empty goes back to the DNS for probes.
 
-An alert opens after two failures in a row, so a single lost packet stays quiet.
+An alert opens after two failures in a row, so a single lost packet stays quiet. A missed
+heartbeat alerts at once, as it already had its delay.
+
+### Heartbeats
+
+The other probes ask; a heartbeat waits. It is for what nobody can query: a backup, a cron
+job, a script. Add a probe of type **Heartbeat** and say how often the job runs. The probe
+then shows a secret address to call at the end of the job:
+
+```sh
+my-backup && curl -fsS -m 10 https://monitor.example.com/api/push/<token>
+```
+
+`&&` is what makes it useful: the call only leaves when the backup worked. To alert at once
+instead of waiting for the missed call, say that it failed:
+
+```sh
+my-backup && curl -fsS -m 10 $URL || curl -fsS -m 10 $URL/fail
+```
+
+- The probe alerts when the call is late by more than a tenth of the period, and by at
+  least a minute: a daily job may take up to 2 h 24 more than the day before.
+- A new heartbeat counts from its creation, so an address never called alerts too.
+- Whoever knows the address can call it, and nothing more. It is not shown to read-only
+  accounts.
+- The [Cloudflare relay](cloudflare.md) does not carry these calls: use an address that
+  reaches the monitor directly.
+
+In the manager, a backup can name a heartbeat: each call then fills its date of last
+backup, see [Backups](manager.md#backups).
 
 ## Docker containers
 
@@ -510,6 +541,13 @@ Three views: a table, cards and a list by host, with a search and a filter on ru
 - **Alerts**: a container that keeps restarting (critical), an unhealthy one, one that
   stopped with an error in the last day (warning), and one close to an explicit memory
   limit, with the thresholds of the host. A container stopped cleanly raises nothing.
+- **Newer images**: with **Look for newer container images** on (Settings, Monitoring), the
+  monitor asks each registry once a day whether the tag a container runs points to another
+  image, and marks the container. It sends one notification per host and image, as an
+  update. Nothing is pulled or restarted. It is off by default, because Docker Hub and the
+  other registries then learn which images you use. Images that need an account, or pinned
+  by digest, are left out. An image you already pulled, whose container still runs the old
+  one, is not marked: recreate the container.
 
 ## CI/CD pipelines
 
@@ -566,7 +604,8 @@ community in clear text.
 ## Alerts and thresholds
 
 Set warning and critical levels for usage and temperature in **Settings, Monitoring**.
-Alerts need three points of margin to clear, which prevents flapping.
+An alert closes once the value is three points under the level, or has stayed under it for
+five minutes, even by a hair: this prevents flapping.
 
 **Alerts** lists the open ones and those resolved over the last 90 days. Resolved alerts
 are kept at least 90 days, whatever the history setting, as status pages show them as
@@ -578,7 +617,7 @@ Open a host and press **Alert settings**:
 
 | Setting | Effect |
 | --- | --- |
-| Alert on | The checks that alert: not responding, CPU, memory, swap, disk space, temperature, disk health (SMART, physical hosts), failed services, containers, VPN tunnels, updates available, restart required |
+| Alert on | The checks that alert: not responding, CPU, memory, swap, disk space, temperature, disk health (SMART and pools), UPS, failed services, containers, VPN tunnels, updates available, restart required |
 | Thresholds | This host's own warning and critical levels, in percent and in °C. Empty fields keep those of the settings |
 | Down after | Minutes of silence before *not responding* opens, for a host that sleeps or reboots often. 0 is after two missed reports |
 | Never alert on | Mount points, disks, services, containers or VPN interfaces to leave out, one per line, as Nyx names them |
@@ -588,13 +627,32 @@ minutes above the threshold, averaged, so a busy minute stays quiet. Turning a c
 closes its open alert without a notice. The host's own thresholds and ignored names also
 decide the colour of its state badge; a check turned off is still measured and shown.
 
+### When a server takes its guests down
+
+When a host does not answer and the server it runs on does not either, only the server
+alerts, and its alert names the guests it runs. The guests still show as offline. Guests
+that stay silent five minutes after their server is back alert for themselves. This needs
+the server to alert on *not responding*: exclude it, and its guests alert again.
+
+The tree of the **Hosts** page is what counts, so file a virtual machine under its server.
+
+### A disk that will be full
+
+Four times a day, the monitor draws the line through the last week of the fullest file
+system of each host. When it reaches 100 % within 7 days, a warning says in how many, long
+before the threshold. The host page shows the figure up to 90 days ahead. Nothing is said
+under two days of history, or when the use goes up and down without a trend. **Disk space**
+turns it off with the rest.
+
 ### Excluding a host
 
 A test machine or a host you switch off at night can stay out of alerts. Open the host
-and press **Exclude from alerts**: it is still measured and shown, but nothing about it
+and press **Exclude from alerts**, for an hour, two, eight, a day, a week, or until you turn it
+back on: it is still measured and shown, but nothing about it
 opens an alert or sends a notification, whether it stops answering, fills up, runs hot,
 has a failing disk or has updates waiting. Its open alerts close without a notice. The
-host list marks it with a muted bell. **Alert again** brings it back from its next report.
+host list marks it with a muted bell. **Alert again** brings it back from its next report,
+and so does the end of the chosen time, by itself.
 
 Excluding is not pausing: a paused probe is no longer checked, an excluded host or probe
 still is, and its charts and uptime keep filling. A probe paused or deleted has its open alerts closed
@@ -665,6 +723,22 @@ Each physical disk has a card, on the host page and on **Storage**, with a simpl
 | Bad sectors | Reallocated, pending and uncorrectable together. Any of them means attention |
 | Written | Lifetime writes, when the drive counts them |
 | Serial | To find the drive and for warranty claims |
+
+### Pools, UPS and graphics cards
+
+The agent also reads, where there is one:
+
+| What | How | Alerts |
+| --- | --- | --- |
+| **Pools**: ZFS, Linux RAID (mdadm), Btrfs | `zpool status`, `/proc/mdstat`, `/sys/fs/btrfs`, every 5 minutes | Critical when a pool is degraded or worse, warning on errors it repaired or counted. With **Disk health**, as `smart` |
+| **UPS** | The [NUT](https://networkupstools.org) server or the apcupsd daemon of the host itself, on ports 3493 and 3551, every minute | On battery or battery to replace: warning. Battery low: critical. With **UPS** |
+| **Graphics cards**: NVIDIA and AMD | `nvidia-smi`, or sysfs, every minute | None |
+
+They show on the host page, and pools on **Storage** too. Nothing is to configure: for a
+UPS, install NUT (with its server on, `upsd`) or apcupsd on the machine it is plugged into. One
+without an agent beside it, on a NAS or with its own network card, is
+[added in the settings](integrations.md#ups-eaton-apc-and-others). Intel graphics cards are not read. An
+LXC container reports neither pools nor cards, which are its server's.
 
 Agents older than this version only send the state, life left, temperature and powered
 on time, and the rest shows a dash. SMART data is read every 30 minutes, without waking

@@ -1,0 +1,15 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Remove addresses, tokens and names you would not publish. For a security problem, use **Report a vulnerability** instead."
+  - { type: textarea, id: what, attributes: { label: What happens, description: "What you did, what you expected, and what you got. A screenshot helps." }, validations: { required: true } }
+  - type: dropdown
+    id: part
+    attributes: { label: Part, options: [Monitor, Manager, Agent, Desktop app, iOS app, Home Assistant integration, Installer or update, Other] }
+    validations: { required: true }
+  - { type: input, id: version, attributes: { label: Version, description: "Next to the logo, or `nyx-agent --version`", placeholder: 1.5.0 }, validations: { required: true } }
+  - { type: input, id: system, attributes: { label: System and install, placeholder: "Debian 13, packages. Or Docker, desktop app on Windows 11…" }, validations: { required: true } }
+  - { type: textarea, id: logs, attributes: { label: Logs, description: "`journalctl -u nyx-monitor -n 50`, or `docker compose logs monitor`", render: text } }

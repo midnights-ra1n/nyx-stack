@@ -3,6 +3,7 @@ import { Empty, ErrorNote, Panel, Table, Td } from "../ui/components"
 import { type PowerHours, today, totals } from "../ui/energy"
 import { lang, t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
+import { UpsPanel } from "./hardware"
 import { Link, PageHeader, Section } from "../ui/shell"
 import { TempoTiles } from "../ui/tempo"
 
@@ -34,6 +35,7 @@ export function Power() {
   const hist = useApi<PowerHours>("/api/integrations/power/hours")
   const days = useApi<{ day: string; hp: number; hc: number }[]>("/api/integrations/power/days", { poll: false })
   const tempo = useApi<any>("/api/integrations/tempo", { poll: false })
+  const ups = useApi<any[]>("/api/ups")
   const plugs: any[] = live.data?.plugs ?? []
   const problems: any[] = live.data?.problems ?? []
   const all = totals(hist.data)
@@ -49,7 +51,7 @@ export function Power() {
   const label = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(lang, { weekday: "short", day: "numeric", month: "short" })
   const colour = (d: string) => TEMPO[colours[d]]
   return <>
-    <PageHeader title={t("Power use")} subtitle={t("{n} plugs", { n: plugs.length })} onRefresh={() => { live.reload(); hist.reload(); days.reload() }} />
+    <PageHeader title={t("Power use")} subtitle={t("{n} plugs", { n: plugs.length })} onRefresh={() => { live.reload(); hist.reload(); days.reload(); ups.reload() }} />
     <Section>
       <ErrorNote>{live.error || hist.error}</ErrorNote>
       {problems.map((p) => <ErrorNote key={p.name}>{`${p.name}: ${p.message}`}</ErrorNote>)}
@@ -116,6 +118,7 @@ export function Power() {
           </Table>
         )}
       </Panel>
+      {!!ups.data?.length && <UpsPanel ups={ups.data} hosts />}
       <p className="text-xs text-fg3">{t("Costs are counted in the manager, under Costs, with the prices of your contract and the colours of EDF Tempo.")}</p>
     </Section>
   </>

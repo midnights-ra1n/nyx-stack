@@ -7,6 +7,7 @@ mod config;
 mod dns;
 mod exec;
 mod firewall;
+mod hardware;
 mod metrics;
 mod packages;
 mod proxmox;
@@ -166,6 +167,13 @@ fn handle_reply(reply: Reply, cfg: &mut Config, collector: &mut collect::Collect
                 let names = next.dns.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
                 let output = res.map_or_else(|e| e, |_| format!("DNS set to {}", if names.is_empty() { "the system's" } else { &names }));
                 collector.pending_results.push(nyx_proto::CommandResult { id: cmd.id, ok, output });
+            }
+            // Inline too: the battery does not wait for an upgrade to end. `-i` because nothing
+            // that would hold the machine up survives the cut either.
+            Action::PowerOff => {
+                let res = exec::sh(std::process::Command::new("systemctl").args(["poweroff", "-i"]));
+                let ok = res.is_ok();
+                collector.pending_results.push(nyx_proto::CommandResult { id: cmd.id, ok, output: res.map_or_else(|e| format!("{e:#}"), |_| "shutting down".into()) });
             }
             _ => {
                 let _ = jobs.send(cmd);

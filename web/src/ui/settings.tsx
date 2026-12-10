@@ -350,8 +350,14 @@ export function BackupSettings() {
 
 export interface SettingsSection { id: string; label: string; icon: Icon; description: string; body: ReactNode }
 
+/** A read-only account has its own look, password and passkeys to set; the rest would be refused. */
+const viewerSections = (sections: SettingsSection[]): SettingsSection[] => sections.filter((s) => s.id === "general" || s.id === "security")
+  .map((s) => (s.id === "general" ? { ...s, description: "This server, and its look on this device.", body: <><AboutPanel /><AppearanceSettings /></> } : { ...s, description: "Your account is read only.", body: <><AccountSettings /><PasskeySettings /></> }))
+
 /** One section at a time. The address keeps it, so a reload or a link lands on the same one. */
-export function SettingsPage({ sections }: { sections: SettingsSection[] }) {
+export function SettingsPage({ sections: all }: { sections: SettingsSection[] }) {
+  const { data: status } = useApi("/api/auth/status", { poll: false })
+  const sections = status?.role === "viewer" ? viewerSections(all) : all
   const [id, setId] = useState(location.hash.slice(1))
   const shown = sections.find((s) => s.id === id) ?? sections[0]
   const open = (next: string) => { setId(next); history.replaceState(null, "", `#${next}`) }

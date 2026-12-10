@@ -4,6 +4,8 @@ on:
     branches: [main, dev]
   pull_request:
   workflow_call:
+  schedule:
+    - cron: "17 5 * * 1"
 
 jobs:
   test:
@@ -32,3 +34,41 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cd desktop/src-tauri && cargo test
       - run: python3 desktop/manifest.py --self-test
+
+  # The packages on a real system: over the last release that had one per server, updated,
+  # then removed. Its summary shows the memory of the servers on Linux.
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: notifier/go.mod, cache-dependency-path: notifier/go.sum }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: make web notifier pocketbase bins ARCH=amd64
+      # The package carries both agents: the same one twice is enough here.
+      - run: mkdir -p dist/linux-arm64 && cp dist/linux-amd64/nyx-agent dist/linux-arm64/
+      - run: make packages ARCH=amd64 VERSION=9.9.9
+      - run: sudo --preserve-env=GITHUB_STEP_SUMMARY sh packaging/install.ci.sh
+
+  # Known vulnerabilities in what Nyx is built from. Also runs every Monday, as they are
+  # published without any change here. Not for a release, which dev went through: a flaw
+  # without a fix yet must not hold back the others.
+  audit:
+    if: github.ref_name != 'beta' && github.ref_name != 'stable'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-audit }
+      - run: cargo audit
+      - run: cd desktop/src-tauri && cargo audit
+      - run: cd notifier && go run golang.org/x/vuln/cmd/govulncheck@latest -tags goolm ./...
+      - run: cd web && pnpm audit --prod

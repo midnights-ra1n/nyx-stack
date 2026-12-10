@@ -48,6 +48,28 @@ With Docker, the `ping_group_range` sysctl is missing, see
 [deployment.md](deployment.md#docker). With packages, the unit grants `CAP_NET_RAW`,
 so check it was not overridden.
 
+## A UPS, a pool or a graphics card does not show
+
+- **UPS of a host:** the agent asks the NUT server or the apcupsd daemon of its own host.
+  `upsc -l` or `apcaccess` there must show it.
+- **UPS of the network:** its state, or why it does not answer, is under it in **Settings,
+  Integrations, UPS**. *Connection refused*: the server only listens on itself, see
+  [what to set](integrations.md#ups-eaton-apc-and-others). *no reply*: SNMP is off, the
+  community is wrong, or a firewall is in the way. *ACCESS-DENIED* from a Synology: add the
+  monitor to its permitted devices. *The certificate of this server changed* or *stopped
+  encrypting*: if you did it, use **Forget the certificate**, then **Save**.
+- **A host did not shut down with its UPS:** its agent must be 1.5.0 or later and online at that
+  moment. The monitor's log says which hosts it told.
+- **Pool:** `zpool status`, `cat /proc/mdstat` or `ls /sys/fs/btrfs` on the host must show it.
+- **Graphics card:** `nvidia-smi` must work for NVIDIA. Intel cards are not read. With the
+  agent in Docker, none is.
+- In an LXC container, pools and cards belong to its server.
+
+## "This account can only read"
+
+The account is [read only](security.md#accounts). Another administrator can change its role
+in **Settings, Security, Accounts**.
+
 ## SMART data is missing
 
 Check `smartctl --version` on the host, and that the type is `physical` or `proxmox`.
@@ -121,7 +143,9 @@ same steps are in `/var/log/nyx/update.log`. Then:
 | --- | --- |
 | The last update request was never picked up | `sudo systemctl enable --now nyx-update.path`, then try again |
 | Not enough free space | Free some, often old snapshots in `/var/backups/nyx`, then try again |
+| Downloading and verifying `nyx-base…` | This server is 1.4.2 or older, and the server packages became one since: run the [installer](deployment.md#coming-from-142-or-older) once. Nothing was changed |
 | Downloading and verifying | `journalctl -u nyx-update` shows the download error. Nothing was changed |
+| Is not signed by the Nyx release key | The release was not made by the project's workflow, or was changed since. Do not install it, and [report it](security.md#reporting-a-vulnerability). Nothing was changed |
 | Installing the packages | `journalctl -u nyx-update` shows the package manager's error. The servers were started again |
 | Did not answer within 3 minutes | `journalctl -u nyx-monitor` (or the server named) shows why. To go back, see [Going back after a failed update](deployment.md#going-back-after-a-failed-update) |
 

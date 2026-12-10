@@ -30,7 +30,14 @@ pub const TAIL_LINES: usize = 1000;
 pub const LIVE_WATCH_S: i64 = 15;
 /// Points (percent or °C) a metric must recede before an alert eases.
 const HYSTERESIS: f32 = 3.0;
+/// Just under its threshold, an alert closes after this long without going back over it.
+const CALM_S: i64 = 300;
 const VPN_FORGET_S: i64 = 86400;
+/// Once a server is back, its guests get this long to start before they alert.
+const GUESTS_BOOT_S: i64 = 300;
+/// A disk alerts when the trend fills it within this many days, and stops past the second.
+const FULL_WARN_DAYS: f32 = 7.0;
+const FULL_CLEAR_DAYS: f32 = 10.0;
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
 #[serde(default)]
@@ -48,8 +55,8 @@ impl Default for Thresholds {
 }
 
 /// Checks a host can alert on, and those on until the host picks its own.
-pub const CHECKS: [&str; 12] = ["offline", "cpu", "mem", "swap", "disk", "temp", "smart", "services", "containers", "vpn", "updates", "reboot"];
-const DEFAULT_CHECKS: [&str; 9] = ["offline", "mem", "disk", "temp", "smart", "services", "containers", "vpn", "updates"];
+pub const CHECKS: [&str; 13] = ["offline", "cpu", "mem", "swap", "disk", "temp", "smart", "ups", "services", "containers", "vpn", "updates", "reboot"];
+const DEFAULT_CHECKS: [&str; 10] = ["offline", "mem", "disk", "temp", "smart", "ups", "services", "containers", "vpn", "updates"];
 /// A CPU alert needs this long above its threshold: a busy minute is no problem.
 const CPU_WINDOW_S: i64 = 300;
 
@@ -131,13 +138,16 @@ pub struct Maintenance {
     /// Ask the NVD, in the background, for the severity of every CVE the pending updates fix.
     /// Off by default: it sends their ids to the NVD without anyone opening them.
     pub cve_lookup: bool,
+    /// Once a day, ask the registries whether the images of the running containers have a
+    /// newer version. Off by default: it names these images to Docker Hub and the others.
+    pub image_updates: bool,
 }
 
 fn default_check_frequency() -> String { "daily".into() }
 
 impl Default for Maintenance {
     fn default() -> Self {
-        Self { check_hour: 4, check_frequency: "daily".into(), check_days: String::new(), auto_install: false, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS, cve_lookup: false }
+        Self { check_hour: 4, check_frequency: "daily".into(), check_days: String::new(), auto_install: false, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS, cve_lookup: false, image_updates: false }
     }
 }
 
@@ -209,6 +219,9 @@ pub struct Live {
     pub firewall: Option<nyx_proto::Firewall>,
     pub repos: Vec<nyx_proto::RepoFile>,
     pub services: Vec<nyx_proto::Service>,
+    pub pools: Vec<nyx_proto::Pool>,
+    pub ups: Vec<nyx_proto::Ups>,
+    pub gpus: Vec<nyx_proto::Gpu>,
     pub logs: VecDeque<String>,
     pub series: VecDeque<Point>,
     /// The CVEs and severity of each package update seen, kept after it is installed until the
@@ -295,6 +308,8 @@ pub struct Host {
     pub pve_node: String,
     /// Kept out of alerts and their notifications, still measured and shown.
     pub muted: bool,
+    /// Epoch seconds it alerts again at, 0 for a mute without an end.
+    pub muted_until: i64,
     /// Left out of what the MCP server answers.
     pub mcp_hidden: bool,
     pub alerting: Alerting,
@@ -312,6 +327,10 @@ pub struct Host {
     pub interval_s: u64,
     /// When the Proxmox host was last asked to put an agent in this container. Memory only.
     pub ct_install_at: i64,
+    /// When it reported again after a silence. Memory only.
+    pub back_at: i64,
+    /// Days until the fullest disk is full at the pace of the last week, see [`crate::forecast`].
+    pub full_days: Option<f32>,
 }
 
 impl Host {
@@ -326,6 +345,15 @@ impl Host {
         let wait = (self.alerting.offline_min as i64 * 60).max(0);
         !self.muted && self.alerting.on("offline") && !self.online(now) && now - self.last_seen > wait
     }
+}
+
+/// Whether the server a host runs on explains its silence: it is silent too, or just back and
+/// still starting its guests. Only when that server alerts for itself, so that one alert goes out.
+fn explained_by(parent: &Host, now: i64) -> bool {
+    let pace = if parent.interval_s == 0 { IDLE_INTERVAL_S } else { parent.interval_s.max(REPORT_INTERVAL_S) };
+    // A single late report is enough: the guest may cross its own delay a few seconds earlier.
+    let late = now - parent.last_seen > pace as i64 + 10;
+    parent.last_seen > 0 && !parent.muted && parent.alerting.on("offline") && (late || now - parent.back_at < GUESTS_BOOT_S)
 }
 
 /// The latest update sent to a host. In memory only, like the commands themselves.
@@ -409,10 +437,11 @@ impl Host {
             agent_version: s("agent_version"),
             pve_node: s("pve_node"),
             muted: r["muted"].as_bool().unwrap_or(false),
+            muted_until: epoch(&r["muted_until"]),
             mcp_hidden: r["mcp_hidden"].as_bool().unwrap_or(false),
             alerting: serde_json::from_value(r["alerting"].clone()).unwrap_or_default(),
             tags: parse_tags(r["tags"].as_str().unwrap_or_default().split(',')),
-            last_seen: chrono::DateTime::parse_from_rfc3339(&s("last_seen").replacen(' ', "T", 1)).map_or(0, |d| d.timestamp()),
+            last_seen: epoch(&r["last_seen"]),
             live: None,
             queue: vec![],
             update: None,
@@ -422,8 +451,15 @@ impl Host {
             tail_seen: 0,
             interval_s: 0,
             ct_install_at: 0,
+            back_at: 0,
+            full_days: None,
         }
     }
+}
+
+/// A PocketBase date as epoch seconds, 0 when empty.
+pub fn epoch(v: &Value) -> i64 {
+    v.as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()).map_or(0, |d| d.timestamp())
 }
 
 /// Trimmed, without duplicates or empty ones, and bounded: they come from the browser.
@@ -487,6 +523,15 @@ pub fn host_issues(h: &Host, th: &Thresholds) -> Vec<(&'static str, String)> {
         let l = match d.health { Health::Ok => "ok", Health::Warn => "warn", Health::Crit => "crit" };
         add(l, if d.reason.is_empty() { format!("SMART {}", d.device) } else { format!("SMART {}: {}", d.device, d.reason) });
     }
+    for p in live.pools.iter().filter(|p| !h.alerting.ignores(&p.name)) {
+        let l = match p.health { Health::Ok => "ok", Health::Warn => "warn", Health::Crit => "crit" };
+        add(l, format!("Pool {}: {}", p.name, p.reason));
+    }
+    for u in live.ups.iter().filter(|u| !h.alerting.ignores(&u.name)) {
+        if let Some((l, what)) = ups_problem(u) {
+            add(l, format!("UPS {} {what}", u.name));
+        }
+    }
     for s in live.services.iter().filter(|s| s.active == "failed" && !h.alerting.ignores(&s.name)) {
         add("warn", format!("Service {} failed", s.name));
     }
@@ -499,6 +544,18 @@ pub struct OpenAlert {
     /// Kept here so wall displays never need a database read.
     pub message: String,
     pub opened: String,
+    /// Epoch seconds since when the value is back under the threshold of `severity`, 0 while over it.
+    pub calm_since: std::cell::Cell<i64>,
+}
+
+impl OpenAlert {
+    /// Whether the value has stayed under the threshold of this alert for long enough to close it.
+    fn calm(&self, value: f32, warn: f32, crit: f32, now: i64) -> bool {
+        let under = value < if self.severity == "crit" { crit } else { warn };
+        let since = match self.calm_since.get() { _ if !under => 0, 0 => now, t => t };
+        self.calm_since.set(since);
+        under && now - since >= CALM_S
+    }
 }
 
 /// A problem that should currently be open.
@@ -571,6 +628,8 @@ pub struct State {
     pub alerts: HashMap<String, OpenAlert>,
     pub probes: HashMap<String, crate::probes::ProbeLive>,
     pub pipelines: HashMap<String, crate::pipelines::Live>,
+    /// What the registries last said about the images running here.
+    pub images: crate::images::Images,
     pub results: VecDeque<Value>,
     pub thresholds: Thresholds,
     pub maintenance: Maintenance,
@@ -579,6 +638,12 @@ pub struct State {
     pub power: HashMap<String, crate::power::Plug>,
     /// Plugs that could not be read, with the reason, by name.
     pub power_problems: HashMap<String, String>,
+    /// UPSes of the network, by the name of their entry in the settings.
+    pub ups: std::collections::BTreeMap<String, crate::ups::Live>,
+    /// Shutdowns under way, by UPS.
+    pub cuts: HashMap<(String, String), crate::ups::Cut>,
+    /// A UPS that shuts hosts down runs on battery: agents report more often, to be told in time.
+    pub on_battery: bool,
     /// Where nodes were placed on the map, by id. In memory as public pages read it.
     pub map_layout: Value,
     /// The `agent_dns` setting: servers every new agent resolves the monitor through.
@@ -625,7 +690,7 @@ impl App {
                 st.incidents.push(Incident { key: s("key"), severity: s("severity"), start, end: if open { None } else { at(&r["resolved_at"]).or(Some(start)) } });
             }
             if open {
-                st.alerts.insert(s("key"), OpenAlert { id: s("id"), severity: s("severity"), message: s("message"), opened: s("created") });
+                st.alerts.insert(s("key"), OpenAlert { id: s("id"), severity: s("severity"), message: s("message"), opened: s("created"), calm_since: Default::default() });
             }
         }
         let pages = crate::pages::load(&core).await?;
@@ -712,7 +777,7 @@ impl App {
             {
                 let mut st = self.lock();
                 st.open_incident(&w.key, w.severity, Utc::now().timestamp());
-                st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Utc::now()) });
+                st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Utc::now()), calm_since: Default::default() });
             }
             notify::emit(&self.core, w.kind, w.severity, &w.message, &w.detail, &w.host).await;
         }
@@ -756,14 +821,15 @@ impl App {
             return Ok(());
         }
         let now = Utc::now().timestamp();
-        let hosts: Vec<(String, String, bool, i64)> = {
-            let st = self.lock();
-            // A host that never reported is pending installation, not down.
-            st.hosts.values().filter(|h| h.last_seen > 0).map(|h| (h.id.clone(), h.name.clone(), h.down_for_alerts(now), h.last_seen)).collect()
+        let expired: Vec<String> = {
+            let mut st = self.lock();
+            st.hosts.values_mut().filter(|h| h.muted && h.muted_until > 0 && h.muted_until <= now).map(|h| { (h.muted, h.muted_until) = (false, 0); h.id.clone() }).collect()
         };
-        for (id, name, down, seen) in hosts {
-            let detail = format!("No report from its agent since {}.", local_time(seen));
-            let wanted = down.then(|| Wanted { key: format!("offline:{id}"), kind: "state", severity: "crit", message: format!("{name} is not responding"), detail, host: name.clone() });
+        for id in expired {
+            self.core.pb.update("hosts", &id, &json!({"muted": false, "muted_until": ""})).await?;
+        }
+        let silent = self.lock().silent_hosts(now);
+        for (id, wanted) in silent {
             self.reconcile(&format!("offline:{id}"), wanted.into_iter().collect()).await?;
         }
         Ok(())
@@ -902,6 +968,30 @@ pub fn alert_target(key: &str) -> Option<(&'static str, &str)> {
 }
 
 impl State {
+    /// Each host that ever reported, with the alert its silence should have open, if any.
+    fn silent_hosts(&self, now: i64) -> Vec<(String, Option<Wanted>)> {
+        // A host that never reported is pending installation, not down.
+        self.hosts
+            .values()
+            .filter(|h| h.last_seen > 0)
+            .map(|h| {
+                let key = format!("offline:{}", h.id);
+                // An alert already open stays, whatever its server does next: closing it would say the guest is back.
+                let explained = || !self.alerts.contains_key(&key) && self.hosts.get(&h.parent).is_some_and(|p| explained_by(p, now));
+                let wanted = (h.down_for_alerts(now) && !explained()).then(|| {
+                    let mut guests: Vec<&str> = self.hosts.values().filter(|g| g.parent == h.id).map(|g| g.name.as_str()).collect();
+                    guests.sort_unstable();
+                    let mut detail = format!("No report from its agent since {}.", local_time(h.last_seen));
+                    if !guests.is_empty() {
+                        detail += &format!(" It runs: {}.", guests.join(", "));
+                    }
+                    Wanted { key: key.clone(), kind: "state", severity: "crit", message: format!("{} is not responding", h.name), detail, host: h.name.clone() }
+                });
+                (h.id.clone(), wanted)
+            })
+            .collect()
+    }
+
     /// Whether the MCP server keeps quiet about this alert's host or probe.
     pub fn mcp_hides(&self, alert_key: &str) -> bool {
         match alert_target(alert_key) {
@@ -986,6 +1076,8 @@ impl State {
         let h = self.hosts.get_mut(id)?;
         let first = h.live.is_none();
         let live = h.live.get_or_insert_with(Live::default);
+        // At any pace it may have been given, this long without a report was a silence.
+        if h.last_seen > 0 && now - h.last_seen > offline_after(IDLE_INTERVAL_S) { h.back_at = now; }
         h.last_seen = now;
 
         let mut new_updates = false;
@@ -994,6 +1086,9 @@ impl State {
         if let Some(f) = r.firewall.take() { live.firewall = Some(f); }
         if let Some(f) = r.repos.take() { live.repos = f; }
         if let Some(s) = r.services.take() { live.services = s; }
+        if let Some(p) = r.pools.take() { live.pools = p; }
+        if let Some(u) = r.ups.take() { live.ups = u; }
+        if let Some(g) = r.gpus.take() { live.gpus = g; }
         if let Some(mut g) = r.guests.take() {
             if !r.ct_autoinstall { g.retain(|g| g.kind != "lxc"); } // Older agents always list them.
             live.guests = g;
@@ -1065,12 +1160,13 @@ fn merge_vpn(known: &mut Vec<VpnLink>, fresh: Vec<VpnLink>, now: i64) {
 }
 
 /// Level for an alert already open at `current`: it only eases once the value is
-/// clearly past the threshold, so a metric hovering on it cannot flap.
-fn held_level(value: f32, warn: f32, crit: f32, current: Option<&str>) -> &'static str {
+/// clearly past the threshold, or has been under it for a while (`calm`), so a metric
+/// hovering on it cannot flap.
+fn held_level(value: f32, warn: f32, crit: f32, current: Option<&str>, calm: bool) -> &'static str {
     match (level(value, warn, crit), current) {
         ("crit", _) => "crit",
-        (_, Some("crit")) if value >= crit - HYSTERESIS => "crit",
-        ("ok", Some(_)) if value >= warn - HYSTERESIS => "warn",
+        (_, Some("crit")) if value >= crit - HYSTERESIS && !calm => "crit",
+        ("ok", Some(c)) if value >= warn - HYSTERESIS && (c == "crit" || !calm) => "warn",
         (l, _) => l,
     }
 }
@@ -1089,6 +1185,29 @@ pub fn container_problem(c: &Container) -> Option<(&'static str, &'static str)> 
     (code != "0" && !old).then_some(("warn", "stopped with an error"))
 }
 
+/// What is left in its battery, for the text under an alert.
+pub fn ups_left(u: &Ups) -> String {
+    match (u.charge_pct, u.runtime_s) {
+        (Some(c), Some(r)) => format!("Battery at {c:.0}%, {} min left.", r / 60),
+        (Some(c), None) => format!("Battery at {c:.0}%."),
+        _ => String::new(),
+    }
+}
+
+/// What is wrong with a UPS, from the flags NUT gives it.
+pub fn ups_problem(u: &Ups) -> Option<(&'static str, &'static str)> {
+    let has = |f: &str| u.status.split_whitespace().any(|s| s == f);
+    if has("LB") {
+        Some(("crit", "has a low battery"))
+    } else if has("OB") {
+        Some(("warn", "runs on battery"))
+    } else if has("RB") {
+        Some(("warn", "needs a new battery"))
+    } else {
+        None
+    }
+}
+
 /// Alerts a host's latest data should have open.
 pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, now: i64) -> Vec<Wanted> {
     let Some(live) = &h.live else { return vec![] };
@@ -1096,7 +1215,8 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
     let (a, th) = (&h.alerting, &h.alerting.thresholds(th));
     let mut out = vec![];
     let held = |suffix: &str, value: f32, warn: f32, crit: f32| {
-        held_level(value, warn, crit, open.get(&format!("host:{}:{suffix}", h.id)).map(|a| a.severity.as_str()))
+        let alert = open.get(&format!("host:{}:{suffix}", h.id));
+        held_level(value, warn, crit, alert.map(|a| a.severity.as_str()), alert.is_some_and(|a| a.calm(value, warn, crit, now)))
     };
     let mut push = |suffix: String, kind, severity: &'static str, message: String, detail: String| {
         if severity != "ok" {
@@ -1123,6 +1243,12 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
     for d in r.disks.iter().filter(|d| a.on("disk") && !a.ignores(&d.mount)) {
         let p = pct(d.used, d.total);
         push(format!("disk:{}", d.mount), "state", held(&format!("disk:{}", d.mount), p, th.warn, th.crit), format!("{}: {} {p:.0}% full", h.name, d.mount), limits.clone());
+    }
+    // The trend, while nothing is full yet: past the threshold, the alert above says it.
+    let fullest = r.disks.iter().filter(|d| !a.ignores(&d.mount)).map(|d| pct(d.used, d.total)).fold(0.0, f32::max);
+    if let Some(days) = h.full_days.filter(|_| a.on("disk") && fullest < th.warn) {
+        let limit = if open.contains_key(&format!("host:{}:diskfull", h.id)) { FULL_CLEAR_DAYS } else { FULL_WARN_DAYS };
+        push("diskfull".into(), "state", if days <= limit { "warn" } else { "ok" }, format!("{}: fullest disk full in {} days", h.name, days.ceil()), "At the pace of the last week.".into());
     }
     if let Some(t) = r.temp_c.filter(|_| a.on("temp")) {
         push("temp".into(), "temperature", held("temp", t, th.temp_warn, th.temp_crit), format!("{}: temperature at {t:.0} °C", h.name), format!("Warning from {:.0} °C, critical from {:.0} °C.", th.temp_warn, th.temp_crit));
@@ -1153,6 +1279,15 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
         let severity = match d.health { Health::Ok => "ok", Health::Warn => "warn", Health::Crit => "crit" };
         let advice = if severity == "crit" { "Back up its data and plan to replace it." } else { "The disk is wearing out: keep an eye on it." };
         push(format!("smart:{}", d.device), "smart", severity, format!("{}: disk {}, {}", h.name, d.device, d.reason), advice.into());
+    }
+    for p in live.pools.iter().filter(|p| a.on("smart") && !a.ignores(&p.name)) {
+        let severity = match p.health { Health::Ok => "ok", Health::Warn => "warn", Health::Crit => "crit" };
+        push(format!("pool:{}", p.name), "smart", severity, format!("{}: pool {}, {}", h.name, p.name, p.reason), "Check its disks: another failure could lose its data.".into());
+    }
+    for u in live.ups.iter().filter(|u| a.on("ups") && !a.ignores(&u.name)) {
+        if let Some((severity, what)) = ups_problem(u) {
+            push(format!("ups:{}", u.name), "state", severity, format!("{}: UPS {} {what}", h.name, u.name), ups_left(u));
+        }
     }
     for s in live.services.iter().filter(|s| a.on("services") && s.active == "failed" && !a.ignores(&s.name)) {
         push(format!("svc:{}", s.name), "state", "warn", format!("{}: service {} failed ({})", h.name, s.name, s.result), format!("Its logs: journalctl -u {}", s.name));
@@ -1330,6 +1465,60 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_server_alerts_once_for_all_its_guests() {
+        let open = |st: &State, now| { let mut v: Vec<String> = st.silent_hosts(now).into_iter().filter_map(|(id, w)| w.map(|_| id)).collect(); v.sort(); v };
+        let add = |st: &mut State, id: &str, parent: &str| { st.hosts.insert(id.into(), Host { last_seen: 1000, ..Host::from_record(&json!({"id": id, "name": id, "parent": parent})) }); };
+        let mut st = State::default();
+        add(&mut st, "pve", "");
+        add(&mut st, "vm", "pve");
+        assert!(open(&st, 1010).is_empty());
+        assert_eq!(open(&st, 2000), ["pve"], "the guest is explained by its server");
+        let told = st.silent_hosts(2000).into_iter().find(|(id, _)| id == "pve").unwrap().1.unwrap();
+        assert!(told.detail.ends_with("It runs: vm."), "{}", told.detail);
+        // The guest crosses its delay while the server's own report is only a little late.
+        st.hosts.get_mut("pve").unwrap().last_seen = 1900;
+        assert!(open(&st, 1990).is_empty());
+        // Back, the server leaves its guests time to start, then they speak for themselves.
+        st.apply("pve", Report::default(), 3000);
+        assert!(open(&st, 3010).is_empty());
+        st.hosts.get_mut("pve").unwrap().last_seen = 3400;
+        assert_eq!(open(&st, 3400), ["vm"]);
+        // A server that never alerts cannot speak for its guests.
+        let pve = st.hosts.get_mut("pve").unwrap();
+        (pve.muted, pve.last_seen) = (true, 1000);
+        assert_eq!(open(&st, 4000), ["vm"]);
+    }
+
+    #[test]
+    fn a_guest_already_alerting_stays_open_when_its_server_falls_too() {
+        let mut st = State::default();
+        st.hosts.insert("pve".into(), Host { last_seen: 1000, ..Host::from_record(&json!({"id": "pve"})) });
+        st.hosts.insert("vm".into(), Host { last_seen: 500, ..Host::from_record(&json!({"id": "vm", "parent": "pve"})) });
+        st.alerts.insert("offline:vm".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: String::new(), opened: String::new(), calm_since: Default::default() });
+        assert!(st.silent_hosts(5000).iter().all(|(_, w)| w.is_some()));
+    }
+
+    #[test]
+    fn pools_ups_and_the_trend_of_a_disk_alert() {
+        let mut st = state();
+        let pool = nyx_proto::Pool { name: "tank".into(), health: Health::Crit, reason: "DEGRADED".into(), ..Default::default() };
+        let ups = |status: &str| Ups { name: "eaton".into(), status: status.into(), charge_pct: Some(80.0), runtime_s: Some(1200), ..Default::default() };
+        st.apply("h1", Report { pools: Some(vec![pool]), ups: Some(vec![ups("OB DISCHRG")]), ..report(1.0, 1, 50) }, 1);
+        st.hosts.get_mut("h1").unwrap().full_days = Some(5.2);
+        let keys = |st: &State, open: &HashMap<String, OpenAlert>| evaluate(&st.hosts["h1"], &Thresholds::default(), open, 0).into_iter().map(|w| (w.key, w.severity, w.message, w.detail)).collect::<Vec<_>>();
+        let got = keys(&st, &HashMap::new());
+        assert_eq!(got[0], ("host:h1:diskfull".into(), "warn", "pve-01: fullest disk full in 6 days".into(), "At the pace of the last week.".into()));
+        assert_eq!((got[1].0.as_str(), got[1].1, got[1].2.as_str()), ("host:h1:pool:tank", "crit", "pve-01: pool tank, DEGRADED"));
+        assert_eq!((got[2].1, got[2].2.as_str(), got[2].3.as_str()), ("warn", "pve-01: UPS eaton runs on battery", "Battery at 80%, 20 min left."));
+        // Open, the trend clears only once well past the limit; a full disk speaks for itself.
+        let open: HashMap<String, OpenAlert> = [("host:h1:diskfull".to_string(), OpenAlert { id: "a".into(), severity: "warn".into(), message: String::new(), opened: String::new(), calm_since: Default::default() })].into();
+        st.hosts.get_mut("h1").unwrap().full_days = Some(9.0);
+        assert!(keys(&st, &open).iter().any(|k| k.0 == "host:h1:diskfull"));
+        assert!(!keys(&st, &HashMap::new()).iter().any(|k| k.0 == "host:h1:diskfull"));
+        assert_eq!((ups_problem(&ups("OL CHRG")), ups_problem(&ups("OB LB")).unwrap().0, ups_problem(&ups("OL RB")).unwrap().1), (None, "crit", "needs a new battery"));
+    }
+
+    #[test]
     fn container_problems_are_loops_errors_and_unhealthy_ones_but_not_a_clean_stop() {
         let c = |state: &str, status: &str| Container { name: "web".into(), image: String::new(), state: state.into(), status: status.into(), ..Container::default() };
         assert_eq!(container_problem(&c("restarting", "Restarting (1) 3 seconds ago")), Some(("crit", "keeps restarting")));
@@ -1409,12 +1598,14 @@ mod tests {
 
     #[test]
     fn alerts_do_not_flap_around_a_threshold() {
-        assert_eq!(held_level(74.0, 75.0, 90.0, None), "ok", "nothing open yet");
-        assert_eq!(held_level(74.0, 75.0, 90.0, Some("warn")), "warn", "held just below");
-        assert_eq!(held_level(71.0, 75.0, 90.0, Some("warn")), "ok", "clearly recovered");
-        assert_eq!(held_level(89.0, 75.0, 90.0, Some("crit")), "crit");
-        assert_eq!(held_level(86.0, 75.0, 90.0, Some("crit")), "warn", "eases one step");
-        assert_eq!(held_level(91.0, 75.0, 90.0, Some("warn")), "crit", "worsening is immediate");
+        assert_eq!(held_level(74.0, 75.0, 90.0, None, false), "ok", "nothing open yet");
+        assert_eq!(held_level(74.0, 75.0, 90.0, Some("warn"), false), "warn", "held just below");
+        assert_eq!(held_level(71.0, 75.0, 90.0, Some("warn"), false), "ok", "clearly recovered");
+        assert_eq!(held_level(89.0, 75.0, 90.0, Some("crit"), false), "crit");
+        assert_eq!(held_level(86.0, 75.0, 90.0, Some("crit"), false), "warn", "eases one step");
+        assert_eq!(held_level(91.0, 75.0, 90.0, Some("warn"), false), "crit", "worsening is immediate");
+        assert_eq!(held_level(89.0, 75.0, 90.0, Some("crit"), true), "warn");
+        assert_eq!(held_level(74.0, 75.0, 90.0, Some("crit"), true), "warn", "one step at a time");
     }
 
     #[test]
@@ -1452,6 +1643,19 @@ mod tests {
         let mut st = state();
         st.apply("h1", Report { ip: "100.100.1.2".into(), ..report(1.0, 1, 1) }, 1).unwrap();
         assert_eq!(st.hosts["h1"].ip, "");
+    }
+
+    #[test]
+    fn an_alert_just_under_its_threshold_closes_after_five_minutes() {
+        let mut st = state();
+        let open: HashMap<String, OpenAlert> = [("host:h1:mem".to_string(), OpenAlert { id: "a".into(), severity: "warn".into(), message: String::new(), opened: String::new(), calm_since: Default::default() })].into();
+        let mut at = |mem: u64, t: i64| {
+            st.apply("h1", report(1.0, mem, 10), t);
+            evaluate(&st.hosts["h1"], &Thresholds::default(), &open, t).len()
+        };
+        assert_eq!((at(74, 1000), at(74, 1299)), (1, 1), "not long enough");
+        assert_eq!((at(76, 1310), at(74, 1320), at(74, 1610)), (1, 1, 1), "over it again: the wait starts over");
+        assert_eq!(at(74, 1620), 0);
     }
 
     #[test]

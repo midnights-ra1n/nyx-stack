@@ -127,6 +127,116 @@ the change in draw. The history stores, every five minutes, the mean draw over t
 minutes: what was used, not a draw seen at that moment. Each plug's voltage and current are
 read too, and shown in the **Power plugs** dataset and in [Grafana](grafana.md).
 
+## UPS (Eaton, APC and others)
+
+A UPS is read in one of two ways.
+
+**Plugged by USB into a monitored host:** nothing to set in Nyx. Install
+[NUT](https://networkupstools.org) (any brand) or [apcupsd](http://www.apcupsd.org) (APC) on
+that host, and its agent finds it within a minute. Use one of the two, not both, or the same UPS
+shows twice.
+
+**Anywhere else on the network:** Monitor, **Settings, Integrations, UPS**, then **Add a UPS**.
+
+| Read through | For | Address | On the other side |
+| --- | --- | --- | --- |
+| NUT server | Any brand, shared by a Synology or another NAS, Proxmox, a Raspberry Pi | `192.168.1.20`, port 3493 unless given | The server must listen on the network and allow the monitor's address (below) |
+| apcupsd server | APC | `192.168.1.20`, port 3551 unless given | `NETSERVER on` and `NISIP 0.0.0.0` in `apcupsd.conf` |
+| Network card, by SNMP | Eaton (Network-M2 and older), APC (Network Management Card), and any card with the standard UPS-MIB | `192.168.1.30`, port 161 unless given | SNMP turned on, with a read-only community or, better, a v3 user |
+
+On a NUT server, add `LISTEN 0.0.0.0 3493` to `upsd.conf` and `MODE=netserver` to `nut.conf`,
+and restart it. On a Synology, tick **Enable network UPS server** in **Control Panel, Hardware &
+Power, UPS**, and add the monitor's address to the permitted devices. Let only the monitor reach
+these ports in your firewall. Nyx reads without a user or a password, and never sends a command
+to a UPS.
+
+**Save** asks every UPS at once and says under each one whether it answers. A NUT server with
+several UPSes shows them as `name / UPS`.
+
+After that the monitor asks every 15 seconds, and writes nothing to disk but alerts:
+
+| Alert | Severity |
+| --- | --- |
+| Runs on battery, with the charge and the minutes left | Warning |
+| Needs a new battery | Warning |
+| Has a low battery | Critical |
+| Does not answer, four times in a row (about a minute) | Warning |
+
+A UPS that goes silent during a power cut keeps its battery alert: silence is no recovery. Alerts
+are of the `state` type in [notification rules](notifications.md). A rule that waits before
+sending also delays the news of a power cut: give these their own rule, without a wait.
+
+Every UPS shows on **Power use**, with those the agents read. They are also in
+[Grafana](grafana.md) and in the MCP server (`list_ups`).
+
+### Encryption
+
+What each UPS uses shows under it in the settings, **Encrypted** or **Not encrypted**.
+
+| Read through | Encryption |
+| --- | --- |
+| The agent of its host | Nothing to encrypt: it is read on the machine itself, then sent like any report, over HTTPS when the monitor has it |
+| NUT server | TLS, as soon as the server offers it. Nyx remembers its certificate the first time, then refuses any other, and refuses to go back to clear text |
+| Network card | With SNMP **v3** and an **Encryption** other than *None* |
+| apcupsd server | None: its protocol has no encryption. To keep it off the network, install the agent on that machine |
+
+Turning TLS on depends on how your NUT server was built: `ldd "$(command -v upsd || echo /usr/sbin/upsd)"`
+names `libssl` for OpenSSL, or `libnss3` for NSS, which takes other settings (see
+[the NUT manual](https://networkupstools.org/docs/user-manual.chunked/NUT_Security.html#_configuring_ssl)).
+With OpenSSL:
+
+```sh
+cd /etc/nut
+sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" -keyout key.pem -out cert.pem
+sudo sh -c 'cat cert.pem key.pem > upsd.pem && rm cert.pem key.pem'
+sudo chown root:nut upsd.pem && sudo chmod 640 upsd.pem
+echo 'CERTFILE /etc/nut/upsd.pem' | sudo tee -a upsd.conf
+sudo systemctl restart nut-server
+```
+
+After renewing that certificate, use **Forget the certificate** then **Save**, or the UPS stays
+*Not reachable*. Like the first connection of SSH, the very first reading trusts the server it
+finds: make it on a network you trust. A server without TLS, as on many NAS, is read in clear text:
+its battery level can be seen and faked by someone already on your network.
+
+### Shut down hosts before the battery is empty
+
+Nyx shuts nothing down until you ask. **Leave this off when something else does it**, such as NUT's
+own `upsmon`, apcupsd or the software of your UPS.
+
+In **Settings, Integrations, UPS**, use **Add a shutdown**:
+
+1. Pick the UPS, one of the network or one read by an agent.
+2. Set the **charge** and the **minutes left** that start it, 20 % and 5 minutes to begin with.
+   Either is enough, and so is the UPS saying its battery is low. 0 leaves a value out.
+3. Add the hosts plugged into it, and what to shut down **last**: the machine that runs Nyx, the
+   network, the storage of the others. For a Proxmox server, add the server alone: it stops its
+   guests itself.
+
+What then happens in a power cut:
+
+- While such a UPS is on battery, agents report every 15 seconds, to be told in time.
+- Two readings in a row must be under the limit. A battery calibration is not a power cut.
+- The first hosts get the order, and a critical notification names them. The last ones get it once
+  the others are down, or after 3 minutes.
+- If the mains comes back, orders not yet taken are cancelled. A host already stopping goes on.
+- A UPS that does not answer starts no shutdown. One already started goes on.
+
+Good to know:
+
+- **Nyx does not start them again.** Set the BIOS to power on when the mains returns, and remember
+  that it only does so after a real loss of power: if the mains returns before the battery is
+  empty, start them by hand or with Wake-on-LAN.
+- The network between the monitor and the hosts has to be on the UPS too, and the monitor itself.
+- The agent must be version 1.5.0 or later, and run on the machine, not on Windows. It runs
+  `systemctl poweroff`, without waiting for a system update to end.
+- Leave time: Proxmox gives each guest up to 3 minutes to stop. Old batteries announce more than
+  they hold, so prefer a limit that is too early.
+- Try it once for real, with a host that can stop: unplug the UPS with the charge set to 90 %.
+
+The network cards are read by their published tables and were not tested against a physical Eaton
+or APC card. If one shows nothing, an [SNMP probe](monitoring.md#snmp) reads any value by its OID.
+
 ## Home Assistant
 
 Home Assistant can send Nyx every plug it knows, whatever the brand: Meross (through
@@ -177,7 +287,7 @@ internet and may insist on OAuth, which Nyx does not implement.
 
 | Server | Tools |
 | --- | --- |
-| Monitor | `infrastructure_status`, `list_hosts`, `get_host`, `list_alerts`, `list_probes`, `list_pipelines` |
+| Monitor | `infrastructure_status`, `list_hosts`, `get_host`, `list_alerts`, `list_probes`, `list_pipelines`, `list_ups` |
 | Manager | `list_hardware`, `list_virtual`, `ipam_report`, `list_deployments`, `list_tasks`, `list_interventions`, `list_vpn_links`, `list_decisions`, `list_subscriptions` (without licence keys), `list_backups`, `list_relations`, `list_runbooks`, `list_dns_records`, `trace_route` |
 
 Example prompt: *"Give me the overall state of my infrastructure."*
@@ -190,11 +300,17 @@ program for your computer that clients start as a local MCP server. It seals eac
 message with the relay key, so Cloudflare forwards your questions and the answers about
 your infrastructure without reading them. Read-only, like the server's tools.
 
-Download it from the [releases](https://github.com/midnights-ra1n/nyx-stack/releases):
-`nyx-mcp-macos-aarch64` (Apple silicon), `nyx-mcp-macos-x86_64`,
-`nyx-mcp-windows-x86_64.exe`, `nyx-mcp-linux-x86_64` or `nyx-mcp-linux-aarch64`. Rename
-it `nyx-mcp` and put it in your `PATH`. On macOS and Linux, `chmod +x` it, and on macOS
-run `xattr -d com.apple.quarantine nyx-mcp` once, as it is not notarized.
+It comes with the [desktop app](desktop.md#install):
+
+| System | `nyx-mcp` is |
+| --- | --- |
+| Linux, `.deb` or `.rpm` | In the `PATH` already |
+| macOS | `/Applications/Nyx.app/Contents/MacOS/nyx-mcp` |
+| Windows | `nyx-mcp.exe`, in the folder where Nyx is installed |
+
+Where the command below says `nyx-mcp`, give that whole path on macOS and Windows. Without
+the desktop app, or with the AppImage, build it with Rust:
+`cargo install --git https://github.com/midnights-ra1n/nyx-stack nyx-mcp`.
 
 Create a token in **Settings, Security**. With the relay linked, the panel then shows the
 two configurations below, filled in.

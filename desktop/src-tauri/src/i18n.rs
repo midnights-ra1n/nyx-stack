@@ -46,7 +46,6 @@ const FR: &[(&str, &str)] = &[
     ("Check for updates…", "Rechercher des mises à jour…"),
     ("Nyx {v} is available", "Nyx {v} est disponible"),
     ("Click to install it.", "Cliquez pour l'installer."),
-    ("Nyx is updated by your package manager.", "Nyx est mis à jour par votre gestionnaire de paquets."),
     ("About Nyx", "À propos de Nyx"),
     ("Setup assistant…", "Assistant de configuration…"),
     ("Back", "Précédent"),

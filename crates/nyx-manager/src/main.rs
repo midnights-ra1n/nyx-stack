@@ -78,6 +78,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
         .fallback(web::spa::<Ui>)
         .layer(from_fn_with_state(core.clone(), auth::inject));
+    nyx_srv::audit::spawn(core.clone());
     nyx_srv::relay::spawn(router.clone(), &core.env);
     let served = web::serve(router, &core).await;
     core.stop_db().await;
@@ -100,6 +101,7 @@ fn spawn_loops(app: Arc<App>) {
     task!(3600, "attachment cleanup", records::tidy_attachments);
     task!(30, "nextcloud sync", nextcloud::sync);
     task!(300, "monitor sync", sync::sync);
+    task!(300, "backup dates", sync::backups);
     task!(300, "dns sync", dns_sync::run);
     // The CRE changes the regulated tariffs a few times a year: twice a day is plenty, and writes only on a change.
     task!(43200, "electricity prices", prices::run);

@@ -1,11 +1,12 @@
 import { ArrowDownIcon, ArrowPathIcon, ArrowUpIcon, BellSlashIcon, ChevronRightIcon, DocumentTextIcon, EyeSlashIcon, FolderPlusIcon, GlobeAltIcon, PauseIcon, PencilSquareIcon, PlayIcon, PlusIcon, StopIcon, TrashIcon } from "@heroicons/react/24/outline"
 import { useEffect, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
-import { BarGauge, Button, Check, Empty, ErrorNote, IconButton, Input, Modal, Meter, Mono, Panel, RangeSelect, Select, Stat, StateCell, Status, Table, Td, Tabs, TextArea, TimeSeries, Variable, ask, SearchInput, Skeleton } from "../ui/components"
+import { BarGauge, Button, Check, Copy, Empty, ErrorNote, IconButton, Input, Modal, Meter, Mono, Panel, RangeSelect, Select, Stat, StateCell, Status, Table, Td, Tabs, TextArea, TimeSeries, Variable, ask, SearchInput, Skeleton } from "../ui/components"
 import { api, fmt, type Level, levelBg, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, PageHeader, Section } from "../ui/shell"
 import { uptimeBar } from "./display/model"
 import { PRESETS } from "./snmp-presets"
+import { MuteSelect } from "./mute"
 import { VpnTable } from "./vpn"
 import { t, tn } from "../ui/i18n"
 
@@ -63,7 +64,7 @@ export function Containers() {
         <tr key={c.host_id + c.name} aria-busy={busy === c.host_id + c.name}>
           <Td mono>{c.name}</Td>
           <Td className="font-medium"><Link to={`/hosts/${c.host_id}`}>{c.host}</Link></Td>
-          <Td mono>{c.image}</Td>
+          <Td mono>{c.image}{c.outdated && <span className="block font-sans text-xs text-info">{t("Newer image available")}</span>}</Td>
           <Td>{usage(c)}</Td>
           <Td className="text-fg2">{tn(c.status)}</Td>
           <StateCell level={stateLevel(c)} label={c.state} />
@@ -127,14 +128,19 @@ export function Containers() {
 
 const PROBE_TYPES = [
   { value: "ping", label: "Ping (ICMP)" }, { value: "http", label: "Website (HTTP)" }, { value: "dns", label: "DNS server" },
-  { value: "cert", label: "HTTPS certificate" }, { value: "snmp", label: "SNMP device" },
+  { value: "tcp", label: "Port (TCP)" }, { value: "cert", label: "HTTPS certificate" }, { value: "snmp", label: "SNMP device" },
+  { value: "push", label: "Heartbeat (a job calls Nyx)" },
 ]
+const PERIODS: [number, string][] = [[3600, "Every hour"], [6 * 3600, "Every 6 hours"], [12 * 3600, "Every 12 hours"], [86400, "Every day"], [7 * 86400, "Every week"], [31 * 86400, "Every month"]]
 const TARGET_HINT: Record<string, string> = {
-  ping: "Host name or IP address.", http: "Full URL.", dns: "Name to resolve.", cert: "Host or URL.", snmp: "Host or IP, with :port if it is not 161.",
+  ping: "Host name or IP address.", http: "Full URL.", dns: "Name to resolve.", tcp: "Host and port, such as nas.lan:22.", cert: "Host or URL.", snmp: "Host or IP, with :port if it is not 161.",
 }
 
 function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats: any[]; category?: string; onDone: () => void }) {
-  const [f, setF] = useState<any>(row ?? { name: "", type: "ping", target: "", interval_s: 60, enabled: true, dns_server: "", expect_status: 0, warn_days: 21, category })
+  const [f, setF] = useState<any>(row ?? { name: "", type: "ping", target: "", interval_s: 60, enabled: true, dns_server: "", expect_status: 0, keyword: "", warn_days: 21, category })
+  const until = f.muted_until ? Date.parse(String(f.muted_until).replace(" ", "T")) / 1000 : 0
+  const beat = f.type === "push"
+  const period = PERIODS.find(([s]) => s === f.interval_s) ? String(f.interval_s) : ""
   const [snmp, setSnmp] = useState<any>(row?.snmp?.items ? row.snmp : { version: "v2c", community: "public", items: PRESETS["Generic device"] })
   const [items, setItems] = useState(JSON.stringify(snmp.items, null, 2))
   const [error, setError] = useState("")
@@ -152,33 +158,58 @@ function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats
     <Modal title={row ? "Edit probe" : "Add probe"} onClose={onDone}>
       <form className="flex flex-col gap-4" onSubmit={save}>
         <Input label="Name" required value={f.name} onChange={(e) => set("name", e.target.value)} />
-        <Select label="Type" value={f.type} onChange={(e) => set("type", e.target.value)} options={PROBE_TYPES} />
-        <Input label="Target" required value={f.target} hint={TARGET_HINT[f.type]} onChange={(e) => set("target", e.target.value)} />
+        <Select label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value, interval_s: e.target.value === "push" ? 86400 : beat ? 60 : f.interval_s })} options={PROBE_TYPES} />
+        {beat && <p className="text-fg2">{t("For a backup, a cron job or a script. It calls an address when it is done, and Nyx alerts when the call does not come. Save the probe to get its address.")}</p>}
+        {!beat && <Input label="Target" required value={f.target} hint={TARGET_HINT[f.type]} onChange={(e) => set("target", e.target.value)} />}
         {cats.length > 0 && <Select label="Category" value={f.category ?? ""} onChange={(e) => set("category", e.target.value)} options={[{ value: "", label: t("No category") }, ...cats.map((c) => ({ value: c.id, label: c.name }))]} />}
-        <Input label="Interval (seconds)" type="number" min={10} value={f.interval_s} onChange={(e) => set("interval_s", Number(e.target.value))} />
+        {beat && <Select label="Expected" value={period} onChange={(e) => e.target.value && set("interval_s", Number(e.target.value))} options={[...(period ? [] : [{ value: "", label: t("Every {n} s", { n: f.interval_s }) }]), ...PERIODS.map(([s, label]) => ({ value: String(s), label }))]} hint="A tenth of it is left as slack: a daily job alerts about 2 hours and a half late." />}
+        {!beat && <Input label="Interval (seconds)" type="number" min={10} value={f.interval_s} onChange={(e) => set("interval_s", Number(e.target.value))} />}
         {f.type === "dns" && <Input label="DNS server" value={f.dns_server} hint="IP to query. Empty uses the DNS for probes from Settings, or the system's resolver." onChange={(e) => set("dns_server", e.target.value)} />}
         {(f.type === "ping" || f.type === "http") && <Input label="DNS server" value={f.dns_server} placeholder={t("The DNS for probes from Settings")} hint="IP that resolves the host name, for example 1.1.1.1 so the checks stay out of a local NextDNS or Pi-hole log." onChange={(e) => set("dns_server", e.target.value)} />}
         {f.type === "http" && <Input label="Expected status" type="number" value={f.expect_status || ""} hint="Empty accepts any 2xx or 3xx." onChange={(e) => set("expect_status", Number(e.target.value))} />}
+        {f.type === "http" && <Input label="Expected text" value={f.keyword ?? ""} hint="The page must hold it, with the same capitals. Empty skips this check." onChange={(e) => set("keyword", e.target.value)} />}
         {(f.type === "cert" || (f.type === "http" && f.target.startsWith("https://"))) && <Input label="Warn this many days before the certificate expires" type="number" value={f.warn_days} onChange={(e) => set("warn_days", Number(e.target.value))} />}
         {f.type === "snmp" && <>
           <Select label="Equipment" value="" options={[{ value: "", label: "Load a profile…" }, ...Object.keys(PRESETS).map((p) => ({ value: p, label: p }))]} onChange={(e) => e.target.value && setItems(JSON.stringify(PRESETS[e.target.value], null, 2))} />
-          <Select label="Version" value={snmp.version} onChange={(e) => s("version", e.target.value)} options={["v2c", "v3", "v1"]} />
-          {snmp.version !== "v3" ? <Input label="Community" value={snmp.community} onChange={(e) => s("community", e.target.value)} /> : <>
-            <Input label="User" required value={snmp.user ?? ""} onChange={(e) => s("user", e.target.value)} />
-            <Select label="Authentication" value={snmp.auth_proto ?? "sha1"} onChange={(e) => s("auth_proto", e.target.value)} options={["sha1", "sha256", "sha512", "md5"]} />
-            <Input label="Authentication password" type="password" value={snmp.auth_pass ?? ""} onChange={(e) => s("auth_pass", e.target.value)} />
-            <Select label="Encryption" value={snmp.priv_proto ?? ""} onChange={(e) => s("priv_proto", e.target.value)} options={[{ value: "", label: "None" }, "aes128", "aes192", "aes256", "des"].map((o) => (typeof o === "string" ? { value: o, label: o } : o))} />
-            {snmp.priv_proto && <Input label="Encryption password" type="password" value={snmp.priv_pass ?? ""} onChange={(e) => s("priv_pass", e.target.value)} />}
-          </>}
+          <SnmpAccess snmp={snmp} set={s} />
           <TextArea label="Values to read" rows={10} value={items} onChange={(e) => setItems(e.target.value)} hint="Each entry has an oid and a label. Options: unit, walk with agg (sum, min, max, avg, count), matches, rate, scale, warn, crit, low, expect." />
         </>}
         <Check label="Enabled" hint="Paused, the probe is not checked at all." checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-        <Check label="Keep out of alerts" hint="Still checked and charted, with no alert and no notification." checked={!!f.muted} onChange={(e) => set("muted", e.target.checked)} />
+        <MuteSelect value={{ muted: !!f.muted, until }} onChange={(m) => setF({ ...f, muted: m.muted, muted_until: m.until ? new Date(m.until * 1000).toISOString().replace("T", " ") : "" })} hint="Still checked and charted, with no alert and no notification." />
         <Check label="Hide from the MCP server" hint="Assistants linked through MCP do not see this probe, nor its alerts." checked={!!f.mcp_hidden} onChange={(e) => set("mcp_hidden", e.target.checked)} />
         <ErrorNote>{error}</ErrorNote>
         <div><Button variant="primary" type="submit">{t("Save")}</Button></div>
       </form>
     </Modal>
+  )
+}
+
+/** How to sign in to a device over SNMP: its version, then a community or a user. */
+export function SnmpAccess({ snmp, set: s }: { snmp: any; set: (k: string, v: any) => void }) {
+  return <>
+    <Select label="Version" value={snmp.version} onChange={(e) => s("version", e.target.value)} options={["v2c", "v3", "v1"]} />
+    {snmp.version !== "v3" ? <Input label="Community" value={snmp.community} onChange={(e) => s("community", e.target.value)} /> : <>
+      <Input label="User" required value={snmp.user ?? ""} onChange={(e) => s("user", e.target.value)} />
+      <Select label="Authentication" value={snmp.auth_proto ?? "sha1"} onChange={(e) => s("auth_proto", e.target.value)} options={["sha1", "sha256", "sha512", "md5"]} />
+      <Input label="Authentication password" type="password" value={snmp.auth_pass ?? ""} onChange={(e) => s("auth_pass", e.target.value)} />
+      <Select label="Encryption" value={snmp.priv_proto ?? ""} onChange={(e) => s("priv_proto", e.target.value)} options={[{ value: "", label: "None" }, "aes128", "aes192", "aes256", "des"].map((o) => (typeof o === "string" ? { value: o, label: o } : o))} />
+      {snmp.priv_proto && <Input label="Encryption password" type="password" value={snmp.priv_pass ?? ""} onChange={(e) => s("priv_pass", e.target.value)} />}
+    </>}
+  </>
+}
+
+/** What the job has to call, once the monitor gave the probe its address. */
+function HeartbeatHelp({ def, last }: { def: any; last?: number }) {
+  const { data: status } = useApi("/api/auth/status", { poll: false })
+  if (!def.push_token) return null
+  const url = `${status?.public_url ?? location.origin}/api/push/${def.push_token}`
+  return (
+    <div className="flex flex-col gap-3 rounded-box bg-raised p-4">
+      <p>{last ? t("Last call {ago}.", { ago: fmt.ago(last) }) : t("Waiting for the first call. Until then, nothing alerts.")}</p>
+      <p className="text-fg2">{t("At the end of the job, only when it worked:")}</p>
+      <Copy text={`my-backup && curl -fsS -m 10 ${url}`} />
+      <p className="text-fg2">{t("To alert at once when it failed, call the same address with")} <Mono>/fail</Mono>.</p>
+    </div>
   )
 }
 
@@ -285,6 +316,7 @@ function ProbeView({ def, probe, onEdit, onToggle, onDelete }: { def: any; probe
           <IconButton label="Delete" icon={TrashIcon} onClick={onDelete} />
         </div>
       </div>
+      {def.type === "push" && <HeartbeatHelp def={def} last={probe?.last_push} />}
       <div className="flex flex-col gap-1">
         <Heartbeats values={probe?.history} count={60} tall />
         <div className="flex justify-between gap-4 text-xs text-fg3"><span className="shrink-0">{probe?.interval_s ? t("Every {n} s", { n: probe.interval_s }) : ""}</span><span className="min-w-0 text-right break-words">{def.enabled && probe?.message}</span></div>

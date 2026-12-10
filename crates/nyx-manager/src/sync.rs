@@ -119,6 +119,31 @@ pub async fn sync(app: &App) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Backups tied to a heartbeat of the monitor take their date from its last call.
+pub async fn backups(app: &App) -> anyhow::Result<()> {
+    let rows = app.core.pb.list("backups", "heartbeat != ''", "").await?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let Some(beats) = link::get::<Vec<Value>>(app, "heartbeats").await? else { return Ok(()) };
+    for row in rows {
+        if let Some(at) = newer_backup(&row, &beats) {
+            app.core.pb.update("backups", row["id"].as_str().unwrap_or_default(), &json!({"last_backup_at": at})).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The day of the last call, when it is past the one recorded: a job that runs every hour
+/// then writes once a day.
+fn newer_backup(row: &Value, beats: &[Value]) -> Option<String> {
+    let name = row["heartbeat"].as_str()?.trim();
+    let beat = beats.iter().find(|b| b["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))?;
+    let at = chrono::DateTime::from_timestamp(beat["last_push"].as_i64().filter(|t| *t > 0)?, 0)?;
+    let known = row["last_backup_at"].as_str().and_then(|d| d.get(..10)).unwrap_or_default();
+    (at.format("%Y-%m-%d").to_string().as_str() > known).then(|| nyx_srv::pb_date(at))
+}
+
 async fn apply(app: &App, hosts: &[Value]) -> anyhow::Result<Changes> {
     let pb = &app.core.pb;
     let mut hardware = pb.list("hardware", "", "name").await?;
@@ -149,6 +174,16 @@ async fn apply(app: &App, hosts: &[Value]) -> anyhow::Result<Changes> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_backup_takes_the_day_of_its_heartbeat_once() {
+        let beats = [json!({"name": "Nightly backup", "last_push": 1_796_896_880}), json!({"name": "never", "last_push": 0})];
+        let row = |beat: &str, last: &str| json!({"heartbeat": beat, "last_backup_at": last});
+        assert!(newer_backup(&row("nightly backup", ""), &beats).unwrap().starts_with("2026-12-10"));
+        assert_eq!(newer_backup(&row("nightly backup", "2026-12-10 00:00:00.000Z"), &beats), None, "known already");
+        assert_eq!(newer_backup(&row("nightly backup", "2026-12-11 00:00:00.000Z"), &beats), None, "typed by hand, later");
+        assert_eq!((newer_backup(&row("never", ""), &beats), newer_backup(&row("gone", ""), &beats)), (None, None));
+    }
 
     #[test]
     fn fills_only_what_is_missing() {

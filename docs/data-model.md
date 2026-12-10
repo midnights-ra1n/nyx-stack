@@ -12,7 +12,8 @@ and are rebuilt from agents and rollups after a restart.
 
 | Collection | Purpose | Kept |
 | --- | --- | --- |
-| `users` | Accounts (PocketBase built-in) | Always |
+| `users` | Accounts (PocketBase built-in), with their `role`: `viewer`, or anything else for an administrator | Always |
+| `audit` | The [audit log](security.md#audit-log): `who`, `via` (`web` or `token`), `action`, `target`, `detail` | 180 days |
 | `settings` | Key and JSON value: thresholds, integrations, update channel, link token hash, map places, and the monitor's daily `history` snapshot | Always |
 | `passkeys` | WebAuthn credentials per user | Until removed |
 | `mcp_tokens` | Hashed MCP tokens | Until revoked |
@@ -25,10 +26,10 @@ and are rebuilt from agents and rollups after a restart.
 
 | Collection | Purpose | Kept |
 | --- | --- | --- |
-| `hosts` | Enrolled hosts, with their token and key, whether they are kept out of alerts (`muted`) or out of the MCP server's answers (`mcp_hidden`), what they alert on (`alerting`, JSON) and their `tags`, comma-separated | Until deleted |
+| `hosts` | Enrolled hosts, with their token and key, whether they are kept out of alerts (`muted`, until `muted_until` when it is set) or out of the MCP server's answers (`mcp_hidden`), what they alert on (`alerting`, JSON) and their `tags`, comma-separated | Until deleted |
 | `rollups` | Host averages, every five minutes then every hour | Chosen retention |
 | `alerts` | Open and resolved alerts. Status pages show the last 90 days as incidents | Chosen retention once resolved, and at least 90 days |
-| `probes` | Probe definitions, with SNMP items as JSON, the id of their `category` (empty for none), and whether they are paused (`enabled` false), kept out of alerts (`muted`) or out of the MCP server's answers (`mcp_hidden`) | Until deleted |
+| `probes` | Probe definitions, with SNMP items as JSON, the id of their `category` (empty for none), and whether they are paused (`enabled` false), kept out of alerts (`muted`, `muted_until`) or out of the MCP server's answers (`mcp_hidden`). `keyword` is the text a website must hold, `push_token` the secret of a heartbeat's address, `last_push` its last call | Until deleted |
 | `probe_categories` | Categories of the probe list: `name` and `position` | Until deleted |
 | `pipelines` | CI/CD pipelines followed: forge, address, repository, branch, token | Until deleted |
 | `probe_rollups` | Probe results and SNMP values, every five minutes then every hour. Rows with `probe = _monitor` are the monitor's heartbeat | Chosen retention |
@@ -64,7 +65,7 @@ contains the texts, theme, panels and the `embed` option. Each item a panel list
 | `attachments` | A file kept with a record: `coll` and `record` say which, `name`, `file` (a PocketBase file field, 50 MB at most), `size`, `mime`. Removed an hour after its record |
 | `subscriptions` | Licences, subscriptions, domains, VPS, certificates: `name`, `kind`, `vendor`, `asset`, `license_key` (never sent through MCP, shares or the JSON export), `seats`, `cost`, `period` (`monthly`, `yearly` or `once`), `starts_at`, `expires_at`, `auto_renew`, `tags`, `notes`, `reminded_at` |
 | `relations` | A link between two records, by name: `source`, `kind` (`depends_on`, `runs_on`, `powered_by`, `uses`, `backs_up` or `connected_to`), `target`, `note` |
-| `backups` | `asset`, `target`, `tool`, `schedule`, `retention`, `last_backup_at`, `last_test_at` (last restore test), `reminded_at`, `notes` |
+| `backups` | `asset`, `target`, `tool`, `schedule`, `retention`, `last_backup_at`, `last_test_at` (last restore test), `heartbeat` (the name of a heartbeat probe of the linked monitor), `reminded_at`, `notes` |
 | `dns_records` | `name`, `type`, `value`, `zone`, `ttl`, `source` (the server that holds it), `note`. `proxy` and `backend` are left from the reverse proxy sync of earlier versions, no longer read |
 | `runbooks` | `title`, `assets` (the record names it applies to, comma separated), `tags`, `body` (Markdown) |
 | `shares` | Read-only links: `token_hash` (SHA-256 of the token, never returned), `coll` (`hardware`, `virtual_assets` or `map`), `record`, `label`, `expires_at` |

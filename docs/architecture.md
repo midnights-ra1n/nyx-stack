@@ -85,8 +85,9 @@ its rollups one page at a time, so one request cannot pile up thousands of rows.
 
 Resident memory of release builds, measured on macOS on Apple silicon with simulated
 agents sending signed reports. These reports carried 15 containers, 30 pending updates
-and full log buffers per host, more than most hosts have. Linux figures are not
-measured yet and may differ.
+and full log buffers per host, more than most hosts have. On Linux, only an empty
+install is measured, by the `install` job of the CI: its summary gives the memory of both
+servers and of their databases for each commit.
 
 | Situation | Monitor | PocketBase |
 | --- | --- | --- |
@@ -114,8 +115,8 @@ fire in a burst.
 ## Alerts
 
 Alerts come from a reconcile step: each cycle computes the wanted set of open alerts
-and writes only the differences. Thresholds use three points of hysteresis, so a value
-hovering at the limit does not flap. A host goes offline after two missed reports at
+and writes only the differences. Thresholds use three points of hysteresis, or five
+minutes back under the limit, so a value hovering there does not flap. A host goes offline after two missed reports at
 the pace it was given, plus 30 seconds: one minute while someone uses the monitor, 2.5
 minutes otherwise (see [Report pace](agent.md#report-pace)), and a grace period after a server restart prevents false alarms.
 

@@ -16,6 +16,9 @@ as that site's user.
 
 - Each request is signed with HMAC-SHA256 using the host's key, and timestamped.
   Requests older than five minutes are refused. The key itself is never sent.
+- A UPS can shut hosts down, when an administrator asks for it: see
+  [what starts it](integrations.md#shut-down-hosts-before-the-battery-is-empty). Readings in clear
+  text can be faked by someone on the network, so prefer an encrypted UPS for that.
 - Agent updates are signed the same way, and verified before replacing the binary.
 - **Use HTTPS.** Signing protects integrity, but over plain HTTP metrics and the
   install line's token and key can be read on the network.
@@ -36,6 +39,33 @@ edge probes. The full list of what it can and cannot see, and the limits, are in
   HTTPS public URL.
 - The UI sends a strict Content Security Policy and loads nothing from third parties.
   Fonts, icons and scripts are all served by Nyx.
+
+## Accounts
+
+The first account is an administrator. Add others in **Settings, Security, Accounts**:
+
+| Role | Sees | Changes |
+| --- | --- | --- |
+| Administrator | Everything | Everything |
+| Read only | Every page, the thresholds and the layout | Nothing but their own password, passkeys and API tokens |
+
+- Read-only accounts are refused by the server, on every route, not only by the interface:
+  buttons they cannot use may still show.
+- They never receive integrations, notification channels, agent keys, backups, the accounts,
+  the audit log, an SNMP community or a heartbeat's address, and cannot search on such
+  fields either.
+- A change of role or a deletion applies within 30 seconds, sessions included.
+- Nobody can change or delete their own account, so there is always an administrator left.
+- With a [shared database](database.md), an account has the same role on both servers.
+
+## Audit log
+
+**Settings, Security, Audit log** lists every change made by an account or an API token, and
+every sign-in: when, who, what, on what. Reads, and what agents report, are not recorded. It
+never holds a password, a key or the content of a setting. Lines are kept 180 days.
+
+It tells a homelab's people what happened; it is no proof against an administrator, who can
+reach the database.
 
 ## API tokens
 
@@ -108,8 +138,7 @@ browsers stay signed in until their cookie expires, at most 7 days later.
 - `database.json`, mode 0600, holds the database password.
 - PocketBase holds channel URLs and integration passwords in clear, in collections only
   the superuser can read. Protect `/var/lib/nyx` and its backups.
-- Settings pages return integration passwords to signed-in users, and every account is
-  an administrator.
+- Settings pages return integration passwords to administrators.
 - MCP tokens and the manager link token are stored as hashes on the side that checks
   them. The manager keeps the link token in clear to use it.
 
@@ -121,13 +150,35 @@ Nyx contacts other parties only when you configure it to:
 | --- | --- |
 | Your notification services | When a rule sends |
 | RTE | Tempo enabled |
-| Your Nextcloud, Proxmox, Meross plugs | When configured |
+| Your Nextcloud, Proxmox, Meross plugs, UPSes | When configured |
+| Docker Hub and the other registries of your images | Once a day, with **Look for newer container images** on. They learn which images you run |
 | GitHub API and releases | When you press **Check on GitHub** or **Update**, and once an hour with **Use beta agents** on |
 
-Release packages and beta agents are checked against `SHA256SUMS` from the same release. This catches
-corruption, not a compromised GitHub account, as releases are not signed yet.
+## Checking a release
+
+Each release carries `SHA256SUMS`, the checksum of its files, and `SHA256SUMS.sig`, its
+signature by a key that only the release workflow holds (ECDSA P-256). `install-server.sh`,
+the updater of the packages and **Use beta agents** hold the public key, and refuse a
+release that is not signed by it. So a file replaced on GitHub is refused by the servers
+already installed. Whoever controls the repository's workflow can still sign.
+
+To check a file yourself:
+
+```sh
+cat > nyx-release.pem <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENC7LZSlEK6hw+P4YV0+TEgu4VNTZ
++PWKCIEQhEpZDPi8aEByZ9uiv8xxeeJQcRvAgoYh3k8fsY5BXbrldrI0yQ==
+-----END PUBLIC KEY-----
+EOF
+openssl dgst -sha256 -verify nyx-release.pem -signature SHA256SUMS.sig SHA256SUMS   # Verified OK
+sha256sum --ignore-missing -c SHA256SUMS                                            # each file: OK
+```
+
+Releases up to 1.4.2 have checksums but no signature. The desktop app's updates are signed
+separately, see [desktop.md](desktop.md#updates). Docker images are not signed.
 
 ## Reporting a vulnerability
 
-Please use GitHub's private vulnerability reporting on this repository rather than a
-public issue.
+Please use GitHub's private vulnerability reporting rather than a public issue:
+[report a vulnerability](https://github.com/midnights-ra1n/nyx-stack/security/advisories/new).

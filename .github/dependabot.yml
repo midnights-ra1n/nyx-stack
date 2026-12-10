@@ -1,0 +1,10 @@
+# One pull request a month per group, against dev. Security fixes come at once.
+version: 2
+updates:
+  - { package-ecosystem: cargo, directory: /, target-branch: dev, schedule: { interval: monthly }, groups: { rust: { patterns: ["*"] } } }
+  - { package-ecosystem: cargo, directory: /desktop/src-tauri, target-branch: dev, schedule: { interval: monthly }, groups: { desktop: { patterns: ["*"] } } }
+  - { package-ecosystem: gomod, directory: /notifier, target-branch: dev, schedule: { interval: monthly }, groups: { notifier: { patterns: ["*"] } } }
+  - { package-ecosystem: npm, directory: /web, target-branch: dev, schedule: { interval: monthly }, groups: { web: { patterns: ["*"] } } }
+  - { package-ecosystem: npm, directory: /relay, target-branch: dev, schedule: { interval: monthly }, groups: { relay: { patterns: ["*"] } } }
+  - { package-ecosystem: github-actions, directory: /, target-branch: dev, schedule: { interval: monthly }, groups: { actions: { patterns: ["*"] } } }
+  - { package-ecosystem: docker, directory: /packaging/docker, target-branch: dev, schedule: { interval: monthly } }

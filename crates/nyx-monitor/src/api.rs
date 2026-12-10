@@ -7,16 +7,16 @@ use crate::{
 use axum::{
     extract::{Path, Query, State},
     routing::{get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use chrono::{Duration, Local, Utc};
 use nyx_proto::{Action, HostKind};
-use nyx_srv::{auth::{Person, Session}, mcp, pb_date, pb_quote, ApiError, ApiResult};
+use nyx_srv::{audit::Trail, auth::{Person, Session}, mcp, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 13] = ["thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "proxmox", "nextdns", "updates", "map_layout", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
+const SETTINGS: [&str; 14] = ["thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
 const MAX_POINTS: usize = 400;
 
 fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
@@ -26,7 +26,7 @@ fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
     let r = live.map(|l| &l.report);
     json!({
         "id": h.id, "name": h.name, "kind": h.kind, "parent": h.parent, "vmid": h.vmid, "guest_vmid": h.guest_vmid, "hostname": h.hostname, "ip": h.ip,
-        "os": h.os, "kernel": h.kernel, "arch": h.arch, "agent_version": h.agent_version, "pve_node": h.pve_node, "muted": h.muted, "mcp_hidden": h.mcp_hidden, "tags": h.tags,
+        "os": h.os, "kernel": h.kernel, "arch": h.arch, "agent_version": h.agent_version, "pve_node": h.pve_node, "muted": h.muted, "muted_until": h.muted_until, "full_days": h.full_days, "mcp_hidden": h.mcp_hidden, "tags": h.tags,
         "ct_autoinstall": h.ct_autoinstall, "dns": r.map(|r| &r.dns), "last_seen": h.last_seen, "status": host_status(h, now, th),
         "issues": host_issues(h, th).into_iter().map(|(level, message)| json!({"level": level, "message": message})).collect::<Vec<_>>(),
         "installed": h.last_seen > 0,
@@ -126,7 +126,6 @@ pub fn host_json(app: &App, id: &str) -> Option<Value> {
     v["alerting"] = json!(h.alerting);
     if let Some(l) = &h.live {
         v["disks"] = json!(l.report.disks);
-        v["containers"] = json!(l.containers);
         v["smart"] = json!(l.smart);
         v["update_list"] = json!(l.updates);
         v["firewall"] = json!(l.firewall);
@@ -134,6 +133,10 @@ pub fn host_json(app: &App, id: &str) -> Option<Value> {
         v["guests"] = json!(l.guests);
         v["logs"] = json!(l.logs);
         v["services"] = json!(l.services);
+        v["pools"] = json!(l.pools);
+        v["ups"] = json!(l.ups);
+        v["gpus"] = json!(l.gpus);
+        v["containers"] = l.containers.iter().map(|c| { let mut j = json!(c); j["outdated"] = json!(st.images.outdated(c)); j }).collect();
     }
     v["results"] = st.results.iter().filter(|r| r["host"] == id).cloned().collect();
     Some(v)
@@ -182,7 +185,8 @@ fn relay_key<'a>(env: &'a nyx_srv::Env, url: &str) -> Option<&'a str> {
     env.relay_key.as_deref().filter(|_| env.relay_url.as_deref() == Some(url))
 }
 
-async fn add_host(_: Session, State(app): State<Arc<App>>, Json(b): Json<NewHost>) -> ApiResult<Json<Value>> {
+async fn add_host(_: Session, State(app): State<Arc<App>>, Extension(trail): Extension<Trail>, Json(b): Json<NewHost>) -> ApiResult<Json<Value>> {
+    trail.note(&b.name, "");
     let kind = HostKind::parse(&b.kind).ok_or_else(|| ApiError::bad_request("unknown deployment type"))?;
     if b.name.trim().is_empty() {
         return Err(ApiError::bad_request("name is required"));
@@ -225,7 +229,8 @@ async fn install_line(_: Person, State(app): State<Arc<App>>, Path(id): Path<Str
     Ok(Json(install_info(&url, &h.token, &h.key, &h.kind, h.ct_autoinstall, relay_key(&app.core.env, &url), &st.agent_dns)))
 }
 
-async fn delete_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn delete_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Extension(trail): Extension<Trail>) -> ApiResult<Json<Value>> {
+    trail.note(&app.lock().hosts.get(&id).map(|h| h.name.clone()).unwrap_or_default(), "");
     // Containers go with their node. A VM has its own agent and stays, at the top level.
     let (containers, others): (Vec<String>, Vec<String>) = {
         let mut st = app.lock();
@@ -248,6 +253,8 @@ async fn delete_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Str
 #[derive(Deserialize)]
 struct HostPatch {
     muted: Option<bool>,
+    /// With `muted`: epoch seconds it alerts again at. Absent, until someone says so.
+    muted_until: Option<i64>,
     mcp_hidden: Option<bool>,
     alerting: Option<crate::state::Alerting>,
     tags: Option<Vec<String>>,
@@ -302,7 +309,7 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
             rec.insert("guest_vmid".into(), 0.into());
         }
         if let Some(m) = b.muted {
-            h.muted = m;
+            (h.muted, h.muted_until) = (m, if m { b.muted_until.unwrap_or(0).max(0) } else { 0 });
         }
         if let Some(m) = b.mcp_hidden {
             h.mcp_hidden = m;
@@ -319,6 +326,8 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
     }
     if let Some(m) = b.muted {
         rec.insert("muted".into(), m.into());
+        let until = b.muted_until.filter(|u| m && *u > 0).and_then(|u| chrono::DateTime::from_timestamp(u, 0));
+        rec.insert("muted_until".into(), until.map(pb_date).unwrap_or_default().into());
     }
     if let Some(m) = b.mcp_hidden {
         rec.insert("mcp_hidden".into(), m.into());
@@ -354,7 +363,9 @@ struct CommandReq {
     name: Option<String>,
 }
 
-async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Json(b): Json<CommandReq>) -> ApiResult<Json<Value>> {
+async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Extension(trail): Extension<Trail>, Json(b): Json<CommandReq>) -> ApiResult<Json<Value>> {
+    let host = app.lock().hosts.get(&id).map(|h| h.name.clone()).unwrap_or_default();
+    trail.note(&host, [Some(&b.action), b.op.as_ref(), b.name.as_ref()].into_iter().flatten().map(String::as_str).collect::<Vec<_>>().join(" "));
     let action = match b.action.as_str() {
         "check_updates" => Action::CheckUpdates,
         "update_system" => Action::UpdateSystem,
@@ -514,7 +525,7 @@ fn rollup_time(r: &Value) -> Option<i64> {
 async fn containers(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     let st = app.lock();
     let rows: Vec<Value> = st.hosts.values().filter_map(|h| Some((h, h.live.as_ref()?)))
-        .flat_map(|(h, l)| l.containers.iter().map(|c| json!({"host": h.name, "host_id": h.id, "name": c.name, "image": c.image, "state": c.state, "status": c.status, "cpu_pct": c.cpu_pct, "mem_used": c.mem_used, "mem_limit": c.mem_limit, "mem_pct": pct(c.mem_used, c.mem_limit), "id": c.id})))
+        .flat_map(|(h, l)| l.containers.iter().map(|c| json!({"host": h.name, "host_id": h.id, "name": c.name, "image": c.image, "state": c.state, "status": c.status, "cpu_pct": c.cpu_pct, "mem_used": c.mem_used, "mem_limit": c.mem_limit, "mem_pct": pct(c.mem_used, c.mem_limit), "id": c.id, "outdated": st.images.outdated(c)})))
         .collect();
     Json(json!(rows))
 }
@@ -533,6 +544,7 @@ async fn storage(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     let now = Utc::now().timestamp();
     let mut disks = vec![];
     let mut smart = vec![];
+    let mut pools = vec![];
     for (id, h) in &st.hosts {
         let Some(l) = &h.live else { continue };
         let online = host_status(h, now, &st.thresholds) != "off"; // figures of an offline host are its last known ones
@@ -540,9 +552,10 @@ async fn storage(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
             "host": h.name, "host_id": id, "online": online, "mount": d.mount, "fs": d.fs, "device": d.device,
             "used": d.used, "total": d.total, "pct": pct(d.used, d.total),
         })));
+        pools.extend(l.pools.iter().map(|p| { let mut v = json!(p); v["host"] = json!(h.name); v["host_id"] = json!(id); v }));
         smart.extend(l.smart.iter().map(|d| { let mut v = json!(d); v["host"] = json!(h.name); v["host_id"] = json!(id); v }));
     }
-    Json(json!({"disks": disks, "smart": smart, "thresholds": st.thresholds}))
+    Json(json!({"disks": disks, "smart": smart, "pools": pools, "thresholds": st.thresholds}))
 }
 
 #[derive(Deserialize)]
@@ -628,7 +641,12 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     if key == "probe_dns" || key == "agent_dns" {
         crate::probes::parse_servers(v["servers"].as_str().unwrap_or_default()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     }
-    app.core.pb.set_setting(&key, &v).await?;
+    if key == "ups" {
+        crate::ups::check(&v).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+        crate::ups::save(&app, &v).await?;
+    } else {
+        app.core.pb.set_setting(&key, &v).await?;
+    }
     if key == "tempo" {
         app.lock().tempo = None; // New keys must be tried right away.
     }
@@ -691,7 +709,8 @@ pub fn mcp_tools(app: Arc<App>) -> mcp::Tools {
             ("get_host", "Full details of one host, by name.", json!({"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]})),
             ("list_alerts", "Currently open alerts.", empty.clone()),
             ("list_probes", "Ping, HTTP, DNS, certificate and SNMP probes with their latest result and readings.", empty.clone()),
-            ("list_pipelines", "CI/CD pipelines (GitHub, GitLab, Forgejo, Gitea) with the state of their latest run.", empty),
+            ("list_pipelines", "CI/CD pipelines (GitHub, GitLab, Forgejo, Gitea) with the state of their latest run.", empty.clone()),
+            ("list_ups", "UPSes of the network and of the hosts: status in NUT's words (OL on mains, OB on battery, LB low battery, RB replace it), charge, time left and load.", empty),
         ],
         call: Box::new(move |name, args| {
             let app = app.clone();
@@ -711,6 +730,7 @@ pub fn mcp_tools(app: Arc<App>) -> mcp::Tools {
                             .map(|a| json!({"severity": a["severity"], "message": a["message"], "host": a["host"], "since": a["created"]})).collect::<Vec<_>>()))
                     }
                     "list_probes" => Ok(json!(crate::probes::snapshot(&app).into_iter().filter(|p| p["mcp_hidden"] != true).collect::<Vec<_>>())),
+                    "list_ups" => Ok(json!(crate::ups::snapshot(&app, true))),
                     "list_pipelines" => Ok(json!(crate::pipelines::snapshot(&app))),
                     other => anyhow::bail!("unknown tool {other}"),
                 }

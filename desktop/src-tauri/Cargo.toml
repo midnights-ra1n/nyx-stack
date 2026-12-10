@@ -1,6 +1,6 @@
 [package]
 name = "nyx-desktop"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2021"
 description = "Nyx desktop app: the monitor and the manager in one window, with native notifications"
 repository = "https://github.com/midnights-ra1n/nyx-stack"

@@ -123,6 +123,7 @@ NYX_PB_BIN=$(command -v pocketbase) cargo run -p nyx-monitor   # data in ./nyx-d
 | `crates/nyx-monitor/src/state.rs` | The in-memory fleet, rollups, alerts |
 | `crates/nyx-monitor/src/ingest.rs` | Agent reports |
 | `crates/nyx-monitor/src/probes.rs`, `snmp.rs` | Active checks |
+| `crates/nyx-monitor/src/ups.rs`, `nut.rs`, `crates/nyx-proto/src/ups.rs` | UPSes of the network and the shutdowns they start, TLS to NUT servers, and the NUT and apcupsd protocols, shared with the agent |
 | `crates/nyx-monitor/src/pages.rs` | Status pages and wall displays |
 | `crates/nyx-manager/src/ipam.rs`, `map.rs` | Pure logic, with most of the tests |
 | `crates/nyx-manager/src/nextcloud.rs` | CalDAV |
@@ -156,9 +157,7 @@ NYX_PB_BIN=$(command -v pocketbase) cargo run -p nyx-monitor   # data in ./nyx-d
 
 ## Contributing
 
-Run `make test` before opening a pull request, and update the matching page in `docs/`
-in the same change. Contributions are accepted under the project's licence, GPL-3.0 or
-later.
+See [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Branches and releases
 
@@ -174,6 +173,25 @@ A push to `beta` or `stable` runs `.github/workflows/release.yml`: it runs the t
 computes the version, builds static binaries on native x86_64 and arm64 runners, makes
 the packages and multi-arch images, and publishes everything. The release creates the
 tag, so nobody tags by hand.
+
+A release holds four things, and nothing else: keep it so when you change the workflow.
+
+| Thing | Files |
+| --- | --- |
+| Server | `nyx-server` as `.deb` and `.rpm`, for two architectures, and `install-server.sh` |
+| Agent | `nyx-agent` as `.deb` and `.rpm`, for two architectures, and the two bare binaries that **Use beta agents** takes |
+| Desktop app | `nyx-desktop`: a `.dmg` and its update `.app.tar.gz`, two `-setup.exe`, and `.deb`, `.rpm` and `.AppImage` for two architectures. `latest.json` for its updater |
+| Home Assistant | `nyx-home-assistant.zip` |
+
+With them, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. The signing key is the
+repository secret `RELEASE_SIGNING_KEY`, made once by `packaging/release-key.sh`; its public
+half is in `packaging/install-server.sh`, `packaging/update.sh` and
+`crates/nyx-monitor/src/ingest.rs`, and a test checks that the three are the same. Lose the
+key and every server needs one update by hand, with the installer.
+
+The `install` job of the CI installs the packages on a real Ubuntu, over those of 1.4.2, runs
+the updater, then removes them (`packaging/install.ci.sh`). The `audit` job looks for known
+vulnerabilities in the Rust, Go and npm dependencies, also every Monday.
 
 `packaging/next-version.sh` computes the version. Stable takes `version` from the root
 `Cargo.toml`, or one patch above the last release once that one is taken. Beta numbers

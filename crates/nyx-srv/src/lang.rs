@@ -12,6 +12,7 @@ const FR: &[(&str, &str)] = &[
     ("less than a minute", "moins d'une minute"),
     ("Warning from {p}%, critical from {c}%.", "Attention à partir de {p} %, critique à partir de {c} %."),
     ("Warning from {t} °C, critical from {c} °C.", "Attention à partir de {t} °C, critique à partir de {c} °C."),
+    ("No report from its agent since {time}. It runs: {guests}.", "Aucun rapport de son agent depuis {time}. Il héberge : {guests}."),
     ("No report from its agent since {time}.", "Aucun rapport de son agent depuis {time}."),
     ("A kernel or system library update waits for a restart.", "Une mise à jour du noyau ou d'une bibliothèque système attend un redémarrage."),
     ("Its logs: journalctl -u {name}", "Ses journaux : journalctl -u {name}"),
@@ -30,6 +31,30 @@ const FR: &[(&str, &str)] = &[
     ("{host}: {n} updates available", "{host} : {n} mises à jour disponibles"),
     ("{n} security updates", "{n} mises à jour de sécurité"),
     ("No security update among them.", "Aucune mise à jour de sécurité parmi elles."),
+    ("{host}: {n} container images to update", "{host} : {n} images de conteneurs à mettre à jour"),
+    ("{host}: fullest disk full in {n} days", "{host} : disque le plus rempli plein dans {n} jours"),
+    ("At the pace of the last week.", "Au rythme de la dernière semaine."),
+    ("{host}: pool {name}, {reason}", "{host} : pool {name}, {reason}"),
+    ("degraded, a disk failed or went missing", "dégradé, un disque est en panne ou absent"),
+    ("stopped, its data cannot be reached", "arrêté, ses données sont inaccessibles"),
+    ("some of its data is damaged", "une partie de ses données est endommagée"),
+    ("a disk made errors", "un disque a fait des erreurs"),
+    ("a disk failed, a spare took over", "un disque est en panne, un disque de secours a pris le relais"),
+    ("rebuilding after a disk was lost", "reconstruction après la perte d'un disque"),
+    ("Check its disks: another failure could lose its data.", "Vérifiez ses disques : une autre panne pourrait faire perdre ses données."),
+    ("{host}: UPS {name} runs on battery", "{host} : l'onduleur {name} est sur batterie"),
+    ("{host}: UPS {name} has a low battery", "{host} : l'onduleur {name} a une batterie faible"),
+    ("{host}: UPS {name} needs a new battery", "{host} : l'onduleur {name} a besoin d'une batterie neuve"),
+    ("UPS {name} runs on battery", "L'onduleur {name} est sur batterie"),
+    ("UPS {name} has a low battery", "L'onduleur {name} a une batterie faible"),
+    ("UPS {name} needs a new battery", "L'onduleur {name} a besoin d'une batterie neuve"),
+    ("UPS {name} is running out: shutting down {hosts}", "L'onduleur {name} est presque vide : arrêt de {hosts}"),
+    ("UPS {name} is running out: {hosts} did not shut down", "L'onduleur {name} est presque vide : {hosts} ne s'arrête pas"),
+    ("UPS {name} does not answer", "L'onduleur {name} ne répond pas"),
+    ("Battery at {p}%, {n} min left.", "Batterie à {p} %, {n} min restantes."),
+    ("Battery at {p}%.", "Batterie à {p} %."),
+    ("no call for {d}", "aucun appel depuis {d}"),
+    ("the job said it failed", "la tâche a signalé un échec"),
     ("{host}: memory at {p}%", "{host} : mémoire à {p} %"),
     ("{host}: CPU at {p}% for 5 minutes", "{host} : CPU à {p} % depuis 5 minutes"),
     ("{host}: swap at {p}%", "{host} : swap à {p} %"),
@@ -166,6 +191,9 @@ mod tests {
         assert_eq!(tr("fr", "pve: temperature at 84 °C"), "pve : température à 84 °C");
         assert_eq!(tr("fr", "Warning from 80%, critical from 95%."), "Attention à partir de 80 %, critique à partir de 95 %.");
         assert_eq!(tr("fr", "No report from its agent since 14:02."), "Aucun rapport de son agent depuis 14:02.");
+        assert_eq!(tr("fr", "No report from its agent since 14:02. It runs: db, web."), "Aucun rapport de son agent depuis 14:02. Il héberge : db, web.");
+        assert_eq!(tr("fr", "pve: fullest disk full in 6 days"), "pve : disque le plus rempli plein dans 6 jours");
+        assert_eq!(tr("fr", "Nightly backup is down: no call for 2 days"), "Nightly backup est hors service : aucun appel depuis 2 jours");
     }
 
     #[test]

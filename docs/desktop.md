@@ -17,25 +17,19 @@ Every release attaches the installers:
 
 | System | File |
 | --- | --- |
-| Windows 10 and 11, x86_64 | `_x64-setup.exe` (per user), or `_x64_en-US.msi` |
-| Windows 11, arm64 | `_arm64-setup.exe` |
-| macOS, Apple silicon and Intel | `_aarch64.dmg`, `_x64.dmg` |
-| Debian, Ubuntu (x86_64, arm64) | `_amd64.deb`, `_arm64.deb` |
-| Fedora, RHEL, Alma (x86_64, aarch64) | `.x86_64.rpm`, `.aarch64.rpm` |
-| Arch Linux, Manjaro (x86_64, aarch64) | `-x86_64.pkg.tar.zst`, `-aarch64.pkg.tar.zst` |
-| NixOS (x86_64, aarch64) | `nyx-desktop.nix` |
-| Any Linux | `.AppImage` |
+| Windows 10 and 11, x86_64 | `nyx-desktop_…_x64-setup.exe` (per user) |
+| Windows 11, arm64 | `nyx-desktop_…_arm64-setup.exe` |
+| macOS, Apple silicon and Intel | `nyx-desktop_…_universal.dmg` |
+| Debian, Ubuntu | `nyx-desktop_…_amd64.deb`, `_arm64.deb` |
+| Fedora, RHEL, Alma | `nyx-desktop-….x86_64.rpm`, `.aarch64.rpm` |
+| Any other Linux, such as Arch | `nyx-desktop_…_amd64.AppImage`, `_aarch64.AppImage` |
 
-**Arch Linux:** `sudo pacman -U nyx-desktop-*.pkg.tar.zst`.
+The `.app.tar.gz` is for the app's own updates.
 
-**NixOS:** download `nyx-desktop.nix` from the release, next to your `configuration.nix`, and
-add it to the system packages; it fetches the release's `.deb` and checks its checksum:
-
-```nix
-environment.systemPackages = [ (pkgs.callPackage ./nyx-desktop.nix { }) ];
-```
-
-`nix-build nyx-desktop.nix && ./result/bin/nyx-desktop` tries it without installing.
+**Coming from 1.4.2 or older:** the `.msi`, the Arch package and the NixOS expression are no
+longer made. With the `.msi`, uninstall Nyx, then run the `-setup.exe`. On Arch, remove
+`nyx-desktop` and take the AppImage; on NixOS, run it with `appimage-run`. Servers and
+settings stay.
 
 The installers are not signed yet. Windows SmartScreen asks once (**More info**, **Run
 anyway**). On macOS, open the app once with a right click, **Open**; or run
@@ -304,10 +298,8 @@ that click.
 The **Channel** follows the servers' rule: *Stable* takes the release GitHub marks as
 latest, *Beta* the highest tag, beta or not. Each release carries a `latest.json` that
 points to one signed installer per system: the `.app.tar.gz` on macOS, the `-setup.exe`
-(or `.msi`) on Windows, and on Linux the same kind of package you installed, `.AppImage`,
-`.deb` or `.rpm`. The Arch package and the NixOS expression are updated by pacman and
-Nix instead: there the app says so and installs nothing (a newer `.pkg.tar.zst`, or a newer
-`nyx-desktop.nix`). The app refuses a file whose signature does not match the public key it
+on Windows, and on Linux the same kind of package you installed, `.AppImage`, `.deb` or
+`.rpm`. The app refuses a file whose signature does not match the public key it
 was built with, and the signature also binds the version number, so an older signed
 installer cannot pass for a newer one. Installing a `.deb` or `.rpm` asks for the
 administrator password, through `pkexec`.
@@ -425,8 +417,6 @@ desktop/
   tools/macos-signing-cert.sh  the certificate the macOS app is signed with, made once
     capabilities/     IPC for the bundled page only
     tauri.conf.json   bundle and security settings
-packaging/nfpm/desktop-arch.yaml  the Arch package, made from the .deb by the release workflow
-packaging/nix/nyx-desktop.nix     the NixOS expression, filled in by the release workflow
 ```
 
 ## Limits

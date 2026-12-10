@@ -7,16 +7,20 @@
 mod api;
 mod compact;
 mod cve;
+mod forecast;
+mod images;
 mod ingest;
 mod integrations;
 mod link;
 mod metrics;
+mod nut;
 mod pages;
 mod pipelines;
 mod power;
 mod probes;
 mod snmp;
 mod state;
+mod ups;
 
 use axum::{middleware::from_fn_with_state, routing::get, Router};
 use nyx_srv::{auth, backup, crud, mcp, notify, system, web, Core, Env};
@@ -69,12 +73,15 @@ async fn main() -> anyhow::Result<()> {
         .merge(metrics::router(app.clone()))
         .merge(integrations::router(app.clone()))
         .merge(power::router(app.clone()))
+        .merge(ups::router(app.clone()))
         .merge(cve::router(app.clone()))
+        .merge(probes::router(app.clone()))
         .merge(pages::router(app.clone()))
         .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
         .fallback(web::spa::<Ui>)
         .layer(from_fn_with_state(core.clone(), auth::inject));
 
+    nyx_srv::audit::spawn(core.clone());
     nyx_srv::relay::spawn(router.clone(), &core.env);
     web::serve(router, &core).await?;
     let flushed = app.flush().await; // keep the last partial rollup across restarts
@@ -98,9 +105,12 @@ fn spawn_loops(app: Arc<App>) {
     task!(5, "probes", |a: Arc<App>| async move { probes::tick(&a).await });
     task!(60, "probe reload", |a: Arc<App>| async move { probes::reload(&a).await });
     task!(pipelines::EVERY_S, "pipelines", |a: Arc<App>| async move { pipelines::tick(&a).await });
-    // Often, so the page follows the plugs live and the energy between two readings tracks the draw.
+    task!(forecast::EVERY_S, "disk forecast", |a: Arc<App>| async move { forecast::run(&a).await });
+    task!(600, "image updates", |a: Arc<App>| async move { images::tick(&a).await });
     task!(7, "cve severities", |a: Arc<App>| async move { cve::fill(&a).await });
+    // Often, so the page follows the plugs live and the energy between two readings tracks the draw.
     task!(5, "meross", |a: Arc<App>| async move { integrations::poll_power(&a).await });
+    task!(ups::EVERY_S, "ups", |a: Arc<App>| async move { ups::tick(&a).await });
     task!(3600, "beta agents", |a: Arc<App>| async move { ingest::refresh_beta_agents(&a).await });
     task!(300, "nextdns", |a: Arc<App>| async move { pages::refresh_nextdns(&a).await });
     task!(3600, "tempo", |a: Arc<App>| async move { integrations::tempo_tick(&a).await });

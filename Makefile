@@ -47,7 +47,7 @@ pocketbase:
 
 packages:
 	mkdir -p dist/packages
-	for p in base monitor manager agent db; do \
+	for p in server agent; do \
 	  sed 's/$${ARCH}/$(ARCH)/g; s/$${LICENSE}/$(LICENSE)/g' packaging/nfpm/$$p.yaml > dist/nfpm-$$p.yaml; \
 	  VERSION=$(VERSION) ARCH=$(ARCH) $(NFPM) pkg --config dist/nfpm-$$p.yaml --packager deb --target dist/packages/nyx-$$p'_$(VERSION)-1_$(ARCH).deb' || exit 1; \
 	  VERSION=$(VERSION) ARCH=$(ARCH) $(NFPM) pkg --config dist/nfpm-$$p.yaml --packager rpm --target dist/packages/nyx-$$p-$(VERSION)-1.$(RPMARCH).rpm || exit 1; \

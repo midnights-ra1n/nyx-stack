@@ -67,6 +67,13 @@ async fn hosts(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Jso
     Ok(Json(json!(out)))
 }
 
+/// When each job with a heartbeat last said it was done, for the manager's backups.
+async fn heartbeats(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    authorize(&app, &headers).await?;
+    let st = app.lock();
+    Ok(Json(json!(st.probes.values().filter(|p| p.def.kind == "push").map(|p| json!({"name": p.def.name, "last_push": p.last_push})).collect::<Vec<_>>())))
+}
+
 /// What each Meross plug draws now, in watts.
 async fn power(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     authorize(&app, &headers).await?;
@@ -123,6 +130,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/link/tempo", get(tempo))
         .route("/api/link/pipelines", get(pipelines))
         .route("/api/link/hosts", get(hosts))
+        .route("/api/link/heartbeats", get(heartbeats))
         .route("/api/link/power", get(power))
         .route("/api/link/power_days", get(power_days))
         .route("/api/link/power_hours", get(power_hours))

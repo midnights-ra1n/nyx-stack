@@ -1,9 +1,12 @@
 import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, ChartBarIcon, Cog6ToothIcon, PuzzlePieceIcon, ShieldCheckIcon } from "@heroicons/react/24/outline"
+import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
 import { TrashIcon } from "@heroicons/react/24/outline"
-import { Button, Copy, ErrorNote, IconButton, Input, Mono, Panel, Status, TextArea } from "../ui/components"
+import { Button, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
 import { api, useApi } from "../ui/lib"
 import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
+import { SnmpAccess } from "./pages"
+import { upsState } from "./hardware"
 import { NextDnsSettings } from "../ui/nextdns"
 import { t } from "../ui/i18n"
 
@@ -59,6 +62,119 @@ function Meross() {
         </div>
         {(power.data?.problems ?? []).map((p: any) => <ErrorNote key={p.name}>{`${p.name}: ${p.message}`}</ErrorNote>)}
         <div className="flex items-center gap-3"><Button onClick={save}>{t("Save plugs")}</Button><span className="text-[13px] text-fg2" role="status">{note}</span></div>
+      </div>
+    </Panel>
+  )
+}
+
+const UPS_KINDS = [{ value: "nut", label: "NUT server (Eaton, APC, CyberPower…)" }, { value: "apcupsd", label: "apcupsd server (APC)" }, { value: "snmp", label: "Network card, by SNMP (Eaton, APC…)" }]
+const UPS_ADDRESS: Record<string, string> = { nut: "192.168.1.20", apcupsd: "192.168.1.20", snmp: "192.168.1.30" }
+
+interface Cut { ups: string; host: string; charge: number; minutes: number; hosts: { id: string; last?: boolean }[] }
+
+/** Which hosts stop before the battery is empty. Nothing does until a line is added here. */
+function UpsShutdown({ cuts, ups, set }: { cuts: Cut[]; ups: any[]; set: (next: Cut[]) => void }) {
+  const hosts = useApi<any[]>("/api/hosts", { poll: false })
+  // The Windows agent only reports: it takes no orders.
+  const all = (hosts.data ?? []).filter((h) => !/windows/i.test(h.os ?? ""))
+  const edit = (i: number, change: Partial<Cut>) => set(cuts.map((c, j) => (j === i ? { ...c, ...change } : c)))
+  const key = (u: { host: string; ups: string }) => `${u.host}|${u.ups}`
+  const known = ups.map((u) => ({ host: u.host_id ?? "", ups: u.name, label: u.host ? `${u.name} (${u.host})` : u.name }))
+  const free = known.find((u) => !cuts.some((c) => key(c) === key(u)))
+  return (
+    <div className="flex flex-col gap-3 border-t border-line pt-4">
+      <h3 className="font-medium">{t("Shut down hosts when the battery runs out")}</h3>
+      <p className="text-fg2">{t("Off unless you add it. Leave it off when something else does it, such as NUT's upsmon or the card of the UPS. For a Proxmox server, pick the server alone: it stops its guests itself.")}</p>
+      {cuts.map((c, i) => {
+        const left = all.filter((h) => !c.hosts.some((x) => x.id === h.id))
+        const options = known.filter((u) => key(u) === key(c) || !cuts.some((o) => key(o) === key(u)))
+        if (!options.some((u) => key(u) === key(c))) options.push({ host: c.host, ups: c.ups, label: t("{name} (not found)", { name: c.ups }) })
+        return (
+          <fieldset key={i} className="flex flex-col gap-3 rounded-box border border-line p-4">
+            <legend className="px-1 text-[13px] font-medium text-fg2">{t("When {name} runs out", { name: c.ups })}</legend>
+            <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 max-sm:grid-cols-1">
+              <Select label="UPS" value={key(c)} options={options.map((u) => ({ value: key(u), label: u.label, raw: true }))} onChange={(e) => { const u = options.find((o) => key(o) === e.target.value); if (u) edit(i, { ups: u.ups, host: u.host }) }} />
+              <Input label="At this charge (%)" type="number" min={0} max={90} value={c.charge} onChange={(e) => edit(i, { charge: Number(e.target.value) })} />
+              <Input label="Or with minutes left" type="number" min={0} max={240} value={c.minutes} onChange={(e) => edit(i, { minutes: Math.round(Number(e.target.value)) })} />
+              <IconButton label={t("Remove the shutdown of {name}", { name: c.ups })} icon={TrashIcon} onClick={() => set(cuts.filter((_, j) => j !== i))} />
+            </div>
+            <p className="text-[13px] text-fg3">{t("Also when the UPS itself says its battery is low. 0 leaves a value out.")}</p>
+            {c.hosts.map((x) => {
+              const h = hosts.data?.find((h) => h.id === x.id)
+              const name = h?.name ?? (hosts.data ? t("Deleted host") : "…")
+              return (
+                <div key={x.id} className="flex flex-wrap items-end gap-2">
+                  <p className="min-w-0 flex-1 truncate py-2">{name}</p>
+                  <div className="w-56 max-w-full"><Select label="Order" value={x.last ? "last" : "first"} options={[{ value: "first", label: "Shut down first" }, { value: "last", label: "Shut down last" }]} onChange={(e) => edit(i, { hosts: c.hosts.map((o) => (o.id === x.id ? { id: o.id, last: e.target.value === "last" } : o)) })} /></div>
+                  <IconButton label={t("Leave {name} on", { name })} icon={TrashIcon} onClick={() => edit(i, { hosts: c.hosts.filter((o) => o.id !== x.id) })} />
+                  {h?.agent_outdated && <p className="basis-full text-[13px] text-warn">{t("Its agent is older than the monitor: update it, or it may not know this order.")}</p>}
+                </div>
+              )
+            })}
+            {left.length > 0 && <Select label="Add a host" value="" options={[{ value: "", label: "Choose a host…" }, ...left.map((h) => ({ value: h.id, label: h.name, raw: true }))]} onChange={(e) => e.target.value && edit(i, { hosts: [...c.hosts, { id: e.target.value }] })} />}
+            <p className="text-[13px] text-fg3">{t("Last: what runs Nyx, the network or the storage of the others. It stops once the others are down, or after 3 minutes.")}</p>
+          </fieldset>
+        )
+      })}
+      <div><Button disabled={!free} onClick={() => free && set([...cuts, { ups: free.ups, host: free.host, charge: 20, minutes: 5, hosts: [] }])}>{t("Add a shutdown")}</Button></div>
+    </div>
+  )
+}
+
+/** UPSes of the network. Those plugged into a monitored host are read by its agent. */
+function Ups() {
+  const { data, reload } = useApi("/api/settings/ups", { poll: false })
+  const live = useApi<any[]>("/api/ups")
+  const [units, setUnits] = useState<any[]>()
+  const [cuts, setCuts] = useState<Cut[]>()
+  const [note, setNote] = useState("")
+  const [busy, setBusy] = useState(false)
+  const list: any[] = units ?? data?.units ?? []
+  const cutList: Cut[] = cuts ?? data?.shutdown ?? []
+  const ofUnit = (ups: string, name: string) => ups === name || ups.startsWith(`${name} / `)
+  const edit = (i: number, change: any) => {
+    const before = list[i].name
+    // Its shutdown follows its name, and another server has another certificate.
+    if (change.name !== undefined && before && cutList.length) setCuts(cutList.map((c) => (!c.host && ofUnit(c.ups, before) ? { ...c, ups: change.name + c.ups.slice(before.length) } : c)))
+    if (change.address !== undefined || change.kind !== undefined) change = { ...change, cert: undefined }
+    setUnits(list.map((u, j) => (j === i ? { ...u, ...change } : u)))
+  }
+  const save = async () => {
+    setBusy(true); setNote(t("Asking the UPSes…"))
+    try {
+      await api("/api/settings/ups", { method: "PUT", body: { units: list.map((u) => ({ ...u, name: u.name.trim(), address: u.address.trim(), snmp: u.kind === "snmp" ? u.snmp : undefined })), shutdown: cutList } })
+      setUnits(undefined); setCuts(undefined); setNote("Saved."); reload(); live.reload()
+    } catch (e) { setNote((e as Error).message) } finally { setBusy(false) }
+  }
+  const state = (name: string) => (live.data ?? []).filter((u) => !u.host_id && ofUnit(u.name, name))
+  return (
+    <Panel title={t("UPS")}>
+      <div className="flex flex-col gap-4">
+        <p className="text-fg2">{t("A UPS plugged by USB into a monitored host needs nothing here: with NUT or apcupsd on that host, its agent reads it. Add the others: one shared by a NAS or another server, or one with its own network card.")}</p>
+        {list.map((u, i) => (
+          <fieldset key={i} className="flex flex-col gap-3 rounded-box border border-line p-4">
+            <legend className="px-1 text-[13px] font-medium text-fg2">{u.name || t("New UPS")}</legend>
+            <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 max-sm:grid-cols-1">
+              <Input label="Name" value={u.name} onChange={(e) => edit(i, { name: e.target.value })} />
+              <Select label="Read through" value={u.kind} options={UPS_KINDS} onChange={(e) => edit(i, { kind: e.target.value, snmp: u.snmp ?? { version: "v2c", community: "public" } })} />
+              <Input label="Address" className="font-mono" placeholder={UPS_ADDRESS[u.kind]} value={u.address} onChange={(e) => edit(i, { address: e.target.value })} />
+              <IconButton label={t("Remove {name}", { name: u.name || t("UPS") })} icon={TrashIcon} onClick={() => { setUnits(list.filter((_, j) => j !== i)); if (u.name) setCuts(cutList.filter((c) => c.host || !ofUnit(c.ups, u.name))) }} />
+            </div>
+            {u.kind === "snmp" && <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1"><SnmpAccess snmp={u.snmp} set={(k, v) => edit(i, { snmp: { ...u.snmp, [k]: v } })} /></div>}
+            {!units && state(u.name).map((s) => {
+              const [level, label] = upsState(s.status)
+              return <div key={s.name} className="flex flex-wrap items-center gap-2 text-[13px] text-fg2" role="status"><Status level={level} label={label} />{s.error || [s.name !== u.name && s.name, s.model, s.encrypted ? t("Encrypted") : t("Not encrypted")].filter(Boolean).join(" · ")}</div>
+            })}
+            {u.kind === "nut" && u.cert && <div className="flex flex-wrap items-center gap-3"><span className="min-w-0 flex-1 text-[13px] text-fg3">{t("Its certificate is known: Nyx refuses any other, and any reading in clear text.")}</span><Button onClick={() => edit(i, { cert: undefined })}>{t("Forget the certificate")}</Button></div>}
+            {u.kind === "apcupsd" && <p className="text-[13px] text-fg3">{t("apcupsd cannot encrypt. To keep it off the network, install the Nyx agent on that machine instead: it reads the UPS there.")}</p>}
+          </fieldset>
+        ))}
+        <div><Button onClick={() => setUnits([...list, { name: "", kind: "nut", address: "" }])}>{t("Add a UPS")}</Button></div>
+        <UpsShutdown cuts={cutList} ups={live.data ?? []} set={setCuts} />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="primary" onClick={save} disabled={(!units && !cuts) || busy}>{t("Save")}</Button>
+          <span className="text-[13px] text-fg2" role="status">{note}</span>
+        </div>
       </div>
     </Panel>
   )
@@ -153,6 +269,7 @@ export function Settings() {
           { key: "agent_auto_update", label: "Update agents automatically", type: "checkbox" },
           { key: "agent_beta", label: "Use beta agents", type: "checkbox", hint: "Agents take the newest release from GitHub rather than the version this server ships." },
           { key: "cve_lookup", label: "Look up the severity of CVEs at the NVD", type: "checkbox", hint: "The monitor asks the NVD (NIST) for the score of each CVE the pending updates fix, one every 7 seconds, and shows it on the updates page. Only CVE ids are sent. Off, a CVE shows the distribution's severity until you open it." },
+          { key: "image_updates", label: "Look for newer container images", type: "checkbox", hint: "Once a day, the monitor asks Docker Hub and the other registries whether the images your containers run have a newer version. They learn which images you use. Private images are left out." },
           { key: "retention_days", label: "Keep history for (days)", type: "number", hint: "From 30 to 365. Past 7 days, history is stored hour by hour, so a year takes about 3 MB per host. Resolved alerts stay at least 90 days." }]} />
         <SettingForm title={t("DNS for probes")} setting="probe_dns" fields={[
           { key: "servers", label: "DNS servers", hint: "IP addresses separated by commas, for example 1.1.1.1, 9.9.9.9. Ping, website, certificate and DNS probes resolve names through them, which keeps them out of a local NextDNS or Pi-hole log. A probe's own DNS server still wins. Empty uses this server's resolver." }]} />
@@ -175,11 +292,12 @@ export function Settings() {
         <Panel title={t("Send the Tempo days to Nextcloud")}><TempoCalendarSync /></Panel>
         <ProxmoxSettings />
         <NextDnsSettings />
+        <Ups />
         <Meross />
         <HomeAssistant />
       </> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <Notifications /> },
-      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><McpSettings /><ApiTokenSettings /></> },
+      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><PeopleSettings /><McpSettings /><ApiTokenSettings /><AuditLog /></> },
       { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <BackupSettings /> },
       { id: "updates", label: "Updates", icon: ArrowPathIcon, description: "The version of this server and its agents.", body: <SystemUpdates agents /> },
     ]} />

@@ -210,9 +210,9 @@ pub async fn poll(target: &str, c: &Config) -> anyhow::Result<Vec<Val>> {
 
     let plain: Vec<usize> = (0..c.items.len()).filter(|i| !c.items[*i].walk).collect();
     let mut by_oid = HashMap::new();
-    for chunk in plain.chunks(GET_CHUNK) {
+    // SNMPv1 refuses a whole GET for one value the device lacks.
+    for chunk in plain.chunks(if c.version == "v1" { 1 } else { GET_CHUNK }) {
         let oids = chunk.iter().map(|i| parse_oid(&c.items[*i].oid)).collect::<anyhow::Result<Vec<_>>>()?;
-        // shortcut: SNMPv1 fails a whole GET on one missing OID, split per item if v1 devices need partial results.
         by_oid.extend(get_chunk(&mut s, &oids).await?.into_iter().map(|(oid, val, _)| (oid, val)));
     }
     for i in plain {

@@ -263,6 +263,10 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | `nyx_host_updates_pending`, `nyx_host_security_updates_pending` | | Packages with an update |
 | `nyx_host_logs_buffered` | | Log lines held in memory |
 | `nyx_disk_used_bytes`, `nyx_disk_total_bytes` | `mount`, `fs`, `device` | Filesystems |
+| `nyx_host_disk_full_days` | | Days until the fullest disk is full, at the pace of the last week. Absent without a trend |
+| `nyx_pool_health` | `pool`, `type` | ZFS, RAID or Btrfs pool: 0, 1 or 2 |
+| `nyx_ups_on_battery`, `nyx_ups_battery_percent`, `nyx_ups_runtime_seconds`, `nyx_ups_load_percent` | `ups`, `model` | UPS. `host` and `host_id` are empty for one [of the network](integrations.md#ups-eaton-apc-and-others), and the series stops while it does not answer |
+| `nyx_gpu_usage_percent`, `nyx_gpu_temperature_celsius`, `nyx_gpu_power_watts`, `nyx_gpu_memory_used_bytes`, `nyx_gpu_memory_total_bytes` | `gpu`, `model` | Graphics cards |
 | `nyx_smart_health` | `device`, `model`, `serial`, `type` | SMART verdict |
 | `nyx_smart_life_left_percent`, `nyx_smart_temperature_celsius`, `nyx_smart_power_on_hours`, `nyx_smart_power_cycles`, `nyx_smart_written_bytes`, `nyx_smart_capacity_bytes`, `nyx_smart_bad_sectors` | same | SMART details, when the drive reports them |
 | `nyx_container_running` | `container`, `image`, `state` | Docker containers |
@@ -273,7 +277,7 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | `nyx_vpn_up`, `nyx_vpn_receive_bytes_per_second`, `nyx_vpn_transmit_bytes_per_second` | `iface`, `type`, `ip` | VPN links |
 | `nyx_firewall_active`, `nyx_firewall_rules` | `backend` | Host firewall |
 | `nyx_listening_ports` | | Ports the host listens on |
-| `nyx_probe_up`, `nyx_probe_latency_seconds`, `nyx_probe_success_ratio` | `probe`, `probe_id`, `type`, `target` (no host) | Ping, HTTP, DNS, certificate and SNMP probes |
+| `nyx_probe_up`, `nyx_probe_latency_seconds`, `nyx_probe_success_ratio` | `probe`, `probe_id`, `type`, `target` (no host) | Every probe |
 | `nyx_probe_certificate_expiry_days` | same | Days until the certificate expires |
 | `nyx_probe_value`, `nyx_probe_value_status` | `probe`, `probe_id`, `label`, `unit` | SNMP readings |
 | `nyx_probes_availability_7d_percent` | | All probes over 7 days |

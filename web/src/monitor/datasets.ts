@@ -110,7 +110,7 @@ export const DATASETS: Dataset[] = [
     id: "containers", label: "Containers", hint: "Docker containers of every host, with their state and what they use.", name: "name",
     link: toHost,
     fields: [text("name", "Name"), host, text("image", "Image"), text("state", "State"), text("status", "Detail"), num("cpu_pct", "CPU", "pct"),
-      num("mem_used", "Memory", "bytes"), num("mem_limit", "Memory limit", "bytes"), num("mem_pct", "Memory of its limit", "pct")],
+      num("mem_used", "Memory", "bytes"), num("mem_limit", "Memory limit", "bytes"), num("mem_pct", "Memory of its limit", "pct"), bool("outdated", "Newer image available")],
     load: () => get<Row[]>("/api/containers"),
   },
   {

@@ -20,6 +20,8 @@ const INSTALL_SH: &str = include_str!("../../../packaging/install.sh");
 const CLOCK_SKEW_S: i64 = 300;
 const AGENT_BINARIES: [&str; 2] = ["nyx-agent-linux-x86_64", "nyx-agent-linux-aarch64"];
 const RELEASE_FILES: &str = "https://github.com/midnights-ra1n/nyx-stack/releases/download";
+/// Public half of the key that signs every release's `SHA256SUMS`, see docs/security.md.
+const RELEASE_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENC7LZSlEK6hw+P4YV0+TEgu4VNTZ+PWKCIEQhEpZDPi8aEByZ9uiv8xxeeJQcRvAgoYh3k8fsY5BXbrldrI0yQ==";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -65,12 +67,13 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) ->
     let now = Utc::now().timestamp();
     let mut st = app.lock();
     let st_viewed = st.viewed_until;
+    let on_battery = st.on_battery;
     let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
     let live_logs = h.watched_until > now;
     if !live_logs { h.tail.clear(); }
     let interval_s = if h.updating(now) {
         UPDATE_INTERVAL_S
-    } else if live_logs || st_viewed > now {
+    } else if live_logs || st_viewed > now || on_battery {
         REPORT_INTERVAL_S
     } else {
         IDLE_INTERVAL_S
@@ -368,6 +371,16 @@ fn checksum<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
+/// Whether `signature` over `data` was made by the private half of `key`, a base64 public
+/// key as OpenSSL writes it: the point is its last 65 bytes.
+fn signed_by(key: &str, data: &[u8], signature: &[u8]) -> bool {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
+    STANDARD.decode(key).is_ok_and(|der| {
+        der.len() > 65 && UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, &der[der.len() - 65..]).verify(data, signature).is_ok()
+    })
+}
+
 /// While beta agents are on, keeps the newest release's agents next to the database, as
 /// the bundled ones cannot change. A stable release counts: it replaces its betas.
 pub async fn refresh_beta_agents(app: &App) -> anyhow::Result<()> {
@@ -384,6 +397,8 @@ pub async fn refresh_beta_agents(app: &App) -> anyhow::Result<()> {
     if !dir.join(AGENT_BINARIES[1]).exists() {
         let get = |file: &str| app.http.get(format!("{RELEASE_FILES}/{tag}/{file}")).timeout(DOWNLOAD_TIMEOUT).send();
         let sums = get("SHA256SUMS").await?.error_for_status()?.text().await?;
+        let signature = get("SHA256SUMS.sig").await?.error_for_status()?.bytes().await?;
+        anyhow::ensure!(signed_by(RELEASE_KEY, sums.as_bytes(), &signature), "{tag} is not signed by the Nyx release key");
         app.lock().beta_agent = None; // Agents take the bundled one until this is done.
         let _ = tokio::fs::remove_dir_all(beta_dir(app)).await;
         tokio::fs::create_dir_all(&dir).await?;
@@ -413,6 +428,21 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 100_000;
+
+    #[test]
+    fn only_the_release_key_signs_and_every_copy_of_it_is_the_same() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        // Made with `openssl dgst -sha256 -sign`, as the release workflow does.
+        let key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9DUOog5CAS/+VBKCz1nwzcCMIMZJymLcahxX5C9aIwc30IqlSwb7DI6Sw88Xem+9QMPR/UwvKf51H9g+FNJ5wQ==";
+        let signature = STANDARD.decode("MEYCIQCxUuxJJj6fiycZ8mw99oVrbZGuf+0SdgjC6elgJHVsJAIhAOUPMMgDFN0TI4zCU4jwzpnho5A53nBl2c8q4DD9CdAs").unwrap();
+        assert!(signed_by(key, b"sums", &signature));
+        assert!(!signed_by(key, b"other sums", &signature));
+        assert!(!signed_by(RELEASE_KEY, b"sums", &signature));
+        assert!(!signed_by("", b"sums", &signature));
+        for script in [include_str!("../../../packaging/update.sh"), include_str!("../../../packaging/install-server.sh")] {
+            assert!(script.contains(&format!("RELEASE_KEY=\"{RELEASE_KEY}\"\n")));
+        }
+    }
 
     fn host(id: &str, f: serde_json::Value) -> (String, Host) {
         let mut rec = json!({"id": id, "name": id, "token": id, "key": "k"});

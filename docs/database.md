@@ -16,9 +16,6 @@ Pick the built-in database unless you want one login for the monitor and the man
 the data on another machine. You can run the monitor and the manager on built-in
 databases forever: nothing else depends on `nyx-db`.
 
-> `nyx-base` is not a database. It holds the notifier and the updater that every server
-> needs, and [`install-server.sh`](deployment.md#packages) installs it for you.
-
 ## Built-in database
 
 The first time you open a server, it asks where to keep its data. **Local** is the
@@ -44,9 +41,8 @@ own. Use the same version as the servers, or a newer one.
 curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/latest/download/install-server.sh | sudo sh -s -- db
 ```
 
-To install a server on the same machine, add its role: `-- db monitor`. The package
-creates the `nyx-db` service, generates a login in `/etc/nyx/db.env`, and starts it on
-port 8090:
+To install a server on the same machine, add its name: `-- db monitor`. Without any name, the
+installer asks. The `nyx-server` package holds the `nyx-db` service, generates a login in `/etc/nyx/db.env`, and the installer starts it on port 8090:
 
 ```sh
 systemctl status nyx-db       # active (running)

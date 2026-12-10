@@ -77,6 +77,15 @@ fn b(v: bool) -> f64 {
     if v { 1.0 } else { 0.0 }
 }
 
+fn ups(o: &mut Out, base: &[(&str, &str)], u: &nyx_proto::Ups) {
+    let l = with(base, &[("ups", &u.name), ("model", &u.model)]);
+    o.gauge("nyx_ups_on_battery", "1 while the mains is out.", &l, b(u.status.split_whitespace().any(|f| f == "OB")));
+    let opt = [("nyx_ups_battery_percent", "Battery charge.", u.charge_pct.map(f64::from)), ("nyx_ups_runtime_seconds", "Time left on battery.", u.runtime_s.map(|v| v as f64)), ("nyx_ups_load_percent", "UPS load.", u.load_pct.map(f64::from))];
+    for (name, help, v) in opt {
+        if let Some(v) = v { o.gauge(name, help, &l, v); }
+    }
+}
+
 pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
     let mut o = Out::default();
     let th = &st.thresholds;
@@ -136,6 +145,26 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
             for (name, help, v) in opt {
                 if let Some(v) = v { o.gauge(name, help, &dl, v); }
             }
+        }
+        if let Some(days) = h.full_days {
+            o.gauge("nyx_host_disk_full_days", "Days until the fullest disk is full, at the pace of the last week.", &base, f64::from(days));
+        }
+        for p in &live.pools {
+            let health = match p.health { Health::Ok => "ok", Health::Warn => "warn", Health::Crit => "crit" };
+            o.gauge("nyx_pool_health", "ZFS, RAID or Btrfs pool: 0 ok, 1 warning, 2 critical.", &with(&base, &[("pool", &p.name), ("type", &p.kind)]), code(health));
+        }
+        for u in &live.ups {
+            ups(&mut o, &base, u);
+        }
+        for (i, g) in live.gpus.iter().enumerate() {
+            let i = i.to_string();
+            let gl = with(&base, &[("gpu", &i), ("model", &g.name)]);
+            let opt = [("nyx_gpu_usage_percent", "GPU usage.", g.load_pct), ("nyx_gpu_temperature_celsius", "GPU temperature.", g.temp_c), ("nyx_gpu_power_watts", "GPU power draw.", g.power_w)];
+            for (name, help, v) in opt {
+                if let Some(v) = v { o.gauge(name, help, &gl, f64::from(v)); }
+            }
+            o.gauge("nyx_gpu_memory_used_bytes", "GPU memory in use.", &gl, g.mem_used as f64);
+            o.gauge("nyx_gpu_memory_total_bytes", "GPU memory size.", &gl, g.mem_total as f64);
         }
         for c in &live.containers {
             let cl = with(&base, &[("container", &c.name), ("image", &c.image), ("state", &c.state)]);
@@ -208,6 +237,10 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
 
     for sev in ["info", "warn", "crit"] {
         o.gauge("nyx_alerts_open", "Open alerts by severity.", &[("severity", sev)], st.alerts.values().filter(|a| a.severity == sev).count() as f64);
+    }
+
+    for u in st.ups.values().filter(|l| l.answers()).flat_map(|l| &l.list) {
+        ups(&mut o, &[("host", ""), ("host_id", "")], u);
     }
 
     let now = crate::power::now();
