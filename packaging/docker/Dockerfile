@@ -1,7 +1,7 @@
 # Assembles images from the binaries in dist/, built by `make bins` (static musl).
 # Compiling once per architecture on native runners is far faster than under QEMU,
 # and the images then hold exactly the binaries shipped in the packages.
-FROM alpine:3.22 AS base
+FROM alpine:3.25 AS base
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 nyx
 COPY LICENSE THIRD-PARTY.md licenses/UFL-1.0.txt /usr/share/doc/nyx/
 
