@@ -55,4 +55,12 @@ export const PRESETS: TabPreset[] = [
       c("Systems", "pie", { dataset: "hosts", group: "os" }),
     ],
   },
+  {
+    name: "Energy", icon: "bolt", hint: "What the plugs draw, now and over the page's period.",
+    cards: [
+      c("Power over time", "line", { dataset: "power_series", group: "t", split: "plug", measures: [{ id: "A", fn: "avg", field: "watts" }] }),
+      c("Power now", "number", { dataset: "power", measures: [{ id: "A", fn: "sum", field: "watts" }] }),
+      c("Power by plug", "bar", { dataset: "power", group: "name", measures: [{ id: "A", fn: "sum", field: "watts" }], sort: "desc", limit: 12 }),
+    ],
+  },
 ]

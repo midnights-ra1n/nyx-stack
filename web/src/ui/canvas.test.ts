@@ -15,6 +15,7 @@ describe("map canvas", () => {
     expect(matches("pve 10", "PVE-1", "10.0.0.5")).toBe(true)
     expect(matches("nas", "PVE-1", null)).toBe(false)
     expect(matches("  ", "anything")).toBe(false)
+    expect(matches("temperature", "Température")).toBe(true)
   })
   it("brings forward a node's hosts above and guests below, not its siblings", () => {
     // 0 hub child → 1 under 0 → 2 under 1; 3 is a sibling of 1.

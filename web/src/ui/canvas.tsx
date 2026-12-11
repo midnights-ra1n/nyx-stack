@@ -17,10 +17,11 @@ export function zoomed(v: View, px: number, py: number, f: number): View {
 /** The view that puts drawing point `p` at `center` of the viewBox, at zoom `k`. */
 export const centered = (p: { x: number; y: number }, center: { x: number; y: number }, k: number): View => ({ k, x: center.x - p.x * k, y: center.y - p.y * k })
 
-/** Whether a node matches a search: every word of the query, in its name or other text. */
+const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")
+/** Whether a node matches a search: every word of the query, in its name or other text, whatever the case and accents. */
 export const matches = (query: string, ...text: (string | null | undefined)[]) => {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const hay = text.filter(Boolean).join(" ").toLowerCase()
+  const words = plain(query).trim().split(/\s+/).filter(Boolean)
+  const hay = plain(text.filter(Boolean).join(" "))
   return words.length > 0 && words.every((w) => hay.includes(w))
 }
 

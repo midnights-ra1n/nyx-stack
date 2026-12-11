@@ -11,6 +11,8 @@ What users notice in each stable release. Files and betas are on the
   overview's card and as rows for your own charts.
 - More cards on both overviews, each shown once it has something to say. New ones: busiest hosts and
   network traffic.
+- **Add a card** opens a searchable gallery: finished cards added with a click, and every data source
+  with a first chart of it. Dashboards have an **Energy** tab to add.
 
 ### Changed
 
@@ -23,6 +25,8 @@ What users notice in each stable release. Files and betas are on the
 - Dragging a device past the edge of the network map zoomed the map out and threw the device far
   away, sometimes leaving an empty map. The view now holds still, and devices already lost come
   back near the others.
+- A chart's highest point could be cut off at the top.
+- Searches on maps and in the gallery ignore accents.
 
 ## 1.5.0 (2026-12-10)
 

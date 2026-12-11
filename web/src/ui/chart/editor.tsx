@@ -83,6 +83,10 @@ export function retype(c: ChartCard, type: ChartType, ds: Dataset | undefined): 
 }
 
 export function freshChart(ds: Dataset, type: ChartType = "column"): ChartCard {
+  const find = (kind: Field["kind"]) => ds.fields.find((f) => f.kind === kind)
+  // A line draws the first figure over time, one per host, plug or probe.
+  if (type === "line" && find("date") && find("number"))
+    return { query: { dataset: ds.id, where: [], group: find("date")!.key, split: find("text")?.key, measures: [{ id: "A", fn: "avg", field: find("number")!.key }] }, look: { type, legend: "auto", palette: "nyx" } }
   const group = ds.fields.find((f) => f.kind === "text" && f.key !== ds.name)?.key
   return retype({ query: { dataset: ds.id, where: [], group, measures: [{ id: "A", fn: "count" }] }, look: { type: "column", legend: "auto", palette: "nyx" } }, type, ds)
 }

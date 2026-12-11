@@ -79,10 +79,10 @@ export function reconcile(l: Layout, ids: string[]): Layout {
   return { cols, hidden: [...l.hidden.filter((p) => ids.includes(p)), ...ids.filter((p) => !known.includes(p))] }
 }
 
-/** Shows a panel added by the user, which `reconcile` would otherwise surface as hidden. */
-export function reveal(board: string, pid: string, defaults: { desktop: Layout; phone: Layout }) {
-  for (const [key, def] of [[`nyx.layout.${board}`, defaults.desktop], [`nyx.layout.${board}.phone`, defaults.phone]] as const) {
-    try { localStorage.setItem(key, JSON.stringify(show(JSON.parse(localStorage.getItem(key) ?? "null") ?? def, pid))) } catch { /* storage off: it shows up among hidden panels */ }
+/** Shows a panel added by the user on a page arranged by hand, where `reconcile` would surface it as hidden. A page nobody arranged follows its defaults, which hold it already. */
+export function reveal(board: string, pid: string) {
+  for (const key of [`nyx.layout.${board}`, `nyx.layout.${board}.phone`]) {
+    try { const kept = localStorage.getItem(key); if (kept) localStorage.setItem(key, JSON.stringify(show(JSON.parse(kept), pid))) } catch { /* storage off: it shows up among hidden panels */ }
   }
 }
 

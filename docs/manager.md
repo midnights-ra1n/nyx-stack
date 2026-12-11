@@ -425,6 +425,13 @@ Cards are kept on the server, so every browser sees the same ones. A card's menu
 duplicates, moves it to another tab, shows the figures behind a chart, downloads them as
 CSV or removes it.
 
+**Add a card** opens a gallery. Type what you want to see, such as `temperature` or `warranty`:
+
+- **Ready to use** lists finished cards, added with a click and editable afterwards.
+- **From a data source** lists everything Nyx can read. Picking one opens the editor on a first
+  chart of it.
+- **Build my own** starts from an empty chart.
+
 A chart is built in three steps, with a live preview beside them:
 
 1. **Type**: columns, bars, histogram, waterfall, columns and line, lines, areas, steps,

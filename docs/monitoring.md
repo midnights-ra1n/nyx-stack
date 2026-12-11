@@ -55,8 +55,9 @@ charts, numbers, gauges and tables from the monitor's rows, the way
 empty or [ready-made](manager.md#tabs): *Performance* (CPU, memory and temperature per
 host, fleet load), *Capacity* (storage used, fullest disks, memory, fullest file systems),
 *Availability* (probes by state, 90-day probe uptime, alerts per day, hosts with the most
-alerts, time to recover), *Containers and services* and *Updates* (pending and security
-updates, restarts required, systems and agent versions). Charts of rows over time follow
+alerts, time to recover), *Containers and services*, *Updates* (pending and security
+updates, restarts required, systems and agent versions) and *Energy* (power of the plugs
+over time, now and by plug). Charts of rows over time follow
 the period at the top of the page unless they set their own.
 
 | Rows | Holds |

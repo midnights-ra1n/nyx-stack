@@ -94,7 +94,7 @@ export function niceTicks(lo: number, hi: number, count = 5): number[] {
   const raw = (hi - lo) / Math.max(1, count), mag = 10 ** Math.floor(Math.log10(raw)), norm = raw / mag
   const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag
   const out: number[] = []
-  for (let v = Math.floor(lo / step) * step; v <= hi + step * 0.5 && out.length < 50; v += step) out.push(Number(v.toPrecision(12)))
+  for (let v = Math.floor(lo / step) * step; v < hi + step * (1 - 1e-9) && out.length < 50; v += step) out.push(Number(v.toPrecision(12)))
   return out
 }
 

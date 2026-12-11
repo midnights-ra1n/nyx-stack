@@ -1,15 +1,16 @@
 // A dashboard of tabs. The first tab holds the page's own panels; every tab takes cards:
 // charts built from the app's datasets, and the app's other kinds of cards.
-import { ArrowPathIcon, BellAlertIcon, ChartBarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardDocumentCheckIcon, CpuChipIcon, CubeIcon, GlobeAltIcon, PencilIcon, PlusIcon, ServerStackIcon, ShieldCheckIcon, Squares2X2Icon, TrashIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, BellAlertIcon, BoltIcon, ChartBarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleStackIcon, ClipboardDocumentCheckIcon, CpuChipIcon, CubeIcon, GlobeAltIcon, PencilIcon, PlusIcon, ServerStackIcon, ShieldCheckIcon, Squares2X2Icon, TrashIcon } from "@heroicons/react/24/outline"
 import { useState, type ReactNode } from "react"
 import { Board, type BoardPanel, CustomizeButton, type Layout, reveal } from "./board"
-import { Button, Empty, ErrorNote, Input, Modal, Panel, Skeleton, Tabs, ask } from "./components"
+import { Button, Empty, ErrorNote, Input, Modal, Panel, SearchInput, Skeleton, Tabs, ask } from "./components"
+import { matches } from "./canvas"
 import { t } from "./i18n"
 import { api, useApi, useStored } from "./lib"
 import { PageHeader } from "./shell"
 import type { Dataset, Measure, Query } from "./chart/data"
 import { ChartBody, chartData, DataTable, downloadCsv, type ChartCard, type ChartType, type Look } from "./chart/draw"
-import { DataForm, freshChart, LookForm, retype, TYPES, TypePicker, useRows } from "./chart/editor"
+import { DataForm, freshChart, LookForm, retype, TypeIcon, TYPES, TypePicker, useRows } from "./chart/editor"
 import type { Card, CardKind } from "./widgets"
 
 export interface DashTab { id: string; name: string; icon?: string }
@@ -24,7 +25,7 @@ export const chartCard = (title: string, type: ChartType, query: Omit<Query, "me
 
 const TAB_ICONS: Record<string, typeof ChartBarIcon> = {
   grid: Squares2X2Icon, chart: ChartBarIcon, server: ServerStackIcon, cpu: CpuChipIcon, shield: ShieldCheckIcon, globe: GlobeAltIcon,
-  cube: CubeIcon, bell: BellAlertIcon, updates: ArrowPathIcon, work: ClipboardDocumentCheckIcon,
+  bolt: BoltIcon, cube: CubeIcon, bell: BellAlertIcon, updates: ArrowPathIcon, work: ClipboardDocumentCheckIcon,
 }
 const EMPTY_TAB = { name: "Empty tab", hint: "Start from nothing and add your own cards.", icon: "chart" }
 
@@ -53,9 +54,9 @@ function autoTitle(c: Card, datasets: Dataset[], kinds: Record<string, CardKind>
   return by ? t("{data} by {field}", { data: t(ds!.label), field: t(by.label).toLowerCase() }) : t(ds?.label ?? "Chart")
 }
 
-export function CardEditor({ card, isNew, datasets, kinds, range, onSave, onRemove, onClose }: { card: Card; isNew: boolean; datasets: Dataset[]; kinds: Record<string, CardKind>; range?: string; onSave: (c: Card) => Promise<void>; onRemove: () => void; onClose: () => void }) {
+export function CardEditor({ card, isNew, start, datasets, kinds, range, onSave, onRemove, onClose }: { card: Card; isNew: boolean; /** The step it opens on. */ start?: string; datasets: Dataset[]; kinds: Record<string, CardKind>; range?: string; onSave: (c: Card) => Promise<void>; onRemove: () => void; onClose: () => void }) {
   const [c, setC] = useState(card)
-  const [step, setStep] = useState(isNew ? "type" : c.type === "chart" ? "data" : "content")
+  const [step, setStep] = useState(start ?? (isNew ? "type" : c.type === "chart" ? "data" : "content"))
   const [error, setError] = useState("")
   const chart = c.type === "chart" ? c.chart! : undefined
   const ds = chart && datasets.find((d) => d.id === chart.query.dataset)
@@ -99,6 +100,65 @@ export function CardEditor({ card, isNew, datasets, kinds, range, onSave, onRemo
           </Panel>
         </section>
       </form>
+    </Modal>
+  )
+}
+
+interface Offer { key: string; label: string; hint: string; icon: ReactNode; pick: () => void }
+
+/**
+ * Where a card starts: one that is ready, added with a click, or a data source, which opens in
+ * the editor. Search finds both by name, by what they show and by the fields of the source.
+ */
+function AddCard({ datasets, kinds, presets, onAdd, onEdit, onClose }: { datasets: Dataset[]; kinds: Record<string, CardKind>; presets: TabPreset[]; onAdd: (c: Omit<Card, "id" | "tab">) => void; onEdit: (c: Omit<Card, "id" | "tab">, start?: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState("")
+  const ready: (Offer & { text: string })[] = [
+    ...Object.entries(kinds).map(([type, k]) => {
+      const card = { type, title: t(k.label) }
+      // One that asks for something, such as a note's text, is filled in first.
+      return { key: type, label: k.label, hint: k.hint, icon: <k.icon className="size-5" aria-hidden />, text: "", pick: () => (k.form ? onEdit({ ...card, title: "" }, "content") : onAdd(card)) }
+    }),
+    ...presets.flatMap((p) => p.cards.map((c, i) => {
+      const from = datasets.find((d) => d.id === c.chart?.query.dataset)
+      return {
+        key: `${p.name}${i}`, label: c.title, hint: p.name, text: from ? `${t(from.label)} ${t(from.hint ?? "")}` : "",
+        icon: <TypeIcon type={c.chart?.look.type ?? "line"} className="size-5" />, pick: () => onAdd({ ...c, title: t(c.title) }),
+      }
+    })),
+  ]
+  const sources = datasets.map((d) => ({
+    key: d.id, label: d.label, hint: d.hint ?? "", text: d.fields.map((f) => t(f.label)).join(" "), icon: <CircleStackIcon className="size-5" aria-hidden />,
+    pick: () => onEdit({ type: "chart", title: "", chart: freshChart(d, d.timed && d.fields.some((f) => f.kind === "number") ? "line" : "column") }, "data"),
+  }))
+  const found = <T extends Offer & { text: string }>(list: T[]) => (q.trim() ? list.filter((o) => matches(q, t(o.label), t(o.hint), o.text)) : list)
+  const section = (title: string, hint: string, list: (Offer & { text: string })[]) => list.length > 0 && (
+    <section aria-label={t(title)}>
+      <h3 className="font-medium">{t(title)}</h3>
+      <p className="mb-3 mt-0.5 text-[13px] text-fg3">{t(hint)}</p>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-3">
+        {list.map((o) => (
+          <li key={o.key}>
+            <button type="button" onClick={o.pick} className="flex size-full items-start gap-3 rounded-box border border-line p-3.5 text-left hover:border-accent hover:bg-raised">
+              <span className="mt-0.5 shrink-0 text-accent">{o.icon}</span>
+              <span className="min-w-0"><span className="block font-medium">{t(o.label)}</span><span className="mt-0.5 line-clamp-2 text-xs leading-4 text-fg3">{t(o.hint)}</span></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+  const cards = found(ready), rows = found(sources)
+  return (
+    <Modal title="Add a card" onClose={onClose} wide>
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchInput autoFocus className="min-w-56 flex-1" placeholder="Temperature, updates, power…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {datasets.length > 0 && <Button onClick={() => onEdit({ type: "chart", title: "", chart: freshChart(datasets[0]) })}><ChartBarIcon className="size-5" aria-hidden />{t("Build my own")}</Button>}
+      </div>
+      <div className="flex flex-col gap-7">
+        {section("Ready to use", "Added with a click, and editable afterwards.", cards)}
+        {section("From a data source", "Pick what to read; the editor opens with a first chart of it.", rows)}
+        {!cards.length && !rows.length && <Empty>{t("Nothing matches.")}</Empty>}
+      </div>
     </Modal>
   )
 }
@@ -210,7 +270,8 @@ export function Dashboard({ id, setting, header, builtins, desktop, phone, datas
   const cards = saved.data?.widgets ?? []
   const [stored, setTab] = useStored(`nyx.tab.${id}`, MAIN)
   const tab = tabs.some((x) => x.id === stored) ? stored : MAIN
-  const [editing, setEditing] = useState<{ card: Card; isNew: boolean }>()
+  const [editing, setEditing] = useState<{ card: Card; isNew: boolean; start?: string }>()
+  const [adding, setAdding] = useState(false)
   const [asData, setAsData] = useState<string[]>([])
   const [version, setVersion] = useState(0)
   const [error, setError] = useState("")
@@ -221,15 +282,22 @@ export function Dashboard({ id, setting, header, builtins, desktop, phone, datas
   const boardOf = (tabId: string) => (tabId === MAIN ? id : `${id}.${tabId}`)
   const on = (tabId: string) => cards.filter((c) => (c.tab ?? MAIN) === tabId)
   const layouts = (tabId: string) => {
-    if (tabId === MAIN) return { desktop, phone }
     const ids = on(tabId).map((c) => `w:${c.id}`)
+    if (tabId === MAIN) {
+      const dealt = deal(ids, Math.max(1, desktop.cols.length))
+      return { desktop: { ...desktop, cols: desktop.cols.map((c, i) => [...c, ...dealt[i]]) }, phone: { ...phone, cols: phone.cols.map((c, i) => (i ? c : [...c, ...ids])) } }
+    }
     return { desktop: { cols: deal(ids, 2), hidden: [] }, phone: { cols: [ids], hidden: [] } }
   }
   const save = async (c: Card) => {
     const exists = cards.some((x) => x.id === c.id)
     await put({ widgets: exists ? cards.map((x) => (x.id === c.id ? c : x)) : [...cards, c] })
-    if (!exists) { reveal(boardOf(c.tab ?? MAIN), `w:${c.id}`, layouts(c.tab ?? MAIN)); setVersion((v) => v + 1) }
     setEditing(undefined)
+    if (exists) return
+    reveal(boardOf(c.tab ?? MAIN), `w:${c.id}`)
+    setVersion((v) => v + 1)
+    // It goes to the bottom of a column: shown there once the page has dealt its cards again.
+    setTimeout(() => document.querySelector(`[data-pid="w:${c.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 600)
   }
   const remove = async (c: Card) => {
     if (!await ask(t("Remove {name}?", { name: c.title }), { action: "Remove", danger: true })) return
@@ -238,7 +306,7 @@ export function Dashboard({ id, setting, header, builtins, desktop, phone, datas
   }
   const moveTo = async (c: Card, to: string) => {
     if (!await put({ widgets: cards.map((x) => (x.id === c.id ? { ...x, tab: to === MAIN ? undefined : to } : x)) }).then(() => true, () => false)) return
-    reveal(boardOf(to), `w:${c.id}`, layouts(to))
+    reveal(boardOf(to), `w:${c.id}`)
     setVersion((v) => v + 1)
   }
   const csv = async (c: Card) => {
@@ -284,21 +352,23 @@ export function Dashboard({ id, setting, header, builtins, desktop, phone, datas
 
   const here = on(tab)
   const panels = tab === MAIN ? [...builtins, ...here.map(panelOf)] : here.map(panelOf)
-  const fresh = (): Card => (datasets.length ? { id: newId(), type: "chart", title: "", tab: tab === MAIN ? undefined : tab, chart: freshChart(datasets[0]) } : { id: newId(), type: "note", title: "", tab: tab === MAIN ? undefined : tab })
+  const place = (c: Omit<Card, "id" | "tab">) => ({ ...c, id: newId(), tab: tab === MAIN ? undefined : tab }) as Card
   return (
     <>
       <PageHeader {...header} actions={<>
         {header.actions}
         <CustomizeButton />
-        <Button variant="primary" onClick={() => setEditing({ card: fresh(), isNew: true })}><PlusIcon className="size-5" aria-hidden />{t("Add a card")}</Button>
+        <Button variant="primary" onClick={() => setAdding(true)}><PlusIcon className="size-5" aria-hidden />{t("Add a card")}</Button>
       </>} />
       <TabBar tabs={tabs} current={tab} onPick={setTab} onAdd={addTab} presets={presets} mainName={t(header.title)} counts={counts} onChange={(next, removed) => put({ tabs: next, ...(removed ? { widgets: cards.filter((c) => c.tab !== removed) } : {}) }).catch(() => {})} />
       <ErrorNote>{error || saved.error}</ErrorNote>
-      {editing && <CardEditor key={editing.card.id} card={editing.card} isNew={editing.isNew} datasets={datasets} kinds={kinds} range={range} onSave={save} onRemove={() => remove(editing.card)} onClose={() => setEditing(undefined)} />}
+      {adding && <AddCard datasets={datasets} kinds={kinds} presets={presets} onClose={() => setAdding(false)}
+        onAdd={(c) => { setAdding(false); save(place(c)).catch(() => {}) }} onEdit={(c, start) => { setAdding(false); setEditing({ card: place(c), isNew: true, start }) }} />}
+      {editing && <CardEditor key={editing.card.id} card={editing.card} isNew={editing.isNew} start={editing.start} datasets={datasets} kinds={kinds} range={range} onSave={save} onRemove={() => remove(editing.card)} onClose={() => setEditing(undefined)} />}
       {(saved.data !== undefined || saved.error) && (tab !== MAIN && !here.length
         ? <div className="rounded-panel border border-dashed border-line2 px-6 py-12 text-center">
             <p className="text-fg2">{t("This tab is empty. Add charts, figures, tables or notes to it.")}</p>
-            <Button variant="primary" className="mt-4" onClick={() => setEditing({ card: fresh(), isNew: true })}><PlusIcon className="size-5" aria-hidden />{t("Add a card")}</Button>
+            <Button variant="primary" className="mt-4" onClick={() => setAdding(true)}><PlusIcon className="size-5" aria-hidden />{t("Add a card")}</Button>
           </div>
         : <Board key={`${tab}:${version}`} id={boardOf(tab)} panels={panels} {...layouts(tab)} />)}
     </>
