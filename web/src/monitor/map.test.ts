@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { autoLayout, connector, figures, frameOf, hubState, type MapNode, zoomed } from "./map"
+import { autoLayout, connector, enrich, figures, frameOf, hubState, type MapNode, zoomed } from "./map"
 
 const node = (parent: number | null = null, state: MapNode["state"] = "ok"): MapNode => ({ label: "n", state, type: "vm", parent })
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -26,6 +26,11 @@ describe("autoLayout", () => {
     const at = autoLayout(Array.from({ length: 10 }, () => node()))
     expect(at.filter((p) => p.x > 0)).toHaveLength(5)
     expect(at.filter((p) => p.x < 0)).toHaveLength(5)
+  })
+  it("staggers many guests in two columns, half a row apart", () => {
+    const at = autoLayout([node(), ...Array.from({ length: 6 }, () => node(0))]).slice(1)
+    expect(new Set(at.map((p) => p.x)).size).toBe(2)
+    expect(Math.max(...at.map((p) => p.y)) - Math.min(...at.map((p) => p.y))).toBe(2.5 * 84)
   })
   it("sits a parent level with the middle of its children", () => {
     const at = autoLayout([node(), node(0), node(0), node(0)])
@@ -71,5 +76,19 @@ describe("cards", () => {
     expect(f.x).toBeLessThan(-100)
     expect(f.x + f.w).toBeGreaterThan(400)
     expect(f.y + f.h).toBeGreaterThan(130)
+  })
+})
+
+describe("enrich", () => {
+  const th = { warn: 75, crit: 90 }
+  const host = (more: object) => ({ id: "h", status: "ok", installed: true, muted: false, cpu: 10, mem: 80, disk: 95, issues: [], ...more })
+  const live = (state: MapNode["state"], more: object = {}) => enrich({ ...node(null, state), id: "h" }, [host({ status: state, ...more })], [], th).live!
+  it("draws the bars at the thresholds' levels, and none once offline", () => {
+    expect(live("ok").bars!.map((b) => b.level)).toEqual(["ok", "warn", "crit"])
+    expect(live("off").bars).toEqual([])
+  })
+  it("blinks on trouble, not for a muted host or one that never had an agent", () => {
+    expect([live("ok"), live("crit"), live("off")].map((l) => l.trouble)).toEqual([false, true, true])
+    expect([live("crit", { muted: true }), live("off", { installed: false })].map((l) => l.trouble)).toEqual([false, false])
   })
 })

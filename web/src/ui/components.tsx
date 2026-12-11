@@ -28,14 +28,23 @@ const stateMeta: Record<Level, { icon: Icon; label: string }> = {
   off: { icon: MinusCircleIcon, label: "Offline" },
 }
 
+/** A dot or an icon in trouble blinks, twice as fast when critical. */
+export const BLINK: Partial<Record<Level, string>> = { warn: "lab-blink", crit: "lab-blink lab-blink-fast" }
+/** Blinks what is in trouble, unless "Blink on trouble" is off on the monitor's map. */
+export const blinkOf = (level: Level, trouble?: boolean) => {
+  if (!trouble) return ""
+  try { if (localStorage.getItem("nyx.map.blink") === "false") return "" } catch { /* storage off: the default */ }
+  return BLINK[level] ?? "lab-blink"
+}
+
 /** One state, three signals: colour, icon shape and a word. */
 /** `large` gives the badge a button's height, for a row of buttons. */
-export function Status({ level, label, cell, large }: { level: Level; label?: string; cell?: boolean; large?: boolean }) {
+export function Status({ level, label, cell, large, blink }: { level: Level; label?: string; cell?: boolean; large?: boolean; blink?: boolean }) {
   const { icon: I, label: word } = stateMeta[level]
   const box = large ? "h-9 max-sm:h-11 rounded-control px-3" : "rounded-md px-2 py-0.5 text-xs"
   return (
     <span className={`inline-flex items-center gap-2 font-medium whitespace-nowrap ${levelText[level]} ${cell ? "" : `${box} ${levelSoft[level]}`}`}>
-      <I className={large ? "size-5" : "size-4"} aria-hidden />
+      <I className={`${large ? "size-5" : "size-4"} ${blinkOf(level, blink)}`} aria-hidden />
       {tx(label ?? word)}
     </span>
   )
@@ -335,8 +344,8 @@ export const Td = ({ children, className = "", mono, ...p }: { children?: ReactN
   <td {...p} className={`h-11 px-3 py-2 first:pl-5 last:pr-5 ${mono ? "font-mono text-[13px] text-fg2" : ""} ${className}`}>{children}</td>
 )
 
-export const StateCell = ({ level, label, ...p }: { level: Level; label?: string } & React.TdHTMLAttributes<HTMLTableCellElement>) => (
-  <td {...p} className="h-11 px-3 py-2 last:pr-5"><Status cell level={level} label={label} /></td>
+export const StateCell = ({ level, label, blink, ...p }: { level: Level; label?: string; blink?: boolean } & React.TdHTMLAttributes<HTMLTableCellElement>) => (
+  <td {...p} className="h-11 px-3 py-2 first:pl-5 last:pr-5"><Status cell level={level} label={label} blink={blink} /></td>
 )
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-2 text-fg3">{tx(children)}</p>

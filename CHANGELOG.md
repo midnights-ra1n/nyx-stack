@@ -13,9 +13,15 @@ What users notice in each stable release. Files and betas are on the
   network traffic.
 - **Add a card** opens a searchable gallery: finished cards added with a click, and every data source
   with a first chart of it. Dashboards have an **Energy** tab to add.
+- The monitoring map shows more on each card: bars for CPU, memory and disk, the latest checks of a
+  probe, and what is wrong. Hovering adds network, containers, uptime, updates and system.
+- **Blink on trouble** in the monitoring: cards of the map and the state of hosts in lists blink,
+  faster when critical. It can be turned off at the top of the map.
 
 ### Changed
 
+- The monitoring map is shorter: many guests or probes side by side take two columns. On a phone it
+  opens on the tree.
 - Wide screens: pages of cards get more columns, four on 3440 x 1440. A page you arranged keeps your
   columns: **Customize, Reset this page** gives it the new layout.
 - More room inside and between cards, tables and lists.

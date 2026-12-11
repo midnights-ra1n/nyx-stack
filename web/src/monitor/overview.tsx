@@ -40,6 +40,8 @@ const KINDS: Record<string, CardKind> = {
 }
 const sevLevel = (s: string): Level => (s === "crit" ? "crit" : s === "warn" ? "warn" : s === "info" ? "info" : "ok")
 export const hostLevel = (s: string): Level => (s === "off" ? "off" : (s as Level))
+/** A host that needs a look, and so blinks: not a muted one, nor one whose agent never reported. */
+export const hostTrouble = (h: any) => !h.muted && (h.status === "warn" || h.status === "crit" || (h.status === "off" && !!h.installed))
 
 function HostList({ hosts, th }: { hosts: any[]; th: any }) {
   return (
@@ -52,7 +54,7 @@ function HostList({ hosts, th }: { hosts: any[]; th: any }) {
               <Td mono>{h.ip || "—"}</Td>
               <Td className={h.cpu >= th.warn ? "text-warn" : "text-fg2"}>{fmt.pct(h.cpu)}</Td>
               <Td className={h.mem >= th.warn ? "text-warn" : "text-fg2"}>{fmt.pct(h.mem)}</Td>
-              <StateCell level={hostLevel(h.status)} />
+              <StateCell level={hostLevel(h.status)} blink={hostTrouble(h)} />
             </tr>
           ))}
         </Table>
@@ -63,7 +65,7 @@ function HostList({ hosts, th }: { hosts: any[]; th: any }) {
             <Link to={`/hosts/${h.id}`} className="grid h-[68px] grid-cols-[1fr_auto] items-stretch">
               <span className="flex flex-col justify-center px-5"><span className="flex items-center gap-2 font-medium"><HostIcon type={hostType(h, hosts)} />{h.name}</span><Mono className="text-fg2">{h.ip || "—"}</Mono></span>
               <span className={`flex flex-col items-end justify-center px-5 ${levelSoft[hostLevel(h.status)]}`}>
-                <Status cell level={hostLevel(h.status)} />
+                <Status cell level={hostLevel(h.status)} blink={hostTrouble(h)} />
                 <span className="text-xs text-fg2">CPU {fmt.pct(h.cpu)} · Mem. {fmt.pct(h.mem)}</span>
               </span>
             </Link>

@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
 import { urgencyOf } from "./cve"
 import { DistroIcon, distroName, distroOf, osName, ProxmoxIcon } from "../ui/brand-icons"
-import { Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, Modal, Mono, Panel, Progress, RangeSelect, Select, Stat, StateCell, Status, Table, Tabs, Td, TextArea, TimeSeries, Variable, ask, tell, Skeleton, PageSkeleton } from "../ui/components"
+import { blinkOf, Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, Modal, Mono, Panel, Progress, RangeSelect, Select, Stat, StateCell, Status, Table, Tabs, Td, TextArea, TimeSeries, Variable, ask, tell, Skeleton, PageSkeleton } from "../ui/components"
 import { api, fmt, type Level, levelBg, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
@@ -12,7 +12,7 @@ import { mutedText, MuteSelect } from "./mute"
 import { FirewallPanel } from "./firewall"
 import { ReposPanel } from "./repos"
 import { HostLogs } from "./logs"
-import { hostLevel } from "./overview"
+import { hostLevel, hostTrouble } from "./overview"
 import { VpnTable } from "./vpn"
 import { HostServices } from "./services"
 import { t, tn } from "../ui/i18n"
@@ -387,12 +387,12 @@ export function HostName({ h, onSaved, link = true, badge, className = "" }: { h
 const linkLevel = (h: any): Level => (h.status === "off" ? "off" : "ok")
 
 /** The type's icon on a tile, its corner dot coloured by the state. */
-function Avatar({ type, level }: { type: string; level: Level }) {
+function Avatar({ type, level, blink }: { type: string; level: Level; blink?: boolean }) {
   const { icon: I = ServerIcon, label = type } = HOST_TYPES[type] ?? {}
   return (
     <span title={t(label)} className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-raised text-fg2">
       <I className="size-[18px]" aria-hidden />
-      <span className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface ${levelBg[level]}`} aria-hidden />
+      <span className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface ${levelBg[level]} ${blinkOf(level, blink)}`} aria-hidden />
     </span>
   )
 }
@@ -411,9 +411,9 @@ function Bar({ pct, warn, crit, className = "" }: { pct?: number | null; warn?: 
 }
 
 /** A small tinted mark with an icon and a count. Its title says what it counts. */
-function Chip({ level, icon: I, label, to, children }: { level: Level; icon: Icon; label: string; to?: string; children?: React.ReactNode }) {
+function Chip({ level, icon: I, label, to, blink, children }: { level: Level; icon: Icon; label: string; to?: string; blink?: boolean; children?: React.ReactNode }) {
   const look = `inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs font-medium ${levelSoft[level]} ${levelText[level]}`
-  const body = <><I className="size-3.5" aria-hidden />{children}<span className="sr-only">{label}</span></>
+  const body = <><I className={`size-3.5 ${blinkOf(level, blink)}`} aria-hidden />{children}<span className="sr-only">{label}</span></>
   return to ? <Link to={to} title={label} className={`${look} hover:brightness-125`}>{body}</Link> : <span title={label} className={look}>{body}</span>
 }
 
@@ -427,7 +427,7 @@ function Flags({ h }: { h: any }) {
     <span className="flex flex-wrap items-center justify-end gap-1.5 @2xl:justify-start">
       {!h.installed ? <span className="text-xs text-fg3">{t(h.kind === "lxc" ? "Stopped" : "Waiting for install")}</span>
         : h.status === "off" ? <span className="text-xs font-medium text-off">{t("Offline")}</span>
-        : (level === "warn" || level === "crit") && <Chip level={level} icon={ExclamationTriangleIcon} label={h.issues?.map((i: any) => tn(i.message)).join("\n") || t(level === "crit" ? "Critical" : "Warning")}>{h.issues?.length || ""}</Chip>}
+        : (level === "warn" || level === "crit") && <Chip level={level} blink={hostTrouble(h)} icon={ExclamationTriangleIcon} label={h.issues?.map((i: any) => tn(i.message)).join("\n") || t(level === "crit" ? "Critical" : "Warning")}>{h.issues?.length || ""}</Chip>}
       {h.services_failed > 0 && <Chip level="crit" icon={XCircleIcon} to={`/services?host=${h.id}`} label={t("{n} failed", { n: h.services_failed })}>{h.services_failed}</Chip>}
       {h.updates > 0 && <Chip level={h.security ? "crit" : "info"} icon={ArrowUpIcon} to="/updates" label={h.security ? t("{n} security fixes", { n: h.security }) : t("Pending updates")}>{h.updates}</Chip>}
       {h.reboot_required && <Chip level="warn" icon={ArrowPathIcon} label={t("Restart needed")} />}
@@ -457,7 +457,7 @@ function HostRow({ r, last, all, th, open, onToggle, onSaved }: { r: TreeRow; la
       {r.depth > 0 && <Guide depth={r.depth} last={last} />}
       <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: r.depth * 64 }}>
         {r.hasChildren && <button type="button" aria-label={t("Toggle children")} aria-expanded={open} className="flex size-5 shrink-0 items-center justify-center text-fg3 hover:text-fg" onClick={onToggle}><ChevronRightIcon className={`size-4 ${open ? "rotate-90" : ""}`} aria-hidden /></button>}
-        <Avatar type={type} level={linkLevel(h)} />
+        <Avatar type={type} level={linkLevel(h)} blink={h.status === "off" && hostTrouble(h)} />
         <div className="min-w-0 flex-1">
           <HostName h={h} onSaved={onSaved} badge={<PveId ct={type !== "vm"} id={pveIdOf(h, all.find((p) => p.id === h.parent))} />} className={`font-medium ${r.depth === 0 && r.hasChildren ? "text-[15px]" : ""}`} />
           <p className="truncate text-xs text-fg3">{dots([t(HOST_TYPES[type]?.label ?? h.kind), h.os && <OsText os={h.os} name={osName(h.os)} />, h.hostname && h.hostname !== h.name && h.hostname])}</p>
@@ -548,7 +548,7 @@ function HostCard({ h, all, th, onTag }: { h: any; all: any[]; th: any; onTag: (
   return (
     <li className="flex cursor-pointer flex-col gap-3 rounded-box border border-line bg-surface p-3 hover:border-accent" onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button")) navigate(`/hosts/${h.id}`) }}>
       <div className="flex items-center gap-2">
-        <span className={`size-2.5 shrink-0 rounded-full ${levelBg[linkLevel(h)]}`} aria-hidden />
+        <span className={`size-2.5 shrink-0 rounded-full ${levelBg[hostLevel(h.status)]} ${blinkOf(hostLevel(h.status), hostTrouble(h))}`} aria-hidden />
         <HostIcon type={hostType(h, all)} />
         <Link to={`/hosts/${h.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent">{h.name}</Link>
         <DistroIcon os={h.os} className="size-4 text-fg3" />

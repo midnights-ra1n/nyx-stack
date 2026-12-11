@@ -397,10 +397,13 @@ containers too.
 **Map** draws the whole homelab as cards around one hub, updated at the refresh rate of
 the interface. Top-level hosts and probes are shared between the left and the right of
 the hub so that both columns stay short; a Proxmox or physical server has its VMs and
-containers in the next column out. Each card shows the icon of its type, tinted by kind as on
-the manager's map (servers, guests, VPS and the Internet, probes), its name, its address in
-a monospace font (or a probe's target), its figures (CPU, memory and temperature of a host,
-response time of a probe, or "Offline") and a dot in the colour of its state. A host that
+containers in the next column out. More than four siblings without guests take two staggered
+columns, which keeps the map short enough to read. Each card shows the icon of its type, tinted
+by kind as on the manager's map (servers, guests, VPS and the Internet, probes), its name, its
+address in a monospace font (or a probe's target) and a dot in the colour of its state. Below,
+a host has bars for its CPU, memory and fullest disk, coloured past your thresholds, and a probe
+its latest checks and response time. A card in trouble says what is wrong in place of its
+address, the most serious first; an offline host says when it was last seen. A host that
 runs others sits in a frame with everything it runs, so a Proxmox server and its guests, or
 the Internet and the hosts outside, read as one block. Public pages show no figures.
 
@@ -414,15 +417,19 @@ Cards are tied to their parent by connectors: a cable that leaves the side of on
 facing the other, with a port at each end. While a host is up, dots run along its
 connector from the parent to the child, in the colour of its state and faster on a
 warning, faster still on a critical state; an offline host has a dashed connector with
-nothing running. A probe's connector carries its response time. A critical card pulses,
-and the hub, which takes the worst state (a stopped guest counting as a warning),
+nothing running. The hub, which takes the worst state (a stopped guest counting as a warning),
 breathes in its colour. On load, the cards come in ring after ring from the hub, each
 connector drawing itself first. With reduced motion set in the system, nothing moves.
+
+**Blink on trouble**, at the top of the page and on by default, makes cards blink: slowly on a
+warning or an offline host, twice as fast on a critical state. The state of the same hosts blinks
+in the list of hosts and on the overview. Muted hosts and hosts whose agent never reported do not
+blink. The choice is kept in this browser; wall displays have [their own](status-pages.md).
 
 Three views switch at the top right of the map: the **map** itself, a **tree** (each Proxmox host
 with its VMs and containers under it) and **by type**, one card per kind of device with the
 worst state in its header. Status pages show the same switch to their visitors; a wall
-display stays on the map.
+display stays on the map. On a phone, the page opens on the tree.
 
 - Scroll or pinch to zoom, and drag the background to move around. The buttons at the
   top left zoom in, zoom out, fit the whole map and go full screen; with the map
@@ -430,14 +437,15 @@ display stays on the map.
   page: zoom there with the buttons or two fingers.
 - **Find on the map** outlines the nodes whose name or details hold every word typed
   and fades the rest; Enter centres the first one.
-- Hover or focus a card for its address, CPU, memory and temperature, or its target and
-  latency for a probe, shown at the bottom right. Its hosts above it and its guests
+- Hover or focus a card for everything known of it: what is wrong, address, CPU, memory, disk,
+  temperature, network, containers, uptime, pending updates and system, or the target, latency,
+  90-day uptime and certificate of a probe. Its hosts above it and its guests
   below it stay lit, their connectors turn orange and run twice as fast, and the rest
   fades.
 - Click a node, or press Enter on it, to open its page. Guests that are watched from
   Proxmox without a host of their own have no page.
 - Drag a card to place it. Places are saved on the monitor, so every browser sees the
-  same map. New cards find a free row beside the hub, and **Reset layout** forgets all
+  same map. The view holds still while you drag; **Fit to view** frames everything again. New cards find a free row beside the hub, and **Reset layout** forgets all
   places. Places saved on the earlier round map are kept: press **Reset layout** once
   to put every card in its column.
 
