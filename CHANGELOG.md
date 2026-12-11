@@ -3,10 +3,27 @@
 What users notice in each stable release. Files and betas are on the
 [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
-## Unreleased
+## 1.5.0 (2026-12-11)
+
+**Coming from 1.4.2 or older, packages only:** the **Update** button of these versions cannot
+install this one, as the server packages became one. Run the
+[installer](docs/deployment.md#coming-from-142-or-older) once. It saves the databases, and
+keeps data and settings. Docker installs and agents have nothing to do.
 
 ### Added
 
+- Interactive installer for the servers, which ends with the address to open.
+- Read-only accounts, and an audit log of every change and sign-in.
+- Probes: TCP port, a text that a website must hold, and heartbeats for backups and cron jobs.
+  A heartbeat can fill the date of the last backup in the manager.
+- Pools (ZFS, mdadm, Btrfs), and NVIDIA and AMD graphics cards.
+- [UPSes](docs/integrations.md#ups-eaton-apc-and-others): Eaton, APC and others, on a host through
+  NUT or apcupsd, or on the network through NUT, apcupsd or their SNMP card. NUT is read over TLS
+  when the server offers it. Nyx can shut hosts down before the battery is empty, off by default.
+- A warning when a disk will be full within 7 days.
+- Newer versions of the images that containers run. Off by default.
+- Hosts and probes kept out of alerts for a chosen time.
+- Releases are signed, and the servers refuse one that is not.
 - Power over time: the draw of the plugs as lines, from an hour to a year, on **Power use**, on the
   overview's card and as rows for your own charts.
 - More cards on both overviews, each shown once it has something to say. New ones: busiest hosts and
@@ -24,6 +41,13 @@ What users notice in each stable release. Files and betas are on the
 
 ### Changed
 
+- A usage or temperature alert closes after five minutes under its threshold. It used to wait
+  for three points under it, so 74.6 % kept a 75 % alert open for as long as it lasted.
+- One alert, not one per guest, when a server goes down with its guests.
+- A release holds about 25 files instead of 50: the server, the agent, the desktop app and the
+  Home Assistant integration. `nyx-server` replaces `nyx-base`, `nyx-monitor`, `nyx-manager`
+  and `nyx-db`. One macOS app serves Apple silicon and Intel, and `nyx-mcp` comes with the
+  desktop app.
 - **Package sources** is the same on Debian 12 (`sources.list`) and Debian 13 (`debian.sources`, with or
   without the mirror lists of cloud images): mirror, updates, backports and components as switches.
 - The Logs page groups lines by day, charts them over time, and filters on a click.
@@ -51,40 +75,7 @@ What users notice in each stable release. Files and betas are on the
 - Searches on maps and in the gallery ignore accents.
 - The bottom bar of the manager's network map was cut off by the edge of the screen.
 - Changes of package sources never reached the host. Update the agents along with the monitor.
-- `nyx-notify` was built with a Go release that has known flaws; builds now take the latest fixes.
 - The Debian mirror could show, and change, the address of a third party such as Tailscale.
-
-## 1.5.0 (2026-12-10)
-
-**Coming from 1.4.2 or older, packages only:** the **Update** button of these versions cannot
-install this one, as the server packages became one. Run the
-[installer](docs/deployment.md#coming-from-142-or-older) once. It saves the databases, and
-keeps data and settings. Docker installs and agents have nothing to do.
-
-### Added
-
-- Interactive installer for the servers, which ends with the address to open.
-- Read-only accounts, and an audit log of every change and sign-in.
-- Probes: TCP port, a text that a website must hold, and heartbeats for backups and cron jobs.
-  A heartbeat can fill the date of the last backup in the manager.
-- Pools (ZFS, mdadm, Btrfs), and NVIDIA and AMD graphics cards.
-- [UPSes](docs/integrations.md#ups-eaton-apc-and-others): Eaton, APC and others, on a host through
-  NUT or apcupsd, or on the network through NUT, apcupsd or their SNMP card. NUT is read over TLS
-  when the server offers it. Nyx can shut hosts down before the battery is empty, off by default.
-- A warning when a disk will be full within 7 days.
-- Newer versions of the images that containers run. Off by default.
-- Hosts and probes kept out of alerts for a chosen time.
-- Releases are signed, and the servers refuse one that is not.
-
-### Changed
-
-- A usage or temperature alert closes after five minutes under its threshold. It used to wait
-  for three points under it, so 74.6 % kept a 75 % alert open for as long as it lasted.
-- One alert, not one per guest, when a server goes down with its guests.
-- A release holds about 25 files instead of 50: the server, the agent, the desktop app and the
-  Home Assistant integration. `nyx-server` replaces `nyx-base`, `nyx-monitor`, `nyx-manager`
-  and `nyx-db`. One macOS app serves Apple silicon and Intel, and `nyx-mcp` comes with the
-  desktop app.
 
 ### Removed
 
@@ -95,6 +86,7 @@ keeps data and settings. Docker installs and agents have nothing to do.
 
 - Dependencies with known vulnerabilities updated (`serde_json`, `url`, `cookie`,
   `gorilla/websocket`), and looked for on every change and every week.
+- `nyx-notify` was built with a Go release that has known flaws; builds now take the latest fixes.
 
 ## 1.4.2 (2026-12-09)
 

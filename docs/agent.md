@@ -424,7 +424,7 @@ After writing, the agent refreshes the package index (`apt-get update` or
 key, every file is put back and the panel shows the error. A source that was
 already failing makes every change fail the same way: switch it off or fix it first, in one change.
 
-An agent of version 1.5 or older refuses these changes and does not read mirror lists: update it
+An agent older than 1.5.0 refuses these changes and does not read mirror lists: update it
 first.
 
 ## Files
