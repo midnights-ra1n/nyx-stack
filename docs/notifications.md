@@ -19,7 +19,8 @@ URL.
 | Ntfy | Server, topic, access token or user and password | `ntfy://ntfy.sh/topic?token=…` |
 | Gotify | Server, application token | `gotify://gotify.example.com/token` |
 | Telegram | Bot token, chats | `telegram://token@telegram?chats=@channel` |
-| Slack, Teams | The URL, from the Shoutrrr documentation | `slack://…`, `teams://…` |
+| Teams | The webhook URL of a Power Automate workflow. Microsoft retired the `webhook.office.com` ones | `teams://?host=https%3A%2F%2F…` |
+| Slack | The URL, from the Shoutrrr documentation | `slack://…` |
 
 **Other** takes any Shoutrrr URL. The URL stays visible under **Shoutrrr URL**, and editing
 it there fills the fields in again.

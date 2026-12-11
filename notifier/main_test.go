@@ -51,11 +51,14 @@ func TestRejectsBadInput(t *testing.T) {
 	}
 }
 
-// The options the server adds for richer messages must be ones Shoutrrr accepts.
-func TestAcceptsTheOptionsTheServerAdds(t *testing.T) {
+// What the forms build, with the options the server adds, must be ones Shoutrrr accepts.
+func TestAcceptsWhatNyxBuilds(t *testing.T) {
 	for _, u := range []string{
 		"discord://token@123?json=yes",
 		"telegram://123456:ABC-def@telegram?chats=@ops&parsemode=HTML",
+		"smtp://user:p%40ss%3Aw%2Frd@mail.example.com:587/?from=nyx%40example.com&to=a%40example.com%2Cb%40example.com&encryption=ExplicitTLS&usehtml=yes",
+		"ntfy://user:pass@ntfy.sh/homelab?token=tk_abc",
+		"teams://?host=https%3A%2F%2Fabc.environment.api.powerplatform.com%3A443%2Fpowerautomate%2Fautomations%2Fdirect%2Fworkflows%2F0123456789abcdef0123456789abcdef%2Ftriggers%2Fmanual%2Fpaths%2Finvoke%3Fapi-version%3D1%26sp%3D%252Ftriggers%252Fmanual%252Frun%26sv%3D1.0%26sig%3DaB-c_D",
 		"gotify://gotify.example.com/AzyoeNS.D4iJLVa?extras=%7B%22client%3A%3Adisplay%22%3A%7B%22contentType%22%3A%22text%2Fmarkdown%22%7D%7D",
 	} {
 		if _, err := shoutrrr.CreateSender(u); err != nil {

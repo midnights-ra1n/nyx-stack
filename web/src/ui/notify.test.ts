@@ -26,6 +26,15 @@ describe("service forms", () => {
     expect(service("telegram").parse(parseUrl(tg)!)).toEqual({ token: "123456:ABC-def", chats: "@ops" })
   })
 
+  it("wraps a Teams workflow address whole, and leaves out a retired one", () => {
+    const teams = SERVICES.find((s) => s.id === "teams")!
+    const hook = "https://abc.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/0123456789abcdef0123456789abcdef/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=aB-c_D"
+    const url = teams.build({ hook })
+    expect(url).toBe(`teams://?host=${encodeURIComponent(hook)}`)
+    expect(teams.parse(parseUrl(url)!)).toEqual({ hook })
+    expect(teams.parse(parseUrl("teams://group@tenant/altid/owner?host=org.webhook.office.com")!)).toEqual({ hook: "" })
+  })
+
   it("reads back an email account", () => {
     const url = service("smtp").build({ host: "mail.example.com", port: "587", user: "me", pass: "a&b", from: "nyx@example.com", to: "a@x.fr, b@x.fr" })
     expect(service("smtp").parse(parseUrl(url)!)).toMatchObject({ host: "mail.example.com", port: "587", pass: "a&b", to: "a@x.fr,b@x.fr" })

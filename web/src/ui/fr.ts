@@ -282,6 +282,7 @@ export const fr: Record<string, string> = {
   "Change the selected records": "Modifier les enregistrements sélectionnés",
   "Changed": "Modifié",
   "Channel": "Canal",
+  "From a Power Automate workflow that starts when a Teams webhook request is received. The former webhook.office.com addresses no longer work.": "Donnée par un workflow Power Automate qui démarre à la réception d'une requête webhook Teams. Les anciennes adresses webhook.office.com ne fonctionnent plus.",
   "Channel settings › Integrations › Webhooks › Copy URL.": "Paramètres du salon › Intégrations › Webhooks › Copier l'URL.",
   "Channels": "Canaux",
   "Channels say where a message goes, rules say what and when.": "Les canaux disent où va un message, les règles disent quoi et quand.",

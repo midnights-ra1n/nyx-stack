@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - uses: actions/setup-go@v7
-        with: { go-version-file: notifier/go.mod, cache-dependency-path: notifier/go.sum }
+        with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: notifier/go.sum }
       - run: make web notifier pocketbase ARCH=${{ matrix.arch }}
       # Run by hand in Alpine: JavaScript actions cannot run in Alpine containers on arm64 runners.
       - run: >-
@@ -184,7 +184,7 @@ jobs:
         with: { name: dist-arm64, path: dist/linux-arm64 }
       - run: chmod +x dist/linux-*/* # artifacts lose the executable bit
       - uses: actions/setup-go@v7
-        with: { go-version: stable, cache: false }
+        with: { go-version: stable, check-latest: true, cache: false }
       - run: make packages ARCH=amd64 VERSION="$VERSION" && make packages ARCH=arm64 VERSION="$VERSION"
       # Monitors with beta agents on take these from the release.
       - run: |

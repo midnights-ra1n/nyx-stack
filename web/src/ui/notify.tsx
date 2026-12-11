@@ -102,7 +102,12 @@ export const SERVICES: Service[] = [
     parse: (u) => ({ token: u.pass ? `${u.user}:${u.pass}` : u.user, chats: u.query.get("chats") ?? "" }),
   },
   { id: "slack", label: "Slack", fields: [], build: () => "slack://xoxb:token@channel", parse: () => ({}) },
-  { id: "teams", label: "Teams", fields: [], build: () => "teams://group@tenant/altid/groupowner?host=org.webhook.office.com", parse: () => ({}) },
+  {
+    id: "teams", label: "Teams",
+    fields: [{ key: "hook", label: "Webhook URL", placeholder: "https://….environment.api.powerplatform.com/…", hint: "From a Power Automate workflow that starts when a Teams webhook request is received. The former webhook.office.com addresses no longer work." }],
+    build: (v) => `teams://${query({ host: v.hook })}`,
+    parse: (u) => ({ hook: /^https:/i.exec(u.query.get("host") ?? "") ? u.query.get("host")! : "" }),
+  },
 ]
 const OTHER = "other"
 
