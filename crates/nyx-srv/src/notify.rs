@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Datelike, Duration, Local, TimeZone, Timelike, Utc};
-use minijinja::{context, Environment};
+use minijinja::{context, value::Serde, Environment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{process::Stdio, sync::Arc};
@@ -480,7 +480,7 @@ pub fn render(title_tpl: &str, body_tpl: &str, html: bool, lang: &str, events: &
     hosts.sort_unstable();
     hosts.dedup();
     let summary = summary(lang, &SEVERITIES.map(count));
-    let ctx = context! { events, count => events.len(), icon => severity_icon(worst), worst, summary, crit => count("crit"), warn => count("warn"), hosts, lang };
+    let ctx = context! { events => Serde(&events), count => events.len(), icon => severity_icon(worst), worst, summary, crit => count("crit"), warn => count("warn"), hosts => Serde(&hosts), lang };
     let (default_title, default_body) = design_templates(&Value::Null, lang);
     let title_tpl = if title_tpl.is_empty() { &default_title } else { title_tpl };
     let body_tpl = if body_tpl.is_empty() { &default_body } else { body_tpl };

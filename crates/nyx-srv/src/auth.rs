@@ -586,6 +586,16 @@ mod tests {
         assert!(l.blocked("a") && !l.blocked("b"));
     }
 
+    /// As saved by webauthn-rs 0.5: a change of format would lock people out of their account,
+    /// and `user_passkeys` skips what it cannot read.
+    #[test]
+    fn passkeys_already_saved_stay_readable() {
+        let saved = r#"{"cred":{"cred_id":"uZcVDBVS68E_MtAgeQpElJxldF_6cY9sSvbWqx_qRh8wiu42lyRBRmh5yFeD_r9k130dMbFHBHI9RTFgdJQIzQ","cred":{"type_":"ES256","key":{"EC_EC2":{"curve":"SECP256R1","x":"wn5_bfwXgxX8Bt9jLP6MG-YRXgWFHGgpkEWrlaEayPM","y":"j3u3nBiyFfh1n6JFqzS8_Bo7Bi9nXBM6dWf5ANsIX8Q"}}},"counter":2,"transports":null,"user_verified":true,"backup_eligible":true,"backup_state":true,"registration_policy":"required","extensions":{"cred_protect":"Ignored","hmac_create_secret":"NotRequested","appid":"NotRequested","cred_props":"Ignored"},"attestation":{"data":"None","metadata":"None"},"attestation_format":"none"}}"#;
+        let key: Passkey = serde_json::from_str(saved).unwrap();
+        assert_eq!(serde_json::to_value(&key).unwrap(), serde_json::from_str::<Value>(saved).unwrap());
+        assert!(build_webauthn("https://nyx.lan").unwrap().start_passkey_authentication(&[key]).is_ok());
+    }
+
     #[test]
     fn passkeys_need_https() {
         assert!(build_webauthn("http://nyx.lan").is_none());

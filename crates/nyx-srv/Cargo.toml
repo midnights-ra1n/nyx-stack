@@ -12,16 +12,15 @@ serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 axum = "0.8"
-axum-server = { version = "0.8", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 tokio = { version = "1", features = ["macros", "rt", "time", "net", "process", "io-util", "sync"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "multipart"] }
 rust-embed = "8"
-minijinja = "2"
+minijinja = { version = "3", features = ["serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
-getrandom = "0.3"
+getrandom = "0.4"
 url = "2"
-webauthn-rs = "0.5"
-openssl = { version = "0.10", features = ["vendored"] }
+webauthn-rs = "0.6"
 mime_guess = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }

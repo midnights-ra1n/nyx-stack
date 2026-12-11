@@ -1,6 +1,6 @@
 # Development
 
-You need Rust stable, Go, Node.js 22 with pnpm, Perl (for vendored OpenSSL) and a
+You need Rust stable, Go, Node.js 22 with pnpm, Perl (a test builds OpenSSL) and a
 PocketBase binary.
 
 ```sh

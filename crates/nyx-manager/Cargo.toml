@@ -6,7 +6,7 @@ license.workspace = true
 description = "Nyx management server"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 nyx-proto.workspace = true
 nyx-srv.workspace = true
 serde.workspace = true
@@ -18,6 +18,6 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "que
 rust-embed = "8"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ipnet = "2"
-roxmltree = "0.20"
+roxmltree = "0.21"
 surge-ping = "0.9"
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }

@@ -30,6 +30,12 @@ What users notice in each stable release. Files and betas are on the
 - Wide screens, on the manager too: record forms, prices, costs, the journal and the settings use
   several columns, and the calendar fills the height.
 - Docker images are based on Alpine 3.25.
+- Teams channels take the webhook URL of a Power Automate workflow. Microsoft retired the
+  `webhook.office.com` addresses, and channels that still use one now report an error.
+- From Shoutrrr 0.26: `@everyone` in a Discord template no longer pings anyone, and Gotify needs an
+  application token, not a client one.
+- A custom template that prints a whole list, such as `{{ hosts }}`, shows it in single quotes.
+- The servers no longer contain OpenSSL: passkeys work without it.
 - The monitoring map is shorter: many guests or probes side by side take two columns. On a phone it
   opens on the tree.
 - Wide screens: pages of cards get more columns, four on 3440 x 1440. A page you arranged keeps your
@@ -45,6 +51,7 @@ What users notice in each stable release. Files and betas are on the
 - Searches on maps and in the gallery ignore accents.
 - The bottom bar of the manager's network map was cut off by the edge of the screen.
 - Changes of package sources never reached the host. Update the agents along with the monitor.
+- `nyx-notify` was built with a Go release that has known flaws; builds now take the latest fixes.
 - The Debian mirror could show, and change, the address of a third party such as Tailscale.
 
 ## 1.5.0 (2026-12-10)

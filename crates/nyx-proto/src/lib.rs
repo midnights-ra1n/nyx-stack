@@ -7,7 +7,7 @@
 pub mod relay;
 pub mod ups;
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -714,6 +714,13 @@ mod tests {
         let mut none = c("", "anywhere");
         none.normalize();
         assert!(none.check().is_err(), "a rule for anyone still needs a port");
+    }
+
+    /// The value comes from another implementation: agents and monitors of different versions
+    /// have to agree on it.
+    #[test]
+    fn a_signature_is_the_same_in_every_version() {
+        assert_eq!(sign("key", 1_700_000_000, br#"{"a":1}"#), "7dc68f1fe9aa8c63d99279b53d79e882f2f55678c9409f6ab90045362e15848d");
     }
 
     #[test]

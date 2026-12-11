@@ -20,14 +20,14 @@ links. The full dependency lists are in `Cargo.lock`, `web/pnpm-lock.yaml` and
 
 ## Every licence in the tree
 
-Checked against all 380 Rust crates in the build, the 15 Go modules of `nyx-notify`
+Checked against all 444 Rust crates in the build, the 15 Go modules of `nyx-notify`
 and the web dependencies.
 
 | Licence | Components | With GPL 3 |
 | --- | --- | --- |
 | MIT, BSD, ISC, Zlib, Unlicense | Most of the tree, and all of `nyx-notify` | Compatible |
-| Apache-2.0 | `ring`, `aws-lc-rs`, `aws-lc-sys`, `openssl` and the vendored OpenSSL 3, `minijinja`, `memo-map`, `moka`, `sync_wrapper` | Compatible with version 3, not with version 2 alone |
-| MPL-2.0 | `webauthn-rs` and its companion crates, `base64urlsafedata` | Compatible, none of them opts out |
+| Apache-2.0 | `ring`, `aws-lc-rs`, `aws-lc-sys`, `minijinja`, `flagset`, `sync_wrapper`, `target-lexicon` | Compatible with version 3, not with version 2 alone |
+| MPL-2.0 | `webauthn-rs` and its companion crates, `crypto-glue`, `option-ext` | Compatible, none of them opts out |
 | Unicode-3.0 | ICU and Unicode data crates | Compatible |
 | CDLA-Permissive-2.0 | `webpki-roots`, `webpki-root-certs` (data) | Compatible |
 | EPL-2.0 with EDL-1.0 | `paho.golang`, in `nyx-notify` | Used under the BSD-style EDL-1.0 |
