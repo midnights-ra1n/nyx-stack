@@ -72,3 +72,5 @@ jobs:
       - run: cd desktop/src-tauri && cargo audit
       - run: cd notifier && go run golang.org/x/vuln/cmd/govulncheck@latest -tags goolm ./...
       - run: cd web && pnpm audit --prod
+      # Only build tools there, so `--prod` would see nothing.
+      - run: cd relay && pnpm audit --audit-level high
