@@ -3,6 +3,19 @@
 What users notice in each stable release. Files and betas are on the
 [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
+## Unreleased
+
+### Added
+
+- Power over time: the draw of the plugs as lines, from an hour to a year, on **Power use**, on the
+  overview's card and as rows for your own charts.
+
+### Fixed
+
+- Dragging a device past the edge of the network map zoomed the map out and threw the device far
+  away, sometimes leaving an empty map. The view now holds still, and devices already lost come
+  back near the others.
+
 ## 1.5.0 (2026-12-10)
 
 **Coming from 1.4.2 or older, packages only:** the **Update** button of these versions cannot

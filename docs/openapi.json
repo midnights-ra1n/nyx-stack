@@ -2468,6 +2468,34 @@
         }
       }
     },
+    "/api/integrations/power/series": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "What the plugs drew over ?range= (1h, 24h, 7d, 30d, 90d, 180d, 365d), in watts",
+        "description": "What the plugs drew over ?range= (1h, 24h, 7d, 30d, 90d, 180d, 365d), in watts: {\"total\": [{\"t\", \"v\"}], \"plugs\": {plug: [{\"t\", \"v\"}]}}. One point every 5 minutes up to a day, 30 minutes up to a week, an hour or more beyond\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/ups": {
       "get": {
         "tags": [

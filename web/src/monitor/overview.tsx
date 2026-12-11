@@ -14,6 +14,7 @@ import { HostIcon, hostType } from "./hosts"
 import { averages, GroupsModal, inScope, scopeOptions } from "./groups"
 import { combine, type Metric, pointsOf, slotFor } from "./metrics"
 import { RecentLogRows, RecentLogs } from "./logs"
+import { PowerHistory } from "./power"
 import { StoragePanel } from "./storage-tree"
 import { PipelineList } from "../ui/pipelines"
 import { TempoTiles } from "../ui/tempo"
@@ -32,7 +33,7 @@ const KINDS: Record<string, CardKind> = {
   },
   pipelines: { label: "Pipelines", icon: CommandLineIcon, hint: "State of the latest CI/CD run of each repository.", body: () => <PipelineRows /> },
   containers: { label: "Stopped containers", icon: CubeIcon, hint: "Docker containers that are not running, and their host.", body: () => <StoppedList /> },
-  power: { label: "Power use", icon: BoltIcon, hint: "Total draw of the plugs, from Meross or Home Assistant.", body: () => <PowerCard /> },
+  power: { label: "Power use", icon: BoltIcon, hint: "Total draw of the plugs and its history over the period, from Meross or Home Assistant.", body: (_, ctx) => <PowerCard range={ctx?.range ?? "24h"} /> },
   tempo: { label: "EDF Tempo", icon: BoltIcon, hint: "Today's colour, tomorrow's, and the days left this season.", body: () => <TempoCard /> },
   disks: { label: "Disk health", icon: CircleStackIcon, hint: "SMART health, temperature and remaining life of the disks.", body: () => <DiskAttention /> },
   logs: { label: "Recent logs", icon: DocumentTextIcon, hint: "The latest warnings and errors the agents sent.", flush: true, body: () => <RecentLogRows /> },
@@ -147,7 +148,7 @@ function PipelinesPanel({ edit }: { edit: any }) {
   )
 }
 
-function PowerCard() {
+function PowerCard({ range }: { range: string }) {
   const { data } = useApi<any>("/api/integrations/power", { every: 5000 })
   const hours = useApi<PowerHours>("/api/integrations/power/hours")
   const all = totals(hours.data)
@@ -160,6 +161,7 @@ function PowerCard() {
         <Stat label="This week" value={kwh(all.week)} />
         <Stat label="This month" value={kwh(all.month)} />
       </div>
+      <PowerHistory range={range} compact />
       <p className="text-xs text-fg3">{t("{n} plugs", { n: data?.plugs?.length ?? 0 })}</p>
     </div>
   )
@@ -275,7 +277,7 @@ export function Overview() {
     { id: "storage", title: "Storage", render: (edit: any) => <StoragePanel edit={edit} hosts={visible} allHosts={hosts.data ?? []} storage={o?.storage ?? []} th={th} /> },
     { id: "power", title: "Power use", render: (edit: any) => (
       <Panel title={t("Power use")} edit={edit} actions={[{ label: "Open power use", onClick: () => navigate("/power") }]}>
-        <PowerCard />
+        <PowerCard range={range} />
       </Panel>
     ) },
     { id: "tempo", title: "EDF Tempo", render: (edit: any) => <TempoPanel edit={edit} tempo={tempo.data} error={tempo.error} /> },

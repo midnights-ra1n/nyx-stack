@@ -1,8 +1,9 @@
-import type { ReactNode } from "react"
-import { Empty, ErrorNote, Panel, Table, Td } from "../ui/components"
+import { type ReactNode, useState } from "react"
+import { Empty, ErrorNote, Panel, RangeSelect, Skeleton, Table, Td, TimeSeries } from "../ui/components"
 import { type PowerHours, today, totals } from "../ui/energy"
 import { lang, t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
+import { niceMax } from "../ui/nextdns"
 import { UpsPanel } from "./hardware"
 import { Link, PageHeader, Section } from "../ui/shell"
 import { TempoTiles } from "../ui/tempo"
@@ -13,6 +14,24 @@ const num = (v: number) => (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.t
 const LIVE_MS = 5000
 /** The colour of a bar or a dot, and the name, of each Tempo colour. */
 const TEMPO: Record<string, [string, string]> = { BLUE: ["bg-info", "Blue"], WHITE: ["bg-fg2", "White"], RED: ["bg-crit", "Red"] }
+
+const watts = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(2)} kW` : `${v.toFixed(0)} W`)
+interface Draw { t: number; v: number }
+/** Lines a chart can hold and still be read: the total and the plugs that draw the most. */
+const MAX_LINES = 8
+
+/** What the plugs drew over the period, in watts: all of them together, then each one. `compact` keeps the total alone. */
+export function PowerHistory({ range, compact }: { range: string; compact?: boolean }) {
+  const { data, error } = useApi<{ total: Draw[]; plugs: Record<string, Draw[]> }>(`/api/integrations/power/series?range=${range}`)
+  if (error) return <ErrorNote>{error}</ErrorNote>
+  if (!data) return <Skeleton />
+  const mean = (p: Draw[]) => p.reduce((a, x) => a + x.v, 0) / p.length
+  const plugs = Object.entries(data.plugs).filter(([, p]) => p.length).sort(([, a], [, b]) => mean(b) - mean(a))
+  const several = !compact && plugs.length > 1
+  const lines: [string, Draw[]][] = several ? [[t("Total"), data.total], ...plugs.slice(0, MAX_LINES - 1)] : [[plugs.length === 1 ? plugs[0][0] : t("Total"), data.total]]
+  return <TimeSeries compact={compact} fill={!several} format={watts} max={niceMax(Math.max(10, ...data.total.map((p) => p.v)))}
+    series={lines.map(([name, values], i) => ({ name, values, color: `var(--color-s${i + 1})` }))} />
+}
 
 /** A figure meant to be read from across the room. */
 function Big({ label, value, unit, sub }: { label: string; value: string; unit: string; sub?: ReactNode }) {
@@ -31,6 +50,7 @@ function Big({ label, value, unit, sub }: { label: string; value: string; unit: 
  * the energy of each day over the last month.
  */
 export function Power() {
+  const [range, setRange] = useState("24h")
   const live = useApi<any>("/api/integrations/power", { every: LIVE_MS })
   const hist = useApi<PowerHours>("/api/integrations/power/hours")
   const days = useApi<{ day: string; hp: number; hc: number }[]>("/api/integrations/power/days", { poll: false })
@@ -51,7 +71,7 @@ export function Power() {
   const label = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(lang, { weekday: "short", day: "numeric", month: "short" })
   const colour = (d: string) => TEMPO[colours[d]]
   return <>
-    <PageHeader title={t("Power use")} subtitle={t("{n} plugs", { n: plugs.length })} onRefresh={() => { live.reload(); hist.reload(); days.reload(); ups.reload() }} />
+    <PageHeader title={t("Power use")} subtitle={t("{n} plugs", { n: plugs.length })} actions={<RangeSelect value={range} onChange={setRange} />} onRefresh={() => { live.reload(); hist.reload(); days.reload(); ups.reload() }} />
     <Section>
       <ErrorNote>{live.error || hist.error}</ErrorNote>
       {problems.map((p) => <ErrorNote key={p.name}>{`${p.name}: ${p.message}`}</ErrorNote>)}
@@ -62,6 +82,7 @@ export function Power() {
         <Big label="This month" value={num(all.month)} unit="kWh" sub={t("since the 1st")} />
       </div>
       {tempo.data?.configured && <TempoTiles tempo={tempo.data} className="auto-rows-[112px]" />}
+      <Panel title={t("Power over time")}><PowerHistory range={range} /></Panel>
       <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
         <Panel title={t("Today, hour by hour")}>
           <div className="flex h-40 items-end gap-1" role="img" aria-label={t("kWh per hour today")}>
@@ -87,6 +108,8 @@ export function Power() {
           </>}
         </Panel>
       </div>
+      {/* Side by side on a wide screen, where full-width tables would be mostly empty. */}
+      <div className="grid items-start gap-4 min-[1900px]:grid-cols-2">
       {month.length > 0 && (
         <Panel title={t("Daily history")} flush>
           <Table head={["Day", "Tempo", "Peak hours", "Off-peak hours", "Total"]}>
@@ -100,6 +123,7 @@ export function Power() {
           </Table>
         </Panel>
       )}
+      <div className="flex min-w-0 flex-col gap-4">
       <Panel title={t("Plugs")} flush loading={!live.data && !live.error}>
         {plugs.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No plug yet. Sign in to Meross in Settings, Integrations, or send readings from Home Assistant.")} <Link to="/settings" className="text-accent">{t("Settings")}</Link></Empty></div> : (
           <Table head={["Plug", "Now", "Voltage", "Current", "Today", "This week", "This month"]}>
@@ -119,6 +143,8 @@ export function Power() {
         )}
       </Panel>
       {!!ups.data?.length && <UpsPanel ups={ups.data} hosts />}
+      </div>
+      </div>
       <p className="text-xs text-fg3">{t("Costs are counted in the manager, under Costs, with the prices of your contract and the colours of EDF Tempo.")}</p>
     </Section>
   </>

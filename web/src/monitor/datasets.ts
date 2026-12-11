@@ -246,6 +246,12 @@ export const DATASETS: Dataset[] = [
     load: async () => (await get<{ plugs: Row[] }>("/api/integrations/power")).plugs,
   },
   {
+    id: "power_series", label: "Power over time", hint: "What each plug drew, in watts, point by point over the period.", timed: true, name: "plug",
+    fields: [date("t", "Time"), text("plug", "Plug"), num("watts", "Power (W)")],
+    load: async (range) => Object.entries((await get<{ plugs: Record<string, { t: number; v: number }[]> }>(`/api/integrations/power/series?range=${range}`)).plugs)
+      .flatMap(([plug, points]) => points.map((p) => ({ t: p.t, plug, watts: p.v }))),
+  },
+  {
     id: "tempo", label: "EDF Tempo days left", hint: "Blue, white and red days left in the Tempo season, as RTE publishes them.", name: "colour",
     fields: [text("colour", "Colour"), num("left", "Days left"), num("quota", "Days in the season"), num("used", "Days used")],
     load: async () => {

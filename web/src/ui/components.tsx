@@ -332,11 +332,11 @@ export function Table({ head: raw, children, sort, onSort }: { head: ReactNode[]
 }
 
 export const Td = ({ children, className = "", mono, ...p }: { children?: ReactNode; className?: string; mono?: boolean } & React.TdHTMLAttributes<HTMLTableCellElement>) => (
-  <td {...p} className={`h-9 px-3 first:pl-4 ${mono ? "font-mono text-[13px] text-fg2" : ""} ${className}`}>{children}</td>
+  <td {...p} className={`h-9 px-3 py-1.5 first:pl-4 ${mono ? "font-mono text-[13px] text-fg2" : ""} ${className}`}>{children}</td>
 )
 
 export const StateCell = ({ level, label, ...p }: { level: Level; label?: string } & React.TdHTMLAttributes<HTMLTableCellElement>) => (
-  <td {...p} className="h-9 px-3"><Status cell level={level} label={label} /></td>
+  <td {...p} className="h-9 px-3 py-1.5"><Status cell level={level} label={label} /></td>
 )
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-2 text-fg3">{tx(children)}</p>

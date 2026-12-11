@@ -11,6 +11,7 @@ const API: Record<string, unknown> = {
     firewall: { backend: "ufw", rules: [{ action: "allow", port: "22", proto: "tcp" }], listening: [{ proto: "tcp", port: 8006, addr: "*", process: "pveproxy", docker: false }] },
   },
   "/api/probes": [{ id: "p", name: "dns", type: "dns", days: [100, null, 50] }],
+  "/api/integrations/power/series?range=24h": { total: [{ t: 300, v: 90 }], plugs: { Rack: [{ t: 300, v: 60 }], Desk: [{ t: 300, v: 30 }] } },
   "/api/integrations/tempo": { remaining: { blue: 280, white: 40, red: 22 } },
 }
 let DATASETS: Dataset[]
@@ -34,6 +35,9 @@ describe("monitor datasets", () => {
     const days = await load("probe_days")
     expect(days.map((d) => d.uptime)).toEqual([100, 50])
     expect(Math.round(((days[1].day as number) - (days[0].day as number)) / 864e5)).toBe(2)
+  })
+  it("lay the plugs' history out as one row per plug and instant", async () => {
+    expect(await load("power_series")).toEqual([{ t: 300, plug: "Rack", watts: 60 }, { t: 300, plug: "Desk", watts: 30 }])
   })
   it("count Tempo days used against the season's quotas", async () => {
     expect(await load("tempo")).toEqual([

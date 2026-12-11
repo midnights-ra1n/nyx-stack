@@ -3,10 +3,11 @@
 
 use crate::state::App;
 use anyhow::Context;
-use axum::{extract::State, routing::{get, post}, Json, Router};
+use axum::{extract::{Query, State}, routing::{get, post}, Json, Router};
 use chrono::{DateTime, Datelike, Days, NaiveDate, TimeDelta, Timelike, Utc};
 use md5::{Digest, Md5};
 use nyx_srv::{auth::Session, notify, random_hex, ApiError, ApiResult};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap}, sync::Arc, time::{Duration, Instant}};
 
@@ -460,6 +461,46 @@ pub async fn power_hours(app: &App) -> anyhow::Result<Value> {
     Ok(json!({"hours": hours, "pending": pending, "now": now}))
 }
 
+/// The mean draw of each plug per slot of `step` seconds, `plug → unix start of the slot → W`.
+/// A merged row weighs as many samples as it stands for.
+fn power_slots(rows: impl IntoIterator<Item = (String, DateTime<Utc>, f64, f64)>, step: i64) -> BTreeMap<String, BTreeMap<i64, f64>> {
+    let mut sums: BTreeMap<String, BTreeMap<i64, (f64, f64)>> = BTreeMap::new();
+    for (plug, t, watts, n) in rows {
+        let s = sums.entry(plug).or_default().entry(t.timestamp().div_euclid(step) * step).or_default();
+        *s = (s.0 + watts * n.max(1.0), s.1 + n.max(1.0));
+    }
+    sums.into_iter().map(|(plug, slots)| (plug, slots.into_iter().map(|(t, (sum, n))| (t, sum / n)).collect())).collect()
+}
+
+/// What the plugs drew over a range, in watts: each plug, and all of them together.
+async fn power_series(app: &App, hours: i64) -> anyhow::Result<Value> {
+    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Utc::now() - TimeDelta::hours(hours))));
+    let mut rows = vec![];
+    app.core.pb.each("power_samples", &filter, "t", "plug,t,watts,n", |r| {
+        let Some(t) = r["t"].as_str().and_then(|t| DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()) else { return };
+        rows.push((r["plug"].as_str().unwrap_or_default().to_string(), t.to_utc(), r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
+    }).await?;
+    // Samples are hourly past a week, so a longer range never asks for finer slots.
+    let step = if hours <= 24 { 300 } else if hours <= 168 { 1800 } else { (hours * 3600 / 360).max(3600) };
+    let plugs = power_slots(rows, step);
+    let mut total: BTreeMap<i64, f64> = BTreeMap::new();
+    for (t, w) in plugs.values().flatten() {
+        *total.entry(*t).or_default() += w;
+    }
+    let points = |m: &BTreeMap<i64, f64>| m.iter().map(|(t, v)| json!({"t": t, "v": v})).collect::<Vec<_>>();
+    Ok(json!({"total": points(&total), "plugs": plugs.iter().map(|(p, m)| (p.clone(), json!(points(m)))).collect::<serde_json::Map<_, _>>()}))
+}
+
+#[derive(Deserialize)]
+struct RangeQuery {
+    range: Option<String>,
+}
+
+async fn series(_: Session, State(app): State<Arc<App>>, Query(q): Query<RangeQuery>) -> ApiResult<Json<Value>> {
+    let hours = crate::api::range_hours(q.range.as_deref().unwrap_or("24h"))?;
+    power_series(&app, hours).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
+}
+
 async fn days(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     power_days(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
 }
@@ -485,6 +526,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/integrations/power", get(power))
         .route("/api/integrations/power/hours", get(hours))
         .route("/api/integrations/power/days", get(days))
+        .route("/api/integrations/power/series", get(series))
         .route("/api/integrations/meross/login", post(meross_login))
         .with_state(app)
 }
@@ -507,6 +549,15 @@ mod tests {
         assert_eq!(paris_midnight(d("2026-10-24")), "2026-10-24T00:00:00+02:00");
         assert_eq!(paris_midnight(d("2026-10-25")), "2026-10-25T00:00:00+01:00");
         assert_eq!(paris_midnight(d("2026-11-06")), "2026-11-06T00:00:00+01:00");
+    }
+
+    #[test]
+    fn power_slots_average_each_plug_by_the_samples_a_row_stands_for() {
+        let at = |s: i64| DateTime::from_timestamp(s, 0).unwrap();
+        let rows = [("a", 3600, 100.0, 0.0), ("a", 3900, 400.0, 2.0), ("a", 7200, 50.0, 12.0), ("b", 3600, 10.0, 0.0)];
+        let slots = power_slots(rows.map(|(p, t, w, n)| (p.to_string(), at(t), w, n)), 3600);
+        assert_eq!(slots["a"], BTreeMap::from([(3600, 300.0), (7200, 50.0)]));
+        assert_eq!(slots["b"], BTreeMap::from([(3600, 10.0)]));
     }
 
     #[test]

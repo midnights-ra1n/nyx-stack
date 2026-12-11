@@ -505,7 +505,7 @@ async fn rollups(app: &App, id: &str, since: chrono::DateTime<Utc>, until: Optio
     Ok(points)
 }
 
-fn range_hours(range: &str) -> ApiResult<i64> {
+pub fn range_hours(range: &str) -> ApiResult<i64> {
     match range {
         "1h" => Ok(1),
         "24h" => Ok(24),

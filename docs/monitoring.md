@@ -82,6 +82,7 @@ the period at the top of the page unless they set their own.
 | Log lines | Time, level, service, host and message of the warnings and errors kept in memory |
 | Pipelines, pipeline runs | Forge, repository, branch, state of the latest run and counts of successes and failures; or one row per recent run |
 | Power plugs | What each plug, from Meross or Home Assistant, draws now, with its voltage and current |
+| Power over time | What each plug drew, in watts, point by point over the period |
 | EDF Tempo days left | Days left, used and in the season for each colour |
 
 Pending updates, listening ports and firewall rules ask each host for its full record,
@@ -701,6 +702,8 @@ hide them. Alerts and the **Storage** page always cover every file system.
   it.
 - **Daily history**: each day of the last month, its colour, its kWh in peak and
   off-peak hours, and its total.
+- **Power over time**: a line for all the plugs together and one for each of the seven that
+  draw the most, over the period picked at the top of the page, from an hour to a year.
 - One row per plug: its draw, voltage and current now, and its kWh today, this week and
   this month. A plug that could not be read is named on top, with the reason.
 
