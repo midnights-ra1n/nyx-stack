@@ -29,6 +29,7 @@ What users notice in each stable release. Files and betas are on the
 - The Logs page groups lines by day, charts them over time, and filters on a click.
 - Wide screens, on the manager too: record forms, prices, costs, the journal and the settings use
   several columns, and the calendar fills the height.
+- Docker images are based on Alpine 3.25.
 - The monitoring map is shorter: many guests or probes side by side take two columns. On a phone it
   opens on the tree.
 - Wide screens: pages of cards get more columns, four on 3440 x 1440. A page you arranged keeps your

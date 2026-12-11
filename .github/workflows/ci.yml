@@ -11,12 +11,12 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with: { version: 12 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with: { go-version-file: notifier/go.mod, cache-dependency-path: notifier/go.sum }
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
@@ -29,7 +29,7 @@ jobs:
   desktop:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - uses: dtolnay/rust-toolchain@stable
       - run: cd desktop/src-tauri && cargo test
@@ -40,18 +40,20 @@ jobs:
   install:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with: { version: 12 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with: { go-version-file: notifier/go.mod, cache-dependency-path: notifier/go.sum }
       - uses: dtolnay/rust-toolchain@stable
       - run: make web notifier pocketbase bins ARCH=amd64
       # The package carries both agents: the same one twice is enough here.
       - run: mkdir -p dist/linux-arm64 && cp dist/linux-amd64/nyx-agent dist/linux-arm64/
       - run: make packages ARCH=amd64 VERSION=9.9.9
+      # Built, not run: these binaries are not the static ones of a release.
+      - run: for t in monitor manager db agent; do docker build -f packaging/docker/Dockerfile --target $t . || exit 1; done
       - run: sudo --preserve-env=GITHUB_STEP_SUMMARY sh packaging/install.ci.sh
 
   # Known vulnerabilities in what Nyx is built from. Also runs every Monday, as they are
@@ -61,10 +63,10 @@ jobs:
     if: github.ref_name != 'beta' && github.ref_name != 'stable'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version: stable, cache: false }
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { version: 12 }
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-audit }
