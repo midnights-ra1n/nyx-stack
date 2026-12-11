@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
     publicDir: resolve(__dirname, "public"),
     plugins: [react(), tailwind()],
     build: { outDir: resolve(__dirname, "dist", mode), emptyOutDir: true },
-    // /sim: the simulator's control API (dev/fake-agents.mjs), for the dev-only /dev page.
-    server: { proxy: { "/api": backend, "/sim": process.env.NYX_SIM ?? "http://127.0.0.1:8089" } },
+    // /sim/: the simulator's control API (dev/fake-agents.mjs), for the dev-only /dev page.
+    server: { proxy: { "/api": backend, "/sim/": process.env.NYX_SIM ?? "http://127.0.0.1:8089" } },
   }
 })

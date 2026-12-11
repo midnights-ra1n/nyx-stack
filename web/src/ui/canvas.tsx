@@ -31,6 +31,7 @@ export const matches = (query: string, ...text: (string | null | undefined)[]) =
  */
 export function usePanZoom(svg: RefObject<SVGSVGElement | null>, { enabled = true, wheel = true }: { enabled?: boolean; wheel?: boolean } = {}) {
   const [view, setView] = useState(FIT)
+  const [held, setHeld] = useState<string>()
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const start = useRef<{ view: View; pts: { x: number; y: number }[] } | null>(null)
   const moved = useRef(false)
@@ -82,19 +83,29 @@ export function usePanZoom(svg: RefObject<SVGSVGElement | null>, { enabled = tru
     // A finger lifted from a pinch keeps panning from where the view is now.
     start.current = pointers.current.size ? { view, pts: [...pointers.current.values()] } : null
   }
+  const fit = () => { setHeld(undefined); setView(FIT) }
   const zoomBy = (f: number) => { const c = center(); setView((v) => zoomed(v, c.x, c.y, f)) }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return
     if (e.key === "+" || e.key === "=") zoomBy(ZOOM_STEP)
     else if (e.key === "-") zoomBy(1 / ZOOM_STEP)
-    else if (e.key === "0") setView(FIT)
+    else if (e.key === "0") fit()
     else return
     e.preventDefault()
   }
   return {
     view, setView, zoomBy, onKeyDown,
     transform: `translate(${view.x} ${view.y}) scale(${view.k})`,
-    fit: () => setView(FIT),
+    fit,
+    /** The viewBox to draw with: the one that fits the drawing, until a drag holds it. */
+    frame: (fitting: string) => held ?? fitting,
+    /** Called as a drag starts: a frame that grew with the dragged card would zoom out under the pointer and throw the card ever further. Fit lets go of it. */
+    hold: () => setHeld((h) => h ?? svg.current?.getAttribute("viewBox") ?? undefined),
+    /** The pointer, kept on the canvas, so that nothing is dropped out of sight. */
+    inside: (e: { clientX: number; clientY: number }) => {
+      const r = svg.current!.getBoundingClientRect()
+      return { clientX: Math.min(r.right, Math.max(r.left, e.clientX)), clientY: Math.min(r.bottom, Math.max(r.top, e.clientY)) }
+    },
     /** Brings a drawing point to the middle, zoomed in enough to read it. */
     focus: (p: { x: number; y: number }) => setView(centered(p, center(), Math.max(view.k, 1.4))),
     /** True when the last gesture panned or pinched, so that a click is not also a click. */

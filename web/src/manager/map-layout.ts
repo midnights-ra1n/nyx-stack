@@ -73,6 +73,28 @@ export function separate<T extends { id: string; x: number; y: number }>(nodes: 
   return nodes.map((n) => moved.get(n.id)!)
 }
 
+/** Empty space allowed between two neighbours before the map counts as broken. */
+const MAX_GAP = 2000
+/**
+ * Brings back what lies absurdly far from the rest, such as a card an earlier version threw
+ * thousands of units away: drawn there, it shrinks the whole map to nothing. Only for
+ * drawing; moving the card saves its new place.
+ */
+export function gather<T extends { x: number; y: number }>(items: T[]): T[] {
+  const axis = (k: "x" | "y") => {
+    const at = new Map<T, number>()
+    let last = 0, cut = 0
+    for (const n of [...items].sort((a, b) => a[k] - b[k])) {
+      cut += Math.max(0, n[k] - last - MAX_GAP)
+      last = n[k]
+      at.set(n, n[k] - cut)
+    }
+    return at
+  }
+  const x = axis("x"), y = axis("y")
+  return items.map((n) => (x.get(n) === n.x && y.get(n) === n.y ? n : { ...n, x: x.get(n)!, y: y.get(n)! }))
+}
+
 /** Frame around a host and its guests, from where they actually are. */
 export function frame(host: { x: number; y: number }, kids: { x: number; y: number }[]) {
   const all = [host, ...kids]

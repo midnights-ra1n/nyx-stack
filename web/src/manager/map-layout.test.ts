@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { arrange, curve, flows, H, INDENT, liveOf, parents, rate, separate, TOP, treePath } from "./map-layout"
+import { arrange, curve, flows, gather, H, INDENT, liveOf, parents, rate, separate, TOP, treePath } from "./map-layout"
 
 const nodes = [
   { id: "r", name: "router", type: "router" },
@@ -30,6 +30,12 @@ describe("network map layout", () => {
     expect(at.b.x).toBe(at.p10.x + INDENT)
     expect(at.c.y).toBeGreaterThan(at.a.y)
     expect(Object.keys(at)).toHaveLength(nodes.length)
+  })
+
+  it("brings a card thrown far away back near the rest, and leaves a normal map alone", () => {
+    const map = [{ x: 0, y: 0 }, { x: 900, y: 300 }]
+    expect(gather(map)).toEqual(map)
+    expect(gather([...map, { x: 9e8, y: 300 }])).toEqual([...map, { x: 2900, y: 300 }])
   })
 
   it("lines the network gear up from the Internet down", () => {

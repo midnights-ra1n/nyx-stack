@@ -8,7 +8,7 @@ import { api, download, OLD_MONITOR, tooOld, useApi, useStored } from "../ui/lib
 import { ProxmoxIcon } from "../ui/brand-icons"
 import { Link, PageHeader } from "../ui/shell"
 import { ShareButton } from "./records"
-import { arrange, curve, type Flow, flows, frame, GEAR, H, type Live, liveOf, PAD, parents, rate, separate, treeMid, treePath, W } from "./map-layout"
+import { arrange, curve, type Flow, flows, frame, gather, GEAR, H, type Live, liveOf, PAD, parents, rate, separate, treeMid, treePath, W } from "./map-layout"
 import { DnsTopologyLoaded } from "./dns-topology"
 import { exportGif, exportImage, exportSvg } from "./map-image"
 
@@ -31,6 +31,8 @@ const fit = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 /** Made in the browser from the diagram as drawn: live traffic, states and the moving streams in the GIF. */
 const IMAGES = [["png", "PNG"], ["jpeg", "JPEG"], ["gif", "GIF"]] as const
 const FORMATS = [["svg", "SVG"], ["drawio", "draw.io"], ["mermaid", "Mermaid"], ["dot", "Graphviz"], ["json", "JSON"]]
+/** A zone wider than any map: sizes past it are mistakes. */
+const MAX_ZONE = 6000
 const snap = (v: number) => Math.round(v / 8) * 8 // on the 8 px grid, so cards line up
 
 /** Cables between network ports, one line per pair of devices on the map, unless a link already joins them. Same rule as the exports. */
@@ -125,8 +127,10 @@ export function NetworkMap() {
   }
   const dns = useApi<any>(dnsOn ? "/api/c/dns_records?perPage=500" : null, { poll: false })
   // Cards that landed on one another are drawn apart, so that none hides another.
-  const list: any[] = separate((nodes.data?.items ?? []).map((n: any) => ({ ...n, ...moved[n.id] })), drag.current?.id)
-  const areas: any[] = (zones.data?.items ?? []).map((z: any) => { const s = { ...z, ...shaped[z.id] }; return { ...s, w: s.w || 320, h: s.h || 200 } })
+  const saved: any[] = nodes.data?.items ?? []
+  const placed: any[] = gather([...saved, ...(zones.data?.items ?? [])])
+  const list: any[] = separate(placed.slice(0, saved.length).map((n: any) => ({ ...n, ...moved[n.id] })), drag.current?.id)
+  const areas: any[] = placed.slice(saved.length).map((z: any) => { const s = { ...z, ...shaped[z.id] }; return { ...s, w: Math.min(s.w || 320, MAX_ZONE), h: Math.min(s.h || 200, MAX_ZONE) } })
   const byId = Object.fromEntries(list.map((n) => [n.id, n]))
   // Kept on the VPN page, and drawn here when both ends are devices of this map.
   const nodeId = (name: string) => list.find((n) => n.name === name)?.id
@@ -204,7 +208,9 @@ export function NetworkMap() {
   }
 
   const down = (e: React.PointerEvent, n: any) => {
+    if (e.button !== 0) return
     e.stopPropagation()
+    zoom.hold()
     const p = toSvg(e)
     drag.current = { id: n.id, dx: p.x - n.x, dy: p.y - n.y, moved: false }
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -212,7 +218,7 @@ export function NetworkMap() {
   const move = (e: React.PointerEvent) => {
     if (wire) return setWire({ ...wire, ...toSvg(e) })
     if (!drag.current) return
-    const p = toSvg(e)
+    const p = toSvg(zoom.inside(e))
     const { id, dx, dy } = drag.current
     const next = { x: Math.max(0, snap(p.x - dx)), y: Math.max(0, snap(p.y - dy)) }
     if (!drag.current.moved && byId[id] && next.x === byId[id].x && next.y === byId[id].y) return
@@ -228,7 +234,9 @@ export function NetworkMap() {
   }
   // A zone moves by its label, with the devices in it, and grows by its corner.
   const grabZone = (e: React.PointerEvent, z: any, mode: "move" | "size") => {
+    if (e.button !== 0) return
     e.stopPropagation()
+    zoom.hold()
     const p = toSvg(e)
     zdrag.current = { id: z.id, mode, px: p.x, py: p.y, z, kids: mode === "move" ? inside(z, list) : [] }
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -237,7 +245,7 @@ export function NetworkMap() {
   const moveZone = (e: React.PointerEvent) => {
     const d = zdrag.current
     if (!d) return
-    const p = toSvg(e), dx = snap(p.x - d.px), dy = snap(p.y - d.py)
+    const p = toSvg(zoom.inside(e)), dx = snap(p.x - d.px), dy = snap(p.y - d.py)
     if (d.mode === "size") return setShaped((s) => ({ ...s, [d.id]: { x: d.z.x, y: d.z.y, w: Math.max(160, d.z.w + dx), h: Math.max(96, d.z.h + dy) } }))
     setShaped((s) => ({ ...s, [d.id]: { x: Math.max(0, d.z.x + dx), y: Math.max(0, d.z.y + dy), w: d.z.w, h: d.z.h } }))
     setMoved((m) => ({ ...m, ...Object.fromEntries(d.kids.map((n) => [n.id, { x: Math.max(0, n.x + dx), y: Math.max(0, n.y + dy) }])) }))
@@ -269,6 +277,7 @@ export function NetworkMap() {
     const changed = all.filter((n) => to[n.id] && (to[n.id].x !== n.x || to[n.id].y !== n.y))
     await Promise.all(changed.map((n) => api(`/api/c/map_nodes/${n.id}`, { method: "PATCH", body: to[n.id] })))
     setMoved({})
+    zoom.fit()
   }
   const arrangeAll = async () => {
     if (!await ask("Place every device again: network gear on top, each host with its guests under it, the rest below? Places you set by hand are replaced.", { action: "Arrange", danger: true })) return
@@ -371,8 +380,9 @@ export function NetworkMap() {
     <Button variant="danger" onClick={removeSelected}><TrashIcon className="size-5" aria-hidden />{t("Delete")}</Button>
   </> : null
 
+  const whole = `-16 -24 ${right + 32} ${bottom + 40}`
   const canvas = (
-    <svg ref={svg} viewBox={`-16 -24 ${right + 32} ${bottom + 40}`} tabIndex={0} className="size-full touch-none select-none outline-none cursor-grab active:cursor-grabbing"
+    <svg ref={svg} viewBox={zoom.frame(whole)} data-whole={whole} tabIndex={0} className="size-full touch-none select-none outline-none cursor-grab active:cursor-grabbing"
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); removeSelected() } else zoom.onKeyDown(e) }}
       onPointerDown={zoom.handlers.onPointerDown} onPointerMove={(e) => { zoom.handlers.onPointerMove(e); if (wire) move(e) }}
       onPointerUp={(e) => { zoom.handlers.onPointerUp(e); if (wire) endWire(e); else if (!zoom.moved() && (e.target as Element).hasAttribute("data-bg")) setSel(null) }} onPointerCancel={zoom.handlers.onPointerCancel}
@@ -387,12 +397,12 @@ export function NetworkMap() {
           return (
             <g key={z.id}>
               <rect data-bg x={z.x} y={z.y} width={z.w} height={z.h} rx={16} fill={c} fillOpacity={on ? 0.1 : 0.06} stroke={c} strokeOpacity={on ? 0.9 : 0.5} strokeDasharray="6 5" />
-              <g className="cursor-move" onPointerDown={(e) => grabZone(e, z, "move")} onPointerMove={moveZone} onPointerUp={dropZone}>
+              <g className="cursor-move" onPointerDown={(e) => grabZone(e, z, "move")} onPointerMove={moveZone} onPointerUp={dropZone} onPointerCancel={dropZone}>
                 <rect x={z.x + 12} y={z.y - 12} width={label.length * 7 + 22} height={24} rx={12} fill="var(--color-surface)" stroke={c} />
                 <text x={z.x + 23} y={z.y + 4} fill={c} className="text-xs font-medium">{label}</text>
               </g>
               <path d={`M${z.x + z.w - 4} ${z.y + z.h - 16}L${z.x + z.w - 4} ${z.y + z.h - 4}L${z.x + z.w - 16} ${z.y + z.h - 4}`} fill="none" stroke={c} strokeWidth={2} strokeLinecap="round" />
-              <rect x={z.x + z.w - 20} y={z.y + z.h - 20} width={20} height={20} fill="transparent" className="cursor-nwse-resize" onPointerDown={(e) => grabZone(e, z, "size")} onPointerMove={moveZone} onPointerUp={dropZone}><title>{t("Resize")}</title></rect>
+              <rect x={z.x + z.w - 20} y={z.y + z.h - 20} width={20} height={20} fill="transparent" className="cursor-nwse-resize" onPointerDown={(e) => grabZone(e, z, "size")} onPointerMove={moveZone} onPointerUp={dropZone} onPointerCancel={dropZone}><title>{t("Resize")}</title></rect>
             </g>
           )
         })}
@@ -436,7 +446,7 @@ export function NetworkMap() {
           const lv = live[n.id], moving = lv && lv.state !== "off" && lv.rx + lv.tx > 0
           const names = dnsNames(n.ip)
           return (
-            <g key={n.id} transform={`translate(${n.x} ${n.y})`} opacity={lit(n.id) ? 1 : 0.25} className="group cursor-grab touch-none transition-opacity" onPointerDown={(e) => down(e, n)} onPointerMove={move} onPointerUp={up}
+            <g key={n.id} transform={`translate(${n.x} ${n.y})`} opacity={lit(n.id) ? 1 : 0.25} className="group cursor-grab touch-none transition-opacity" onPointerDown={(e) => down(e, n)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
               onPointerEnter={() => !drag.current && !wire && setHover(n.id)} onPointerLeave={() => setHover(undefined)}>
               <title>{`${n.name}${n.ip ? ` · ${n.ip}` : ""}${n.type ? ` · ${t(TYPE_LABELS[n.type] ?? n.type)}` : ""}${lv ? ` · ${t(LIVE_LABEL[lv.state] ?? lv.state)}` : ""}${moving ? ` · ${t("received {rx}, sent {tx}", { rx: rate(lv.rx), tx: rate(lv.tx) })}` : ""}`}</title>
               {found?.includes(n.id) && <rect x={-5} y={-5} width={W + 10} height={H + 10} rx={13} fill="none" strokeWidth={2} strokeDasharray="5 4" className="stroke-accent" />}

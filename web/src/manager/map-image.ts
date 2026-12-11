@@ -61,7 +61,7 @@ export async function standalone(svg: SVGSVGElement, root: SVGGElement) {
   const inner = to[from.indexOf(root)] as SVGGElement
   inner.removeAttribute("transform")
   // Room around the map for the arcs over the top row and the zones' labels.
-  const [vx, vy, vw, vh] = svg.getAttribute("viewBox")!.split(/\s+/).map(Number)
+  const [vx, vy, vw, vh] = (svg.dataset.whole ?? svg.getAttribute("viewBox")!).split(/\s+/).map(Number)
   const [x, y, w, h] = [vx - MARGIN, vy - MARGIN, vw + 2 * MARGIN, vh + 2 * MARGIN]
   copy.setAttribute("viewBox", `${x} ${y} ${w} ${h}`)
   // The panel's colour: the first ancestor that has one, as the SVG itself is transparent.
