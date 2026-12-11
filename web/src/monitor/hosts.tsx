@@ -824,7 +824,12 @@ export function HostDetail({ id }: { id: string }) {
   if (!h) return <PageSkeleton />
 
   const send = async (body: any, msg: string) => {
-    try { await api(`/api/hosts/${id}/command`, { body }); setNote(t("{msg} Queued, it reaches the agent with its next report.", { msg: t(msg) })); reload() } catch (e) { setNote((e as Error).message) }
+    try {
+      const { id: queued } = await api<{ id: string }>(`/api/hosts/${id}/command`, { body })
+      setNote(t("{msg} Queued, it reaches the agent with its next report.", { msg: t(msg) }))
+      reload()
+      return queued
+    } catch (e) { setNote((e as Error).message) }
   }
   const remove = async () => {
     await api(`/api/hosts/${id}`, { method: "DELETE" })
@@ -894,7 +899,7 @@ export function HostDetail({ id }: { id: string }) {
         </Panel>
       )
     } },
-    { id: "logs", title: "Logs", absent: watched, render: (edit: any) => <HostLogs id={id} lines={h.logs} edit={edit} /> },
+    { id: "logs", title: "Logs", absent: watched, render: (edit: any) => <HostLogs id={id} name={h.name} lines={h.logs} reload={reload} edit={edit} /> },
     { id: "disks", title: "File systems", render: (edit: any) => (
       <Panel title={t("File systems")} flush edit={edit}>
         {h.disks?.length ? <FileSystems rows={h.disks.map((d: any) => ({ ...d, pct: (d.used / d.total) * 100 }))} /> : <div className="px-5 pb-5"><Empty>{t("No data yet.")}</Empty></div>}
@@ -944,7 +949,7 @@ export function HostDetail({ id }: { id: string }) {
       </Panel>
     ) },
     { id: "repos", title: "Package sources", absent: watched || !h.repos?.length, render: (edit: any) => (
-      <Panel title={t("Package sources")} edit={edit}><ReposPanel key={h.repos.map((f: any) => f.path + f.content.length).join()} files={h.repos} send={send} /></Panel>
+      <Panel title={t("Package sources")} edit={edit}><ReposPanel files={h.repos} results={h.results ?? []} send={send} /></Panel>
     ) },
     { id: "agent", title: "Agent", absent: watched, render: (edit: any) => (
       <Panel title={t("Agent")} edit={edit}>

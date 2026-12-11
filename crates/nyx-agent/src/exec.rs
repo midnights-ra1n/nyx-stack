@@ -34,7 +34,7 @@ pub fn run(cfg: &Config, http: &ureq::Agent, cmd: Command, tx: &Sender<Msg>) {
             let _ = tx.send(Msg::FirewallChanged); // also after a failure: it may have been undone
             done
         }
-        Action::Repos(files) => {
+        Action::Repos { files } => {
             let done = crate::repos::write(&files);
             let _ = tx.send(Msg::ReposChanged);
             done

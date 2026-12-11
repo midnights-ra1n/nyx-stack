@@ -964,7 +964,7 @@
           "Both servers"
         ],
         "summary": "Read or write an allowed setting",
-        "description": "Read or write an allowed setting. The overview's tabs and cards are kept as {\"tabs\": [{\"id\", \"name\", \"icon\"}], \"widgets\": [{\"id\", \"type\", \"title\", \"tab\", \"chart\"}]}, under dashboard on the manager and monitor_dashboard on the monitor, since both can share one database\n\nAccess: Browser.",
+        "description": "Read or write an allowed setting. The overview's tabs and cards are kept as {\"tabs\": [{\"id\", \"name\", \"icon\"}], \"widgets\": [{\"id\", \"type\", \"title\", \"tab\", \"chart\"}]}, under dashboard on the manager and monitor_dashboard on the monitor, since both can share one database On the monitor, log_ignore is {\"rules\": [{\"service\", \"host\", \"text\"}]}, the log lines to leave out: an empty host (an id) or service means any, an empty text every line\n\nAccess: Browser.",
         "parameters": [
           {
             "name": "key",
@@ -997,7 +997,7 @@
           "Both servers"
         ],
         "summary": "Read or write an allowed setting",
-        "description": "Read or write an allowed setting. The overview's tabs and cards are kept as {\"tabs\": [{\"id\", \"name\", \"icon\"}], \"widgets\": [{\"id\", \"type\", \"title\", \"tab\", \"chart\"}]}, under dashboard on the manager and monitor_dashboard on the monitor, since both can share one database\n\nAccess: Browser.",
+        "description": "Read or write an allowed setting. The overview's tabs and cards are kept as {\"tabs\": [{\"id\", \"name\", \"icon\"}], \"widgets\": [{\"id\", \"type\", \"title\", \"tab\", \"chart\"}]}, under dashboard on the manager and monitor_dashboard on the monitor, since both can share one database On the monitor, log_ignore is {\"rules\": [{\"service\", \"host\", \"text\"}]}, the log lines to leave out: an empty host (an id) or service means any, an empty text every line\n\nAccess: Browser.",
         "parameters": [
           {
             "name": "key",
@@ -1915,8 +1915,8 @@
         "tags": [
           "Monitor"
         ],
-        "summary": "Recent log lines, ?host=&q=. A line reads <epoch> <<priority>> <service>: <message>",
-        "description": "Recent log lines, ?host=&q=. A line reads <epoch> <<priority>> <service>: <message>\n\nAccess: Session.",
+        "summary": "Recent log lines, ?host=&q=, as {\"host\", \"host_id\", \"line\"}. A line reads <epoch> <<priority>> <service>: <message>. Lin",
+        "description": "Recent log lines, ?host=&q=, as {\"host\", \"host_id\", \"line\"}. A line reads <epoch> <<priority>> <service>: <message>. Lines a rule of the log_ignore setting hides are left out; &ignored=true adds them, marked \"ignored\": true\n\nAccess: Session.",
         "security": [
           {
             "session": []

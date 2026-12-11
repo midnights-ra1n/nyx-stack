@@ -7,7 +7,8 @@ use nyx_proto::RepoFile;
 use std::{fs, path::Path, process::Command};
 
 const APT_LIST: &str = "/etc/apt/sources.list";
-const DIRS: [&str; 2] = ["/etc/apt/sources.list.d", "/etc/yum.repos.d"];
+/// Debian's cloud images keep their mirrors apart, in lists the sources point to.
+const DIRS: [&str; 3] = ["/etc/apt/sources.list.d", "/etc/apt/mirrors", "/etc/yum.repos.d"];
 
 /// Every source file this host has, in a stable order. Unreadable ones are skipped.
 pub fn scan() -> Option<Vec<RepoFile>> {

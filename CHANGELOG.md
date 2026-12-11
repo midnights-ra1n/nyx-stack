@@ -17,9 +17,16 @@ What users notice in each stable release. Files and betas are on the
   probe, and what is wrong. Hovering adds network, containers, uptime, updates and system.
 - **Blink on trouble** in the monitoring: cards of the map and the state of hosts in lists blink,
   faster when critical. It can be turned off at the top of the map.
+- Ignore log lines: everything a service says, or only the messages that contain a text, on every host
+  or on one. The rules are listed on the Logs page, where they can be removed.
+- Package sources, on Debian, Ubuntu and RHEL alike: switch a repository off and on, edit it, remove it,
+  or add one by pasting the line of its documentation and its key.
 
 ### Changed
 
+- **Package sources** is the same on Debian 12 (`sources.list`) and Debian 13 (`debian.sources`, with or
+  without the mirror lists of cloud images): mirror, updates, backports and components as switches.
+- The Logs page groups lines by day, charts them over time, and filters on a click.
 - The monitoring map is shorter: many guests or probes side by side take two columns. On a phone it
   opens on the tree.
 - Wide screens: pages of cards get more columns, four on 3440 x 1440. A page you arranged keeps your
@@ -33,6 +40,8 @@ What users notice in each stable release. Files and betas are on the
   back near the others.
 - A chart's highest point could be cut off at the top.
 - Searches on maps and in the gallery ignore accents.
+- Changes of package sources never reached the host. Update the agents along with the monitor.
+- The Debian mirror could show, and change, the address of a third party such as Tailscale.
 
 ## 1.5.0 (2026-12-10)
 

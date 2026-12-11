@@ -20,6 +20,19 @@ const GB = 1024 ** 3
 const SIM_PORT = Number(process.env.NYX_SIM_PORT ?? 8089)
 const SIM = `http://127.0.0.1:${SIM_PORT}`
 
+// Package sources as Debian 12 keeps them, and as a cloud image of Debian 13 does.
+const BOOKWORM = [
+  { path: "/etc/apt/sources.list", content: "deb http://deb.debian.org/debian bookworm main contrib\ndeb http://deb.debian.org/debian bookworm-updates main contrib\ndeb http://security.debian.org/debian-security bookworm-security main contrib\n# deb http://deb.debian.org/debian bookworm-backports main contrib\n" },
+  { path: "/etc/apt/sources.list.d/docker.list", content: "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable\n" },
+]
+const DEBIAN_KEY = "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n"
+const TRIXIE = [
+  { path: "/etc/apt/mirrors/debian-security.list", content: "https://deb.debian.org/debian-security\n" },
+  { path: "/etc/apt/mirrors/debian.list", content: "https://deb.debian.org/debian\n" },
+  { path: "/etc/apt/sources.list.d/debian.sources", content: `Types: deb deb-src\nURIs: mirror+file:///etc/apt/mirrors/debian.list\nSuites: trixie trixie-updates trixie-backports\nComponents: main\n${DEBIAN_KEY}\nTypes: deb deb-src\nURIs: mirror+file:///etc/apt/mirrors/debian-security.list\nSuites: trixie-security\nComponents: main\n${DEBIAN_KEY}` },
+  { path: "/etc/apt/sources.list.d/tailscale.list", content: "# Tailscale packages for debian trixie\ndeb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian trixie main\n" },
+]
+
 // name, kind, parent, then what the host runs. `pve`: its name in Proxmox, when not the same.
 const FLEET = [
   { name: "pve-atlas", kind: "proxmox", ip: "10.0.10.2", cores: 16, mem: 128, temp: 54, smart: true },
@@ -27,7 +40,7 @@ const FLEET = [
   // Named differently in Proxmox, as happens: the monitor ties them by address.
   { name: "gitea", kind: "vm", parent: "pve-atlas", ip: "10.0.10.21", mem: 4, pve: "forge-vm" },
   { name: "web-portfolio", kind: "vm", parent: "pve-atlas", ip: "10.0.10.22", mem: 2, os: "AlmaLinux 10.1", reboot: true },
-  { name: "pihole", kind: "lxc", parent: "pve-atlas", ip: "10.0.10.30", mem: 1 },
+  { name: "pihole", kind: "lxc", parent: "pve-atlas", ip: "10.0.10.30", mem: 1, os: "Debian GNU/Linux 12 (bookworm)", repos: BOOKWORM },
   { name: "vaultwarden", kind: "lxc", parent: "pve-atlas", ip: "10.0.10.31", mem: 1, docker: ["vaultwarden"], os: "Alpine Linux v3.22" },
   { name: "home-assistant", kind: "lxc", parent: "pve-atlas", ip: "10.0.10.32", mem: 2, failed: "zigbee2mqtt" },
   { name: "tailscale-exit", kind: "lxc", parent: "pve-atlas", ip: "10.0.10.33", mem: 0.5, vpn: true },
@@ -38,7 +51,7 @@ const FLEET = [
   { name: "forgejo-runner", kind: "lxc", parent: "pve-orion", ip: "10.0.20.30", mem: 4, docker: ["runner"], os: "Arch Linux" },
   { name: "nas-01", kind: "physical", ip: "10.0.10.5", cores: 4, mem: 32, temp: 63, smart: "worn", disk: 87, storage: true },
   { name: "vps-gateway", kind: "vps", ip: "203.0.113.10", mem: 2, updates: 7, security: 3, reboot: true, vpn: true, os: "Ubuntu 22.04.5 LTS" },
-  { name: "vps-mail", kind: "vps", ip: "203.0.113.11", mem: 4, docker: ["mailserver", "roundcube"] },
+  { name: "vps-mail", kind: "vps", ip: "203.0.113.11", mem: 4, docker: ["mailserver", "roundcube"], repos: TRIXIE },
   { name: "backup-01", kind: "vm", ip: "10.0.10.40", mem: 2, dies: true },
   { name: "staging", kind: "vm", ip: "10.0.10.41", mem: 2, never: true },
 ]
@@ -101,7 +114,8 @@ function smartOf(spec) {
 function makeAgent(spec, creds) {
   const started = Date.now() / 1000 - rnd(2, 40) * 86400
   let cpu = spec.cpu ?? rnd(1, 8), mem = spec.mem_pct ?? rnd(20, 60), temp = spec.temp ?? null
-  let first = true, reports = 0
+  let first = true, reports = 0, reposSent
+  const results = []
   async function report() {
     const now = Math.floor(Date.now() / 1000)
     const physical = spec.kind === "physical" || spec.kind === "proxmox"
@@ -141,9 +155,9 @@ function makeAgent(spec, creds) {
       updates: first ? updates : null,
       guests: guests.length ? guests.map((g) => g.status === "running" ? { ...g, uptime_s: Math.round(now - started), cpu_pct: rnd(0, 6), mem_used: Math.round(rnd(0.2, 0.7) * g.mem_total), rx_bps: Math.round(rnd(1e3, 2e5)), tx_bps: Math.round(rnd(1e3, 1e5)) } : g) : null,
       logs: reports % 4 === 0 ? [`${now} <6> sshd: Accepted publickey for admin from 10.0.10.100`, ...(spec.failed ? [`${now} <3> ${spec.failed}: Error: serial port /dev/ttyACM0 not found`] : [])] : [],
-      results: [], progress: null, reboot_required: !!spec.reboot, reboot_for: spec.reboot ? (spec.security ? ["kernel", "openssl"] : ["libc6"]) : [],
+      results: results.splice(0), progress: null, reboot_required: !!spec.reboot, reboot_for: spec.reboot ? (spec.security ? ["kernel", "openssl"] : ["libc6"]) : [],
       vpn: spec.vpn ? [{ iface: "tailscale0", kind: "Tailscale", ip: "100.64.0.7", up: true, rx_bps: Math.round(rnd(1e3, 5e4)), tx_bps: Math.round(rnd(1e3, 5e4)) }] : [],
-      firewall: null, repos: null, services: first ? services : null,
+      firewall: null, repos: first || reposSent !== spec.repos ? (reposSent = spec.repos ?? null) : null, services: first ? services : null,
     }
     const raw = JSON.stringify(body)
     const sig = createHmac("sha256", creds.key).update(`${now}\n${raw}`).digest("hex")
@@ -152,7 +166,14 @@ function makeAgent(spec, creds) {
     const reply = await res.json()
     first = reply.resync
     reports++
-    for (const c of reply.commands ?? []) console.log(`${spec.name}: ignored command ${JSON.stringify(c.action ?? c)}`)
+    for (const c of reply.commands ?? []) {
+      if (c.action?.type === "repos") {
+        // As the agent: written, then refused when a server cannot be reached.
+        const bad = c.action.files.some((f) => f.content.includes(".invalid"))
+        if (!bad) spec.repos = [...(spec.repos ?? []).filter((f) => !c.action.files.some((g) => g.path === f.path)), ...c.action.files.filter((f) => f.content)].sort((a, b) => a.path.localeCompare(b.path))
+        results.push({ id: c.id, ok: !bad, output: bad ? "the sources are back as they were: apt-get update could not use these sources:\nErr:1 Could not resolve host" : "source file(s) saved" })
+      } else console.log(`${spec.name}: ignored command ${JSON.stringify(c.action ?? c)}`)
+    }
     return Math.min(reply.interval_s || 15, 15)
   }
   return { report, resend: () => (first = true) }

@@ -187,7 +187,8 @@ pub fn unit_name_ok(name: &str) -> bool {
 }
 
 /// A package source file: `/etc/apt/sources.list`, one in `/etc/apt/sources.list.d`
-/// (`.list` or `.sources`) or a dnf `.repo` in `/etc/yum.repos.d`.
+/// (`.list` or `.sources`), a mirror list those point to in `/etc/apt/mirrors`, as in
+/// Debian's cloud images, or a dnf `.repo` in `/etc/yum.repos.d`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct RepoFile {
     pub path: String,
@@ -203,9 +204,10 @@ impl RepoFile {
         };
         let path_ok = self.path == "/etc/apt/sources.list"
             || self.path.strip_prefix("/etc/apt/sources.list.d/").is_some_and(|n| ok_name(n, &[".list", ".sources"]))
+            || self.path.strip_prefix("/etc/apt/mirrors/").is_some_and(|n| ok_name(n, &[".list"]))
             || self.path.strip_prefix("/etc/yum.repos.d/").is_some_and(|n| ok_name(n, &[".repo"]));
         if !path_ok {
-            return Err("a source file is /etc/apt/sources.list, a .list or .sources file in /etc/apt/sources.list.d, or a .repo file in /etc/yum.repos.d");
+            return Err("a source file is /etc/apt/sources.list, a .list or .sources file in /etc/apt/sources.list.d, a .list file in /etc/apt/mirrors, or a .repo file in /etc/yum.repos.d");
         }
         if self.content.len() > 64 * 1024 || self.content.contains('\0') {
             return Err("a source file holds at most 64 KiB of text");
@@ -564,7 +566,7 @@ pub enum Action {
     /// Undone by the agent when it cannot reach the monitor afterwards.
     Firewall(FirewallChange),
     /// Write these package source files, then refresh the index. Undone when it fails.
-    Repos(Vec<RepoFile>),
+    Repos { files: Vec<RepoFile> },
     /// Proxmox host only: install the agent inside one of its containers with `pct`, so that
     /// the container reports for itself. The container reaches the monitor at the host's address.
     InstallInCt { vmid: u32, token: String, key: String },
@@ -658,12 +660,19 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_repositories_survives_the_wire() {
+        let files = vec![RepoFile { path: "/etc/apt/sources.list".into(), content: "deb http://x y main\n".into() }];
+        let sent = serde_json::to_string(&Command { id: "1".into(), action: Action::Repos { files: files.clone() } }).unwrap();
+        assert!(matches!(serde_json::from_str::<Command>(&sent).unwrap().action, Action::Repos { files: f } if f == files));
+    }
+
+    #[test]
     fn repo_files_stay_in_the_source_folders() {
         let f = |path: &str| RepoFile { path: path.into(), content: "deb http://x y main".into() }.check();
-        for ok in ["/etc/apt/sources.list", "/etc/apt/sources.list.d/debian.sources", "/etc/apt/sources.list.d/docker.list", "/etc/yum.repos.d/epel.repo"] {
+        for ok in ["/etc/apt/sources.list", "/etc/apt/sources.list.d/debian.sources", "/etc/apt/sources.list.d/docker.list", "/etc/apt/mirrors/debian.list", "/etc/yum.repos.d/epel.repo"] {
             assert!(f(ok).is_ok(), "{ok}");
         }
-        for bad in ["/etc/passwd", "/etc/apt/sources.list.d/../../shadow.list", "/etc/apt/sources.list.d/.list", "/etc/apt/sources.list.d/x.repo", "/etc/yum.repos.d/a/b.repo", "/etc/apt/sources.list.d/a b.list"] {
+        for bad in ["/etc/passwd", "/etc/apt/sources.list.d/../../shadow.list", "/etc/apt/sources.list.d/.list", "/etc/apt/sources.list.d/x.repo", "/etc/apt/mirrors/../../shadow.list", "/etc/apt/mirrors/x.sources", "/etc/yum.repos.d/a/b.repo", "/etc/apt/sources.list.d/a b.list"] {
             assert!(f(bad).is_err(), "{bad}");
         }
         assert!(RepoFile { path: "/etc/apt/sources.list".into(), content: "a\0".into() }.check().is_err());

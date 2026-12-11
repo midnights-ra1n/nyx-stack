@@ -113,6 +113,45 @@ impl Alerting {
     }
 }
 
+/// Log lines nobody wants to read: those of a service, on one host or on all, every one or
+/// only those holding a text. They stay in memory and are left out of what is shown.
+#[derive(Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct LogRule {
+    /// As the line names it. Empty: any service.
+    pub service: String,
+    /// Host id. Empty: every host.
+    pub host: String,
+    /// Empty: every line. The case does not matter.
+    pub text: String,
+}
+
+impl LogRule {
+    /// The rules of the `log_ignore` setting, `{"rules": [...]}`.
+    pub fn parse(v: &Value) -> Result<Vec<Self>, &'static str> {
+        let mut rules: Vec<Self> = match v.get("rules") {
+            Some(r) => serde_json::from_value(r.clone()).map_err(|_| "a rule is {service, host, text}")?,
+            None => vec![],
+        };
+        if rules.len() > 200 { return Err("at most 200 rules"); }
+        if rules.iter().any(|r| r.service.trim().is_empty() && r.text.trim().is_empty()) {
+            return Err("a rule needs a service or a text, or it would hide everything");
+        }
+        rules.iter_mut().for_each(|r| r.text = r.text.trim().to_lowercase());
+        Ok(rules)
+    }
+
+    /// `line` reads `<epoch> <<priority>> <service>: <message>`.
+    pub fn hides(&self, host: &str, line: &str) -> bool {
+        let mut parts = line.splitn(3, ' ');
+        let rest = parts.nth(2).unwrap_or(line);
+        let (service, message) = rest.split_once(": ").unwrap_or(("", line));
+        (self.host.is_empty() || self.host == host)
+            && (self.service.is_empty() || self.service == service)
+            && (self.text.is_empty() || message.to_lowercase().contains(&self.text))
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Maintenance {
@@ -644,6 +683,8 @@ pub struct State {
     pub cuts: HashMap<(String, String), crate::ups::Cut>,
     /// A UPS that shuts hosts down runs on battery: agents report more often, to be told in time.
     pub on_battery: bool,
+    /// Log lines left out of what is shown.
+    pub log_ignore: Vec<LogRule>,
     /// Where nodes were placed on the map, by id. In memory as public pages read it.
     pub map_layout: Value,
     /// The `agent_dns` setting: servers every new agent resolves the monitor through.
@@ -726,12 +767,14 @@ impl App {
         let thresholds = self.core.pb.setting("thresholds").await?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         let maintenance = self.core.pb.setting("maintenance").await?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         let map_layout = self.core.pb.setting("map_layout").await?.unwrap_or_default();
+        let log_ignore = LogRule::parse(&self.core.pb.setting("log_ignore").await?.unwrap_or_default()).unwrap_or_default();
         let probe_dns = self.core.pb.setting("probe_dns").await?.unwrap_or_default();
         *self.probes.dns.write().unwrap() = crate::probes::parse_servers(probe_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
         let agent_dns = self.core.pb.setting("agent_dns").await?.unwrap_or_default();
         let mut st = self.lock();
         st.agent_dns = crate::probes::parse_servers(agent_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
         st.map_layout = map_layout;
+        st.log_ignore = log_ignore;
         st.thresholds = thresholds;
         st.maintenance = maintenance;
         Ok(())
@@ -968,6 +1011,11 @@ pub fn alert_target(key: &str) -> Option<(&'static str, &str)> {
 }
 
 impl State {
+    /// Whether a rule hides this log line.
+    pub fn ignores(&self, host: &str, line: &str) -> bool {
+        self.log_ignore.iter().any(|r| r.hides(host, line))
+    }
+
     /// Each host that ever reported, with the alert its silence should have open, if any.
     fn silent_hosts(&self, now: i64) -> Vec<(String, Option<Wanted>)> {
         // A host that never reported is pending installation, not down.
@@ -1674,6 +1722,18 @@ mod tests {
 
     fn keys(st: &State, now: i64) -> Vec<String> {
         evaluate(&st.hosts["h1"], &Thresholds::default(), &HashMap::new(), now).into_iter().map(|w| w.key).collect()
+    }
+
+    #[test]
+    fn log_rules_hide_a_service_on_a_host_or_a_text() {
+        let rules = LogRule::parse(&json!({"rules": [{"service": "sshd", "host": "h1"}, {"text": " Serial Port "}]})).unwrap();
+        let hidden = |host, line| rules.iter().any(|r| r.hides(host, line));
+        assert!(hidden("h1", "1 <3> sshd: bad key: rsa"));
+        assert!(!hidden("h2", "1 <3> sshd: bad key: rsa"));
+        assert!(!hidden("h1", "1 <3> sshd-session: bad key"));
+        assert!(hidden("h2", "1 <3> zigbee2mqtt: Error: serial port not found"));
+        assert!(LogRule::parse(&json!({"rules": [{"host": "h1"}]})).is_err());
+        assert!(LogRule::parse(&json!({})).unwrap().is_empty());
     }
 
     #[test]

@@ -784,14 +784,31 @@ The agent sends warnings and above once a minute. The monitor keeps the last 500
 per host in RAM, so they are gone after a restart. This is deliberate: Nyx is not a log
 archive.
 
-The **Logs** page shows each line as a time, a level, a service and a message. Identical
-messages are folded into their latest occurrence with the number of repeats. Filter by
-host, level or text, or select a service under **Noisiest services**. The host page has
-the same journal as a block.
+The **Logs** page lists the lines under the day they were written, each with its level, host,
+service and message. Identical messages are folded into their latest occurrence with the
+number of repeats, and a long message is cut at three lines until you click it.
 
-The summary (errors, warnings, services, hosts) and **Noisiest services** sit side by side
-on top, the journal across the page below. As on **Storage**, **Customize** arranges each
-band on its own; **Noisiest hosts** waits among the hidden blocks of the top band.
+Filter by host, level or text at the top, or click what you see: a host or a service in a line,
+**Errors** or **Warnings** in the summary, a name under **Noisiest services**. The filters in
+use sit above the lines, each with a cross to remove it. **Over time** counts the lines shown.
+The host page has the same journal as a block.
+
+The summary, the chart and **Noisiest services** sit side by side on top, the journal across the
+page below. As on **Storage**, **Customize** arranges each band on its own; **Noisiest hosts**
+waits among the hidden blocks of the top band.
+
+### Ignoring lines
+
+The crossed-out eye of a line, or of a service under **Noisiest services**, hides what you do not
+want to read: everything from that service, or only its messages that contain a text, on every
+host or on one. The lines leave the Logs page, the live view, the host page, the overview and
+your own charts of log lines.
+
+- Alerts do not change: a failed service still raises its own.
+- **Show the ignored lines**, above the journal, brings them back greyed for a moment.
+- **Ignored lines**, at the top of the page, lists the rules and removes them. They are kept on
+  the monitor, so every browser sees the same logs.
+- Ignored lines still count among the 500 kept per host.
 
 ### Live logs
 

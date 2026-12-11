@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 14] = ["thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
+const SETTINGS: [&str; 15] = ["thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
 const MAX_POINTS: usize = 400;
 
 fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
@@ -131,7 +131,7 @@ pub fn host_json(app: &App, id: &str) -> Option<Value> {
         v["firewall"] = json!(l.firewall);
         v["repos"] = json!(l.repos);
         v["guests"] = json!(l.guests);
-        v["logs"] = json!(l.logs);
+        v["logs"] = l.logs.iter().filter(|line| !st.ignores(id, line)).cloned().collect();
         v["services"] = json!(l.services);
         v["pools"] = json!(l.pools);
         v["ups"] = json!(l.ups);
@@ -390,7 +390,7 @@ async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>
                 return Err(ApiError::bad_request("no source file to write"));
             }
             files.iter().try_for_each(nyx_proto::RepoFile::check).map_err(ApiError::bad_request)?;
-            Action::Repos(files)
+            Action::Repos { files }
         }
         "container" => {
             let (op, name) = (b.op.unwrap_or_default(), b.name.unwrap_or_default());
@@ -562,20 +562,29 @@ async fn storage(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
 struct LogQuery {
     host: Option<String>,
     q: Option<String>,
+    /// Adds the lines a rule hides, marked `ignored`.
+    ignored: Option<bool>,
 }
 
 async fn logs(_: Session, State(app): State<Arc<App>>, Query(q): Query<LogQuery>) -> Json<Value> {
     let st = app.lock();
     let needle = q.q.unwrap_or_default().to_lowercase();
-    let mut lines: Vec<(&str, &str)> = st.hosts.values()
+    let (mut hidden, mut lines): (Vec<_>, Vec<_>) = st.hosts.values()
         .filter(|h| q.host.as_ref().is_none_or(|id| id.is_empty() || *id == h.id))
         .filter_map(|h| Some((h, h.live.as_ref()?)))
-        .flat_map(|(h, l)| l.logs.iter().map(|line| (h.name.as_str(), line.as_str())))
+        .flat_map(|(h, l)| l.logs.iter().map(move |line| (h, line.as_str())))
         .filter(|(_, line)| needle.is_empty() || line.to_lowercase().contains(&needle))
-        .collect();
-    lines.sort_by(|a, b| b.1.cmp(a.1)); // lines start with a timestamp
-    lines.truncate(500);
-    Json(json!(lines.iter().map(|(h, l)| json!({"host": h, "line": l})).collect::<Vec<_>>()))
+        .partition(|(h, line)| st.ignores(&h.id, line));
+    // Cut apart, so that what is hidden never takes the place of what is not.
+    for l in [&mut hidden, &mut lines] {
+        l.sort_by(|a, b| b.1.cmp(a.1)); // lines start with a timestamp
+        l.truncate(500);
+    }
+    let mut out: Vec<Value> = lines.iter().map(|(h, l)| json!({"host": h.name, "host_id": h.id, "line": l})).collect();
+    if q.ignored == Some(true) {
+        out.extend(hidden.iter().map(|(h, l)| json!({"host": h.name, "host_id": h.id, "line": l, "ignored": true})));
+    }
+    Json(json!(out))
 }
 
 #[derive(Deserialize)]
@@ -587,9 +596,10 @@ struct LiveQuery {
 async fn live_logs(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<LiveQuery>) -> ApiResult<Json<Value>> {
     let now = Utc::now().timestamp();
     let mut st = app.lock();
-    let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
-    h.watched_until = now + crate::state::LIVE_WATCH_S;
-    let lines = h.tail.since(q.after.unwrap_or(0));
+    st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?.watched_until = now + crate::state::LIVE_WATCH_S;
+    let h = &st.hosts[&id];
+    let mut lines = h.tail.since(q.after.unwrap_or(0));
+    lines.retain(|line| !st.ignores(&id, line));
     Ok(Json(json!({"seq": h.tail.seq, "lines": lines, "connected": now - h.tail_seen <= crate::state::LIVE_WATCH_S})))
 }
 
@@ -640,6 +650,9 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     check_setting(&key)?;
     if key == "probe_dns" || key == "agent_dns" {
         crate::probes::parse_servers(v["servers"].as_str().unwrap_or_default()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    }
+    if key == "log_ignore" {
+        crate::state::LogRule::parse(&v).map_err(ApiError::bad_request)?;
     }
     if key == "ups" {
         crate::ups::check(&v).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;

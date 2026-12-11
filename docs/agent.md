@@ -390,22 +390,42 @@ such a rule from Nyx.
 
 ## Package sources
 
-The **Package sources** panel of a host lists every source file the agent finds:
-`/etc/apt/sources.list` and the `.list` and `.sources` files of `/etc/apt/sources.list.d`
-on Debian and Ubuntu, the `.repo` files of `/etc/yum.repos.d` on RHEL, Fedora and Alma.
-Debian's and third-party ones alike can be edited, deleted or added (**New file…**).
+The **Package sources** panel of a host, under **Maintenance**, shows its repositories the same
+way whatever holds them:
 
-**Debian mirror** moves the Debian sources, one-line or deb822, to another server and
-picks HTTP or HTTPS. It changes the sources whose path ends in `/debian` and that have
-the `main` component, so Docker, Proxmox or Sury stay as they are. Security sources
-(`/debian-security`) keep their server, as few mirrors carry them, and only take the
-protocol. The confirmation lists the files that change.
+| System | Where its sources are |
+| --- | --- |
+| Debian 12 and older, Ubuntu 22.04 | One `deb` line each in `/etc/apt/sources.list` and `sources.list.d/*.list` |
+| Debian 13, Ubuntu 24.04 | Blocks of fields in `/etc/apt/sources.list.d/*.sources` |
+| Debian's cloud images | The same, pointing to mirror lists in `/etc/apt/mirrors/*.list` |
+| RHEL, Fedora, Alma | `/etc/yum.repos.d/*.repo` |
+
+**Debian** or **Ubuntu** sets the system's own repositories as a whole: the mirror and its
+protocol, stable updates, backports, the components (`contrib`, `non-free`,
+`non-free-firmware`, or Ubuntu's) and source packages. Nyx writes the change in the format the
+host already uses, and the confirmation lists the files. Security fixes keep their server, as few
+mirrors carry them, and only take the protocol. They can be turned on here, not off.
+
+A repository counts as the system's by its signing key, else by its server, else by a mirror's
+usual `/debian` address. Docker, Tailscale or Proxmox, which also have `/debian` in theirs, are
+under **Other repositories**. There you can:
+
+- Switch one off and on again without losing it, such as Proxmox's enterprise repository.
+- Edit its address, suites and components, or remove it.
+- **Add a repository** (Debian and Ubuntu): paste the `deb …` line of its documentation in
+  **Address** to fill the form, and the text of its signing key in **Signing key**. The key is
+  kept inside the source file, so nothing else is needed on the host. This takes apt 2.4 or later
+  (Debian 12, Ubuntu 22.04); on an older system, put the key on the host and give its path.
+
+**Edit the files by hand** shows the files themselves, for anything else.
 
 After writing, the agent refreshes the package index (`apt-get update` or
 `dnf makecache`). When the refresh fails, for an unknown server or a missing signing
-key, every file is put back and the error shows under the panel. A source that was
-already failing makes every change fail the same way: fix or delete it first. Signing
-keys are not managed here, a new third-party source needs its key on the host.
+key, every file is put back and the panel shows the error. A source that was
+already failing makes every change fail the same way: switch it off or fix it first, in one change.
+
+An agent of version 1.5 or older refuses these changes and does not read mirror lists: update it
+first.
 
 ## Files
 

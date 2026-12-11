@@ -76,7 +76,7 @@ use a token from a server, a script or an app.
 | GET, POST | `/api/c/{coll}` | Session | List or create records |
 | GET, PATCH, DELETE | `/api/c/{coll}/{id}` | Session | Read, change or delete a record |
 | GET | `/api/c/{coll}/{id}/history` | Session | Changes of a record, newest first (hardware and virtual assets) |
-| GET, PUT | `/api/settings/{key}` | Browser | Read or write an allowed setting. The overview's tabs and cards are kept as `{"tabs": [{"id", "name", "icon"}], "widgets": [{"id", "type", "title", "tab", "chart"}]}`, under `dashboard` on the manager and `monitor_dashboard` on the monitor, since both can share one database |
+| GET, PUT | `/api/settings/{key}` | Browser | Read or write an allowed setting. The overview's tabs and cards are kept as `{"tabs": [{"id", "name", "icon"}], "widgets": [{"id", "type", "title", "tab", "chart"}]}`, under `dashboard` on the manager and `monitor_dashboard` on the monitor, since both can share one database On the monitor, `log_ignore` is `{"rules": [{"service", "host", "text"}]}`, the log lines to leave out: an empty `host` (an id) or `service` means any, an empty `text` every line |
 | POST | `/api/notify/preview` | Session | Render sample events: `{"design"}` (a visual layout) or `{"title_tpl", "body_tpl"}`, with `"html"` and `"lang"` (`en` or `fr`). Returns the `title`, the `head`, `cards` and `tail` of the body, its `plain` text, the HTML `email` when `html` is set, and the `title_tpl` and `body_tpl` used |
 | POST | `/api/notify/translate` | Session | Event and alert texts in a language: `{"lang": "fr", "texts": [...]}` (at most 200, of 2000 bytes each). Returns `{"texts"}` in the same order; a text no pattern fits comes back as it is |
 | POST | `/api/notify/test/{id}` | Session | Send a test through a channel |
@@ -113,7 +113,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days`, `agent_beta` and `
 | GET | `/api/containers` | Session | Docker containers across hosts |
 | GET | `/api/services` | Session | systemd services across hosts, each with `host` and `host_id` |
 | GET | `/api/storage` | Session | Disks and SMART across hosts |
-| GET | `/api/logs` | Session | Recent log lines, `?host=&q=`. A line reads `<epoch> <<priority>> <service>: <message>` |
+| GET | `/api/logs` | Session | Recent log lines, `?host=&q=`, as `{"host", "host_id", "line"}`. A line reads `<epoch> <<priority>> <service>: <message>`. Lines a rule of the `log_ignore` setting hides are left out; `&ignored=true` adds them, marked `"ignored": true` |
 | GET | `/api/probes` | Session | Probes and latest results, with `uptime_90d`, `muted` and `mcp_hidden`. `type` is `ping`, `http`, `tcp`, `dns`, `cert`, `snmp` or `push`. A probe record's `muted` keeps it out of alerts while it runs; `mcp_hidden` keeps it out of the MCP server's answers |
 | GET, POST | `/api/push/{token}` | Public | Call of a [heartbeat probe](monitoring.md#heartbeats): the job is done. The token in the address is the only key |
 | GET, POST | `/api/push/{token}/fail` | Public | The same job failed: alerts at once |
