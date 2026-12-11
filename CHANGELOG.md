@@ -27,6 +27,8 @@ What users notice in each stable release. Files and betas are on the
 - **Package sources** is the same on Debian 12 (`sources.list`) and Debian 13 (`debian.sources`, with or
   without the mirror lists of cloud images): mirror, updates, backports and components as switches.
 - The Logs page groups lines by day, charts them over time, and filters on a click.
+- Wide screens, on the manager too: record forms, prices, costs, the journal and the settings use
+  several columns, and the calendar fills the height.
 - The monitoring map is shorter: many guests or probes side by side take two columns. On a phone it
   opens on the tree.
 - Wide screens: pages of cards get more columns, four on 3440 x 1440. A page you arranged keeps your
@@ -40,6 +42,7 @@ What users notice in each stable release. Files and betas are on the
   back near the others.
 - A chart's highest point could be cut off at the top.
 - Searches on maps and in the gallery ignore accents.
+- The bottom bar of the manager's network map was cut off by the edge of the screen.
 - Changes of package sources never reached the host. Update the agents along with the monitor.
 - The Debian mirror could show, and change, the address of a third party such as Tailscale.
 

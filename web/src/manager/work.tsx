@@ -629,7 +629,7 @@ export function Calendar() {
             return (
               <div key={iso} role="button" tabIndex={0} aria-pressed={iso === day} aria-label={t("{day}, {n} items", { day: d.toLocaleDateString(lang, { dateStyle: "full" }), n: items.length })}
                 onClick={() => setDay(iso)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDay(iso) } }}
-                className={`flex min-h-28 min-w-0 cursor-pointer flex-col gap-0.5 p-1 outline-none max-md:min-h-16 ${i % 7 ? "border-l border-line" : ""} ${i >= 7 ? "border-t border-line" : ""} ${iso === day ? "bg-accent-soft/40" : "hover:bg-raised/50"} focus-visible:outline-2 focus-visible:outline-accent`}>
+                className={`flex min-h-[max(7rem,calc((100dvh-18rem)/6))] min-w-0 cursor-pointer flex-col gap-0.5 p-1 outline-none max-md:min-h-16 ${i % 7 ? "border-l border-line" : ""} ${i >= 7 ? "border-t border-line" : ""} ${iso === day ? "bg-accent-soft/40" : "hover:bg-raised/50"} focus-visible:outline-2 focus-visible:outline-accent`}>
                 <span className={`mb-0.5 grid size-6 place-items-center rounded-full text-xs ${iso === today ? "bg-accent font-medium text-accent-ink" : out ? "text-fg3" : "text-fg2"}`}>{d.getDate()}</span>
                 <div className="flex min-w-0 flex-col gap-0.5 max-md:hidden">
                   {items.slice(0, 3).map(chip)}
@@ -679,7 +679,7 @@ export function Journal() {
     {edit && <WorkForm key={edit.row.id} kind={edit.kind} row={edit.row} onDone={() => { setEdit(undefined); reload() }} />}
     <Section>
       <ErrorNote>{error}</ErrorNote>
-      <Timeline groups={[...groups]} empty="Nothing finished yet. Work that is done, deployed or decided lands here, by month." onOpen={(w) => setEdit({ kind: w.kind, row: w.row })} />
+      <div className="grid items-start gap-5 min-[1900px]:grid-cols-2"><Timeline groups={[...groups]} empty="Nothing finished yet. Work that is done, deployed or decided lands here, by month." onOpen={(w) => setEdit({ kind: w.kind, row: w.row })} /></div>
     </Section>
   </>
 }

@@ -401,13 +401,13 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
               <div className="flex flex-col gap-4">
                 {wizard ? parts.map((g, i) => (
                   <div key={i} data-step={i} hidden={i !== stepAt}>
-                    <Panel title={g.title}><div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">{g.cols.map((c) => <Field key={c.key} c={c} form={form} set={set} rows={rows} />)}</div></Panel>
+                    <Panel title={g.title}><div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1 min-[2400px]:grid-cols-4">{g.cols.map((c) => <Field key={c.key} c={c} form={form} set={set} rows={rows} />)}</div></Panel>
                   </div>
                 )) : formTabs.map((x) => (
                   <div key={x.id} data-tab={x.id} hidden={x.id !== tab} className="flex flex-col gap-4">
                     {groups(visible.filter((c) => x.cols.includes(c))).map((g, i) => (
                       <Panel key={i} title={g.title ?? x.id}>
-                        <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">{g.cols.map((c) => <Field key={c.key} c={c} form={form} set={set} rows={rows} />)}</div>
+                        <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1 min-[2400px]:grid-cols-4">{g.cols.map((c) => <Field key={c.key} c={c} form={form} set={set} rows={rows} />)}</div>
                       </Panel>
                     ))}
                   </div>

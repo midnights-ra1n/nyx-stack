@@ -262,6 +262,7 @@ export function Costs() {
           {tempo.data.tomorrow && TEMPO_NAMES[tempo.data.tomorrow] && ` ${t("Tomorrow: {colour} day.", { colour: t(TEMPO_NAMES[tempo.data.tomorrow]) })}`}
         </p>
       )}
+      <div className="grid items-start gap-5 min-[1900px]:grid-cols-[3fr_2fr]">
       <Panel title={t("Last 31 days")} help="What the Meross plugs measured, priced day by day. With EDF Tempo, each day costs its colour's prices, peak hours from 06:00 to 22:00 and off-peak from 22:00 to 06:00, as EDF counts them; days before the current season take the yearly average.">
         {oldHistory ? <Unavailable reason={oldHistory} /> : history.error ? <ErrorNote>{history.error}</ErrorNote>
           : history.data === undefined || !cfg.data ? <Skeleton />
@@ -285,6 +286,7 @@ export function Costs() {
             </Table>
           )}
       </Panel>
+      </div>
     </Section>
   </>
 }
@@ -346,7 +348,7 @@ export function CostPrices() {
   return <>
     <PageHeader title={t("Electricity prices")} subtitle={t("What a kWh costs you, to price what the plugs measure.")} />
     <Section>
-      {!cfg.data ? <Skeleton lines={6} /> : <SettingForm key={fetched} title={t("Prices")} setting="costs" fields={[
+      {!cfg.data ? <Skeleton lines={6} /> : <SettingForm wide key={fetched} title={t("Prices")} setting="costs" fields={[
         { key: "currency", label: "Currency", hint: "€ by default." },
         { key: "cre_auto", label: "Keep the prices up to date from the CRE", type: "checkbox", hint: "Twice a day, the manager reads the regulated tariffs (EDF's Tarif Bleu, taxes included) that the CRE, the French energy regulator, publishes as open data, for the option ticked below (Tempo, else Base) and your power. It fills the prices below; untick it to type your own, such as a market offer's." },
         { key: "kva", label: "Subscribed power, in kVA", type: "number", hint: "On your bill or your Linky: 6, 9, 12… The CRE lists Tempo from 9 kVA." },
@@ -360,7 +362,7 @@ export function CostPrices() {
         { key: "red_hc", label: "Tempo red day, off-peak hours, per kWh", type: "number", hint: "Off-peak hours run from 22:00 to 06:00 and are counted on their own. A day whose colour is not known yet takes the average of a year of 300 blue, 43 white and 22 red days." },
       ]}>
         {cfg.data.cre_auto && (
-          <div className="flex flex-wrap items-center gap-3 rounded-box bg-raised px-3 py-2 text-[13px] text-fg2">
+          <div className="col-span-full flex flex-wrap items-center gap-3 rounded-box bg-raised px-3 py-2 text-[13px] text-fg2">
             <span className="flex-1">{cfg.data.cre_since ? t("Regulated prices of the CRE, in force since {date}.", { date: fmt.date(cfg.data.cre_since) }) : t("Not fetched yet.")}</span>
             <Button onClick={fetchPrices}>{t("Update now")}</Button>
             {creNote && <span role="status" className="w-full text-crit">{creNote}</span>}

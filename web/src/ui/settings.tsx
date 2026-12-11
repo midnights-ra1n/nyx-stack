@@ -136,7 +136,7 @@ export function ApiTokenSettings() {
 }
 
 /** Small JSON-backed settings form. */
-export function SettingForm({ title, setting, fields, needs, children }: { title: string; setting: string; fields: { key: string; label: string; type?: string; hint?: string; options?: { value: string; label: string }[] }[]; needs?: string[]; children?: ReactNode }) {
+export function SettingForm({ title, setting, fields, needs, wide, children }: { wide?: boolean; title: string; setting: string; fields: { key: string; label: string; type?: string; hint?: string; options?: { value: string; label: string }[] }[]; needs?: string[]; children?: ReactNode }) {
   const { data, reload } = useApi(`/api/settings/${setting}`, { poll: false })
   const [form, setForm] = useState<any>()
   const [note, setNote] = useState("")
@@ -146,14 +146,14 @@ export function SettingForm({ title, setting, fields, needs, children }: { title
   }
   return (
     <Panel title={title} badge={needs && data && <Status level={needs.every((k) => data[k]) ? "ok" : "off"} label={needs.every((k) => data[k]) ? "Configured" : "Not configured"} />}>
-      <div className="flex flex-col gap-4">
+      <div className={wide ? "grid items-start gap-4 min-[1200px]:grid-cols-2 min-[2400px]:grid-cols-6 [&>label]:col-span-full" : "flex flex-col gap-4"}>
         {children}
         {fields.map((f) => f.type === "checkbox"
           ? <Check key={f.key} label={f.label} hint={f.hint} checked={!!value[f.key]} onChange={(e) => setForm({ ...value, [f.key]: e.target.checked })} />
           : f.type === "select"
           ? <Select key={f.key} label={f.label} hint={f.hint} value={String(value[f.key] ?? "")} onChange={(e) => setForm({ ...value, [f.key]: e.target.value })} options={f.options ?? []} />
           : <Input key={f.key} label={f.label} hint={f.hint} type={f.type ?? "text"} value={value[f.key] ?? ""} onChange={(e) => setForm({ ...value, [f.key]: f.type === "number" ? Number(e.target.value) : e.target.value })} />)}
-        <div className="flex items-center gap-3"><Button onClick={save}>{t("Save")}</Button><span className="text-[13px] text-fg2">{note}</span></div>
+        <div className="col-span-full flex items-center gap-3"><Button onClick={save}>{t("Save")}</Button><span className="text-[13px] text-fg2">{note}</span></div>
       </div>
     </Panel>
   )
@@ -371,8 +371,8 @@ export function SettingsPage({ sections: all }: { sections: SettingsSection[] })
             return <button key={s.id} type="button" aria-current={s === shown ? "page" : undefined} onClick={() => open(s.id)} className={`flex h-10 shrink-0 items-center gap-3 rounded-control px-4 text-left whitespace-nowrap ${s === shown ? "bg-accent-soft text-accent" : "text-fg2 hover:bg-raised hover:text-fg"}`}><I className="size-5" aria-hidden />{t(s.label)}</button>
           })}
         </nav>
-        <div className="flex max-w-4xl min-w-0 flex-col gap-4">
-          <div>
+        <div className="grid max-w-4xl min-w-0 grid-cols-1 items-start gap-4 min-[1900px]:max-w-none min-[1900px]:grid-cols-2 min-[3000px]:grid-cols-3">
+          <div className="col-span-full">
             <h2 className="text-lg font-medium">{t(shown.label)}</h2>
             <p className="text-[13px] text-fg2">{t(shown.description)}</p>
           </div>

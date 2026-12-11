@@ -487,7 +487,7 @@ export function NetworkMap() {
         </details>
         <ShareButton coll="map" label={t("Network map")} />
       </>} />
-      <div ref={box} className="flex h-[calc(100dvh-11rem)] min-h-[30rem] flex-col overflow-hidden rounded-panel border border-line bg-surface [&:fullscreen]:h-dvh">
+      <div ref={box} className="flex h-[calc(100dvh-14rem)] min-h-[30rem] flex-col overflow-hidden rounded-panel border border-line bg-surface [&:fullscreen]:h-dvh">
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">
           {view === "diagram" && <MapControls zoom={zoom} full={full} query={query} onQuery={setQuery} found={found?.length}
             onFind={() => { const n = byId[found?.[0] ?? ""]; if (n) { zoom.focus({ x: n.x + W / 2, y: n.y + H / 2 }); setSel({ node: n.id }) } }} />}
