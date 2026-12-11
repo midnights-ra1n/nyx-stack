@@ -410,12 +410,12 @@ export function Racks() {
             </Panel>
           )}
           <Panel title={t("Not placed")} flush>
-            {loose.length === 0 ? <div className="px-4 pb-4"><Empty>{all.length ? t("Every device has a place.") : t("No hardware yet.")}</Empty></div> : (
+            {loose.length === 0 ? <div className="px-5 pb-5"><Empty>{all.length ? t("Every device has a place.") : t("No hardware yet.")}</Empty></div> : (
               <ul className="max-h-96 divide-y divide-line overflow-y-auto">
                 {loose.map((h) => {
                   const I = CATEGORIES[h.category] ?? CATEGORIES.Other
                   return (
-                    <li key={h.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/nyx-device", h.id)} className={`flex cursor-grab items-center gap-3 px-4 py-1.5 ${selected === h.id ? "bg-accent-soft/40" : ""}`}>
+                    <li key={h.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/nyx-device", h.id)} className={`flex cursor-grab items-center gap-3 px-5 py-1.5 ${selected === h.id ? "bg-accent-soft/40" : ""}`}>
                       <I className="size-5 shrink-0 text-fg3" aria-hidden />
                       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSelected(h.id)}><span className="block truncate font-medium">{h.name}</span><span className="block truncate text-xs text-fg3">{t(h.category || "Other")}</span></button>
                       <Button onClick={() => putAnywhere(h)} disabled={!places.length}>{t("Put in place")}</Button>

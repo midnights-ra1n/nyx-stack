@@ -108,10 +108,10 @@ export function FirewallPanel({ id, fw, name, onSent }: { id: string; fw: any; n
   const field = (k: "port" | "source", label: string, p: any = {}) => <Input label={label} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} {...p} />
   const canAdd = editable && (fw.active || fw.docker)
 
-  if (!fw.backend && !fw.docker) return <div className="px-4 pb-4"><Empty>{t("No firewall found on this host. Install ufw, firewalld or iptables to manage its rules here.")}</Empty></div>
+  if (!fw.backend && !fw.docker) return <div className="px-5 pb-5"><Empty>{t("No firewall found on this host. Install ufw, firewalld or iptables to manage its rules here.")}</Empty></div>
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2 px-4">
+      <div className="flex flex-col gap-2 px-5">
         <div className="flex flex-wrap items-center gap-3">
           {fw.backend && <Status level={fw.active ? "ok" : "warn"} label={`${fw.backend} ${t(fw.active ? "on" : "off")}`} />}
           {fw.docker && <Status level="info" label="Docker" />}
@@ -135,9 +135,9 @@ export function FirewallPanel({ id, fw, name, onSent }: { id: string; fw: any; n
             </tr>
           ))}
         </Table>
-      ) : <div className="px-4"><Empty>{fw.active ? "No incoming rules." : "Off: nothing is filtered."}</Empty></div>}
+      ) : <div className="px-5"><Empty>{fw.active ? "No incoming rules." : "Off: nothing is filtered."}</Empty></div>}
       {canAdd && (
-        <form onSubmit={add} className="flex flex-col gap-2 px-4">
+        <form onSubmit={add} className="flex flex-col gap-2 px-5">
           <div className="grid grid-cols-5 items-end gap-3 max-md:grid-cols-2">
             <Select label="Action" value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} options={[{ value: "allow", label: "Allow" }, { value: "deny", label: "Drop" }, { value: "reject", label: "Reject" }]} />
             <Select label="Protocol" value={form.proto} onChange={(e) => setForm({ ...form, proto: e.target.value })} options={[{ value: "tcp", label: "TCP" }, { value: "udp", label: "UDP" }, { value: "", label: "Both" }]} />
@@ -148,11 +148,11 @@ export function FirewallPanel({ id, fw, name, onSent }: { id: string; fw: any; n
           {published && <p className="text-[13px] text-fg2">{t("Port published by Docker for")} <b>{published.process}</b>{t(": Docker skips the host rules, so this one goes in DOCKER-USER. To let only some sources in, allow them, then drop the port for everyone.")}</p>}
         </form>
       )}
-      {fw.backend === "nftables" && <p className="px-4 text-fg2">{t("Nyx shows nftables rules but does not change them: edit")} <Mono>{"/etc/nftables.conf"}</Mono>{t(", or switch to ufw or firewalld.")}</p>}
-      {editable && !fw.active && fw.backend !== "iptables" && <p className="px-4 text-fg2">{t("{tool} is installed but off. Turn it on from the host to add rules:", { tool: fw.backend })} <Mono>{fw.backend === "ufw" ? "ufw enable" : "systemctl enable --now firewalld"}</Mono></p>}
-      <div className="px-4" role="status">{note && <p className="text-[13px] text-fg2">{note}</p>}<ErrorNote>{error}</ErrorNote></div>
+      {fw.backend === "nftables" && <p className="px-5 text-fg2">{t("Nyx shows nftables rules but does not change them: edit")} <Mono>{"/etc/nftables.conf"}</Mono>{t(", or switch to ufw or firewalld.")}</p>}
+      {editable && !fw.active && fw.backend !== "iptables" && <p className="px-5 text-fg2">{t("{tool} is installed but off. Turn it on from the host to add rules:", { tool: fw.backend })} <Mono>{fw.backend === "ufw" ? "ufw enable" : "systemctl enable --now firewalld"}</Mono></p>}
+      <div className="px-5" role="status">{note && <p className="text-[13px] text-fg2">{note}</p>}<ErrorNote>{error}</ErrorNote></div>
       {fw.listening?.length > 0 && <>
-        <h3 className="px-4 font-medium">{t("Ports open to the network")}</h3>
+        <h3 className="px-5 font-medium">{t("Ports open to the network")}</h3>
         <Table head={["Port", "Listens on", "Program", "Reachable", ""]}>
           {fw.listening.map((l: any) => {
             const state = reach(fw, l)
@@ -169,7 +169,7 @@ export function FirewallPanel({ id, fw, name, onSent }: { id: string; fw: any; n
           })}
         </Table>
       </>}
-      {fw.raw && <details className="px-4 pb-4"><summary className="cursor-pointer text-fg2">{t("Full ruleset")}</summary><pre className="mt-2 max-h-80 overflow-auto rounded-box bg-bg p-3 font-mono text-[13px]">{fw.raw}</pre></details>}
+      {fw.raw && <details className="px-5 pb-5"><summary className="cursor-pointer text-fg2">{t("Full ruleset")}</summary><pre className="mt-2 max-h-80 overflow-auto rounded-box bg-bg p-3 font-mono text-[13px]">{fw.raw}</pre></details>}
     </div>
   )
 }

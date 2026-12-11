@@ -50,20 +50,20 @@ export function Attachments({ coll, id }: { coll: string; id: string }) {
     <Panel title={t(rows.length === 1 ? "{n} file" : "{n} files", { n: rows.length })} flush>
       <ErrorNote>{error}</ErrorNote>
       <label onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); send(e.dataTransfer.files) }}
-        className={`mx-4 mb-3 flex cursor-pointer flex-col items-center gap-1 rounded-box border border-dashed px-4 py-5 text-center has-focus-visible:outline-2 has-focus-visible:outline-accent ${over ? "border-accent bg-accent-soft" : "border-line2 hover:border-fg3"}`}>
+        className={`mx-5 mb-3 flex cursor-pointer flex-col items-center gap-1 rounded-box border border-dashed px-5 py-5 text-center has-focus-visible:outline-2 has-focus-visible:outline-accent ${over ? "border-accent bg-accent-soft" : "border-line2 hover:border-fg3"}`}>
         <PaperClipIcon className="size-6 text-fg3" aria-hidden />
         <span>{t("Drop files here or click to pick them")}</span>
         <span className="text-xs text-fg3">{t("Invoices, photos, manuals, exported configurations. Up to 50 MB each, kept on this server.")}</span>
         <input type="file" multiple className="sr-only" onChange={(e) => { send(e.target.files); e.target.value = "" }} />
       </label>
-      {note && <p role="status" className="px-4 pb-3 text-fg2">{note}</p>}
+      {note && <p role="status" className="px-5 pb-3 text-fg2">{note}</p>}
       {rows.length > 0 && (
         <ul className="divide-y divide-line border-t border-line">
           {rows.map((a) => {
             const image = a.mime?.startsWith("image/") && viewable(a)
             const I = a.mime?.startsWith("image/") ? PhotoIcon : DocumentIcon
             return (
-              <li key={a.id} className="flex items-center gap-3 px-4 py-2">
+              <li key={a.id} className="flex items-center gap-3 px-5 py-2">
                 {image ? <FileImg path={`/api/attachments/${a.id}`} className="size-10 shrink-0 rounded-control object-cover" /> : <span className="grid size-10 shrink-0 place-items-center rounded-control bg-raised"><I className="size-5 text-fg3" aria-hidden /></span>}
                 <span className="min-w-0 flex-1">
                   {viewable(a) ? <button type="button" onClick={() => openFile(`/api/attachments/${a.id}`).catch((e) => setNote(e.message))} className="block max-w-full truncate text-left font-medium hover:text-accent">{a.name}</button> : <span className="block truncate font-medium">{a.name}</span>}
@@ -144,7 +144,7 @@ export function Relations({ name }: { name: string }) {
   return <>
     <Panel title={t("Relations")} flush help="Links between records, read from this one: depends on, runs on, backs up… The other side shows them reversed.">
       <ErrorNote>{error}</ErrorNote>
-      <form onSubmit={add} className="flex flex-wrap items-end gap-2 px-4 pb-3">
+      <form onSubmit={add} className="flex flex-wrap items-end gap-2 px-5 pb-3">
         <span className="flex h-9 items-center font-medium">{name}</span>
         <div className="w-44"><Select label="Relation" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} options={RELATION_KINDS.map((k) => ({ value: k.id, label: k.label }))} /></div>
         <label className="flex min-w-48 flex-1 flex-col gap-1"><span className="text-[13px] text-fg2">{t("Record")}</span>
@@ -155,8 +155,8 @@ export function Relations({ name }: { name: string }) {
           <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className="field h-9 rounded-control border border-line2 bg-raised px-3" /></label>
         <Button type="submit">{t("Add")}</Button>
       </form>
-      {note && <p className="px-4 pb-3 text-crit">{note}</p>}
-      {mine.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No relation yet. Say what this record depends on, what it backs up or what powers it, to see what a failure would take down.")}</Empty></div> : (
+      {note && <p className="px-5 pb-3 text-crit">{note}</p>}
+      {mine.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No relation yet. Say what this record depends on, what it backs up or what powers it, to see what a failure would take down.")}</Empty></div> : (
         <Table head={["Relation", "Record", "Note", ""]}>
           {mine.map((r) => {
             const out = same(r.source, name), other = out ? r.target : r.source
@@ -221,7 +221,7 @@ export function SharesSettings() {
   return (
     <Panel title={t("Shared links")} flush help="Read-only links to a record or the network map, made with Share. They work without an account until they end or are revoked.">
       <ErrorNote>{error}</ErrorNote>
-      {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No link shared.")}</Empty></div> : (
+      {rows.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No link shared.")}</Empty></div> : (
         <Table head={[...SHARE_COLS.map((c) => c.label), ""]}>
           {rows.map((s) => <tr key={s.id}>{SHARE_COLS.map((c) => <Td key={c.key} className={c.key === "label" ? "font-medium" : "text-fg2"}>{c.render ? c.render(s) : fmt.date(s[c.key])}</Td>)}<Td className="w-24 text-right"><Button variant="ghost" onClick={() => revoke(s)}>{t("Revoke")}</Button></Td></tr>)}
         </Table>
@@ -307,14 +307,14 @@ export function Labels() {
     <Section>
       <div className="grid items-start gap-4 lg:grid-cols-[320px_1fr]">
         <Panel title={t("Records")} flush>
-          <div className="flex flex-col gap-2 px-4 pb-3">
+          <div className="flex flex-col gap-2 px-5 pb-3">
             <input aria-label={t("Search")} placeholder={t("Search…")} value={query} onChange={(e) => setQuery(e.target.value)} className="field h-9 rounded-control border border-line2 bg-raised px-3" />
             <div className="flex gap-2"><Button variant="ghost" onClick={() => setPicked(new Set(shown.map((l) => l.key)))}>{t("All shown")}</Button><Button variant="ghost" onClick={() => setPicked(new Set())}>{t("None")}</Button></div>
             <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={large} onChange={(e) => setLarge(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />{t("Large labels")}</label>
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" checked={toApp} onChange={(e) => pick(e.target.checked)} className="mt-0.5 size-4 accent-[var(--color-accent)]" /><span>{t("Open in the Nyx iPhone app")}<span className="block text-xs text-fg3">{t("The iPhone Camera then opens the record in the app. Other phones cannot read these codes.")}</span></span></label>
           </div>
           <ul className="max-h-[60vh] overflow-y-auto border-t border-line">
-            {shown.map((l) => <li key={l.key}><label className="flex cursor-pointer items-center gap-3 px-4 py-2 hover:bg-raised"><input type="checkbox" checked={picked.has(l.key)} onChange={() => toggle(l.key)} className="size-4 accent-[var(--color-accent)]" /><span className="min-w-0"><span className="block truncate">{l.title}</span><span className="block truncate text-xs text-fg3">{l.lines.filter(Boolean).join(" · ")}</span></span></label></li>)}
+            {shown.map((l) => <li key={l.key}><label className="flex cursor-pointer items-center gap-3 px-5 py-2 hover:bg-raised"><input type="checkbox" checked={picked.has(l.key)} onChange={() => toggle(l.key)} className="size-4 accent-[var(--color-accent)]" /><span className="min-w-0"><span className="block truncate">{l.title}</span><span className="block truncate text-xs text-fg3">{l.lines.filter(Boolean).join(" · ")}</span></span></label></li>)}
           </ul>
         </Panel>
         <Panel title={t("Preview")}>
@@ -353,16 +353,16 @@ export function DeviceRunbooks({ name }: { name: string }) {
   return (
     <Panel title={t(rows.length === 1 ? "{n} runbook" : "{n} runbooks", { n: rows.length })} flush>
       <ErrorNote>{error}</ErrorNote>
-      {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No runbook names this record. Write one under Work, Runbooks, and list it in Applies to.")}</Empty></div> : (
+      {rows.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No runbook names this record. Write one under Work, Runbooks, and list it in Applies to.")}</Empty></div> : (
         <ul className="divide-y divide-line">
           {rows.map((r: any) => (
-            <li key={r.id} className="px-4 py-2">
+            <li key={r.id} className="px-5 py-2">
               <div className="flex items-center gap-3">
                 <BookOpenIcon className="size-5 shrink-0 text-fg3" aria-hidden />
                 <button type="button" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? undefined : r.id)} className="min-h-9 flex-1 text-left font-medium hover:text-accent">{r.title}</button>
                 <Link to={`/runbooks/${r.id}`} className="text-[13px] text-accent">{t("Edit")}</Link>
               </div>
-              {open === r.id && <div className="mt-2 rounded-box border border-line bg-bg p-4"><Markdown source={r.body ?? ""} /></div>}
+              {open === r.id && <div className="mt-2 rounded-box border border-line bg-bg p-5"><Markdown source={r.body ?? ""} /></div>}
             </li>
           ))}
         </ul>

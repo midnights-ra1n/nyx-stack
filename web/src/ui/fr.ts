@@ -2926,6 +2926,8 @@ export const fr: Record<string, string> = {
   "Previous month": "Mois précédent",
   "Next month": "Mois suivant",
   "Run this command on {name}:": "Lancez cette commande sur {name} :",
+  "Busiest hosts": "Hôtes les plus sollicités",
+  "Network traffic": "Trafic réseau",
   "Power over time": "Puissance dans le temps",
   "What each plug drew, in watts, point by point over the period.": "Ce que chaque prise a consommé, en watts, point par point sur la période.",
   "Total draw of the plugs and its history over the period, from Meross or Home Assistant.": "Puissance totale des prises et son historique sur la période, depuis Meross ou Home Assistant.",

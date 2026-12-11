@@ -256,7 +256,7 @@ export function PageHeader({ title, crumbs: given, subtitle, banner, actions, va
   const crumbs: { label: ReactNode; to?: string }[] | undefined = given ? [...(group ? [{ label: group.label }] : []), ...given] : group && path !== "/" ? [{ label: group.label }] : undefined
   const tr = (v: ReactNode) => (typeof v === "string" ? t(v) : v)
   return (
-    <header className="mb-5">
+    <header className="mb-6 max-sm:mb-5">
       {crumbs && (
         <nav aria-label={t("Breadcrumb")} className="mb-1.5 flex items-center gap-1.5 text-xs text-fg3 max-sm:hidden">
           <Link to="/" className="hover:text-fg">{t("Home")}</Link>
@@ -292,7 +292,7 @@ export function PageHeader({ title, crumbs: given, subtitle, banner, actions, va
   )
 }
 
-export const Section = ({ children }: { children: ReactNode }) => <div className="flex flex-col gap-4">{children}</div>
+export const Section = ({ children }: { children: ReactNode }) => <div className="flex flex-col gap-5 max-sm:gap-4">{children}</div>
 
 async function passkeyLogin(email: string) {
   const { flow, options } = await api("/api/auth/passkey/login/start", { body: { email } })

@@ -308,7 +308,7 @@ function Summary({ items, focus, onFocus }: { items: WorkItem[]; focus?: string;
   )
   return (
     <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
-      {tiles.map(([id, label, value, level]) => <div key={id} className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label={label} value={value} level={level} /></div>)}
+      {tiles.map(([id, label, value, level]) => <div key={id} className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label={label} value={value} level={level} /></div>)}
     </div>
   )
 }
@@ -452,11 +452,11 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
         {chosen.length > 0 && !(kind && view === "board") && <WorkBulk items={chosen} onRun={run} onClear={() => setSelected(new Set())} />}
         {kind && view === "board" ? <Kanban items={matching} states={KINDS[kind].states} onMove={(w, s) => run(() => moveTo(w, s))} onOpen={open} onPick={setTag} /> : (
           <Panel title={t(kind ? KINDS[kind].label : "Everything to do")} flush loading={loading}>
-            <form onSubmit={add} className="flex gap-2 px-4 pb-3">
+            <form onSubmit={add} className="flex gap-2 px-5 pb-3">
               <input aria-label={t(quickKind.add)} placeholder={t(quickKind.quick)} value={quick} onChange={(e) => setQuick(e.target.value)} className="field h-9 max-sm:h-11 flex-1 rounded-control border border-line2 bg-raised px-4 placeholder:text-fg3 max-sm:text-base" />
               <Button type="submit" disabled={!quick.trim()}>{t("Add")}</Button>
             </form>
-            {!loading && shown.length === 0 ? <div className="px-4 pb-4"><Empty>{mine.length ? t("Nothing matches.") : t(kind === "decision" ? "No decision yet. Write down the choices that shape the homelab, such as a file system or a VLAN plan, and why." : "Nothing to do. Add a task, plan an intervention on a device or a deployment, or link Nextcloud in Settings to sync your tasks.")}</Empty></div> : (
+            {!loading && shown.length === 0 ? <div className="px-5 pb-5"><Empty>{mine.length ? t("Nothing matches.") : t(kind === "decision" ? "No decision yet. Write down the choices that shape the homelab, such as a file system or a VLAN plan, and why." : "Nothing to do. Add a task, plan an intervention on a device or a deployment, or link Nextcloud in Settings to sync your tasks.")}</Empty></div> : (
               <Table head={[<input key="all" type="checkbox" aria-label={t("Select all shown")} className="size-4 accent-accent" checked={chosen.length > 0 && chosen.length === editable.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < editable.length }} onChange={(e) => setSelected(new Set(e.target.checked ? editable.map(keyOf) : []))} />, ...HEAD.slice(1)]}
                 sort={order} onSort={(col) => col >= TITLE && col <= TAGS && setOrder({ col, desc: order.col === col && !order.desc })}>
                 {(group ? groupWork(sorted, group) : [["", sorted] as [string, WorkItem[]]]).flatMap(([name, rows]) => [
@@ -509,7 +509,7 @@ function Timeline({ groups, empty, onOpen, onMove }: { groups: [string, WorkItem
         {items.map((w) => {
           const I = KINDS[w.kind].icon, s = KINDS[w.kind].states.find((x) => x.id === w.state)
           return (
-            <li key={`${w.kind}${w.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
+            <li key={`${w.kind}${w.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5">
               <span className="grid size-8 shrink-0 place-items-center rounded-control bg-raised"><I className="size-4 text-fg2" aria-label={t(KINDS[w.kind].label)} /></span>
               <span className="min-w-0 flex-1">
                 <button type="button" className="min-h-9 text-left font-medium hover:text-accent" onClick={() => onOpen(w)}>{w.title}</button>
@@ -616,7 +616,7 @@ export function Calendar() {
     <ErrorNote>{error || events.error}</ErrorNote>
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <section aria-label={t("Calendar")} className="rounded-panel border border-line bg-surface">
-        <header className="flex items-center gap-2 border-b border-line px-4 py-2">
+        <header className="flex items-center gap-2 border-b border-line px-5 py-2">
           <h2 className="flex-1 text-[15px] font-medium first-letter:uppercase">{month.toLocaleDateString(lang, { month: "long", year: "numeric" })}</h2>
           <Button onClick={goToday}>{t("Today")}</Button>
           <IconButton label="Previous month" icon={ChevronLeftIcon} onClick={() => shift(-1)} />
@@ -642,11 +642,11 @@ export function Calendar() {
         </div>
       </section>
       <Panel title={new Date(`${day}T12:00:00`).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" })} flush>
-        {picked.length === 0 ? <div className="px-4 pb-4"><Empty>{t("Nothing on this day.")}</Empty></div> : (
+        {picked.length === 0 ? <div className="px-5 pb-5"><Empty>{t("Nothing on this day.")}</Empty></div> : (
           <ul className="divide-y divide-line">
             {picked.map((e) => { const I = e.icon; return (
               <li key={e.key}>
-                <button type="button" onClick={e.open} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-raised">
+                <button type="button" onClick={e.open} className="flex w-full items-center gap-3 px-5 py-2 text-left hover:bg-raised">
                   <I className={`size-4 shrink-0 ${e.event ? "text-accent" : "text-fg3"}`} aria-hidden />
                   <span className={`min-w-0 flex-1 truncate ${e.done ? "text-fg3 line-through" : e.late ? "text-crit" : ""}`}>{e.title}</span>
                   <span className="text-xs text-fg3">{e.time || (e.event ? t("All day") : "")}</span>
@@ -655,7 +655,7 @@ export function Calendar() {
             ) })}
           </ul>
         )}
-        <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
+        <div className="flex flex-wrap gap-2 border-t border-line px-5 py-3">
           <Button onClick={() => setEvent(null)}><PlusIcon className="size-5" aria-hidden />{t("Event")}</Button>
           <Button onClick={() => setEdit({ kind: "task", row: null, defaults: { due: day } })}><PlusIcon className="size-5" aria-hidden />{t("Task")}</Button>
         </div>
@@ -696,7 +696,7 @@ export function DeviceInterventions({ name }: { name: string }) {
     {edit !== undefined && <WorkForm key={edit?.id ?? "new"} kind="intervention" row={edit} defaults={{ asset: name }} onDone={done} />}
     <Panel title={t(rows.length === 1 ? "{n} intervention" : "{n} interventions", { n: rows.length })} flush loading={!data && !error} actions={[{ label: "Add intervention", onClick: () => setEdit(null) }]}>
       <ErrorNote>{error}</ErrorNote>
-      {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No intervention yet. Plan a repair, an upgrade or a check, then write down what was done.")}</Empty></div> : (
+      {rows.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No intervention yet. Plan a repair, an upgrade or a check, then write down what was done.")}</Empty></div> : (
         <Table head={["Intervention", "Type", "State", "Date", ""]}>
           {rows.map((w: WorkItem) => (
             <tr key={w.id}>

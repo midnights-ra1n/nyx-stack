@@ -205,7 +205,7 @@ export function Cabling() {
       </Panel>}
       <Panel title={t("Cables")} flush loading={!ports.data}>
         <ErrorNote>{ports.error}</ErrorNote>
-        {cables.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No cable yet. Add ports on each device's page and say what each is cabled to.")}</Empty></div> : (
+        {cables.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No cable yet. Add ports on each device's page and say what each is cabled to.")}</Empty></div> : (
           <Table head={["Label", "From", "To", "Colour", "Length", "Speed"]}>
             {cables.map((c) => (
               <tr key={c.a.id} className="cursor-pointer hover:bg-raised" onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) setEdit(c) }}>

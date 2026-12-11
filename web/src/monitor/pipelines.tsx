@@ -65,7 +65,7 @@ export function Pipelines() {
       {!manage && <Panel title={PIPELINE_VIEWS.find((v) => v.id === view)?.label ?? "Pipelines"}><PipelineView rows={rows} view={view} /></Panel>}
       {manage && (
         <Panel title={t("Pipelines")} flush loading={!defs.data && !defs.error}>
-          {defs.data?.items.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No pipelines yet.")}</Empty></div> : (
+          {defs.data?.items.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No pipelines yet.")}</Empty></div> : (
             <Table head={["Name", "Forge", "Repository", "Branch", "Latest run", "Result", "State", ""]}>
               {defs.data?.items.map((d: any) => {
                 const p = live.data?.find((x) => x.id === d.id)

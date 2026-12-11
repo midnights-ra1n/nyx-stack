@@ -45,7 +45,7 @@ function Cards({ rows }: { rows: Row[] }) {
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
       {rows.map((r, i) => (
-        <li key={i} className={`flex flex-col gap-3 rounded-panel border border-line p-4 ${levelSoft[r.state]}`}>
+        <li key={i} className={`flex flex-col gap-3 rounded-panel border border-line p-5 ${levelSoft[r.state]}`}>
           <div className="flex items-start justify-between gap-2">
             <span className="min-w-0"><Name r={r} className="block truncate text-[15px] font-medium" /><span className="block truncate text-xs text-fg3" title={where(r)}>{where(r) || "any branch"}</span></span>
             <Status cell level={r.state} label={word(r)} />

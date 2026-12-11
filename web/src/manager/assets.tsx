@@ -59,9 +59,9 @@ export function Subscriptions() {
   const over = rows.filter((s) => daysTo(s.expires_at) < 0).length
   const extra = rows.length > 0 && (
     <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
-      {[["Per month", money(month, cur)], ["Per year", money(month * 12, cur)]].map(([l, v]) => <div key={l} className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label={l} value={v} /></div>)}
-      <div className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label="Ending within 30 days" value={soon} level={soon ? "warn" : "ok"} /></div>
-      <div className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label="Ended" value={over} level={over ? "crit" : "ok"} /></div>
+      {[["Per month", money(month, cur)], ["Per year", money(month * 12, cur)]].map(([l, v]) => <div key={l} className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label={l} value={v} /></div>)}
+      <div className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label="Ending within 30 days" value={soon} level={soon ? "warn" : "ok"} /></div>
+      <div className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label="Ended" value={over} level={over ? "crit" : "ok"} /></div>
     </div>
   )
   return <CrudPage title={t("Licences and subscriptions")} singular="subscription" collection="subscriptions" cols={subscriptionCols(names, cur)} sort="expires_at" facet="kind" defaults={{ kind: "Subscription", period: "yearly" }} extra={extra} importable />
@@ -105,10 +105,10 @@ export function Backups() {
   const unprotected = names.filter((n) => !rows.some((b) => same(b.asset, n)))
   const extra = data && (
     <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
-      <div className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label="Backups" value={rows.length} /></div>
-      <div className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label="Never tested" value={states.filter((s) => s === "crit").length} level={states.includes("crit") ? "crit" : "ok"} /></div>
-      <div className="rounded-panel border border-line bg-surface px-4 py-3"><Stat label="Test due" value={states.filter((s) => s === "warn").length} level={states.includes("warn") ? "warn" : "ok"} /></div>
-      <div className="rounded-panel border border-line bg-surface px-4 py-3" title={unprotected.join(", ")}><Stat label="Records without a backup" value={unprotected.length} level={unprotected.length ? "warn" : "ok"} sub={unprotected.slice(0, 3).join(", ") + (unprotected.length > 3 ? "…" : "")} /></div>
+      <div className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label="Backups" value={rows.length} /></div>
+      <div className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label="Never tested" value={states.filter((s) => s === "crit").length} level={states.includes("crit") ? "crit" : "ok"} /></div>
+      <div className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label="Test due" value={states.filter((s) => s === "warn").length} level={states.includes("warn") ? "warn" : "ok"} /></div>
+      <div className="rounded-panel border border-line bg-surface px-5 py-3" title={unprotected.join(", ")}><Stat label="Records without a backup" value={unprotected.length} level={unprotected.length ? "warn" : "ok"} sub={unprotected.slice(0, 3).join(", ") + (unprotected.length > 3 ? "…" : "")} /></div>
     </div>
   )
   return <CrudPage title={t("Backups")} singular="backup" collection="backups" cols={backupCols(names, months)} sort="asset" defaults={{ schedule: "Daily" }} extra={extra} importable />
@@ -126,7 +126,7 @@ export function DeviceBackups({ name }: { name: string }) {
     {edit !== undefined && <RecordForm key={edit?.id ?? "new"} cols={cols} row={edit} collection="backups" title={edit ? t("Edit {name}", { name: edit.asset }) : t("Add backup")} defaults={{ asset: name, schedule: "Daily" }} rows={data?.items ?? []} onDone={() => { setEdit(undefined); reload() }} />}
     <Panel title={t(rows.length === 1 ? "{n} backup" : "{n} backups", { n: rows.length })} flush actions={[{ label: "Add backup", onClick: () => setEdit(null) }]}>
       <ErrorNote>{error}</ErrorNote>
-      {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No backup recorded. Say where it goes and how often, then note each restore test.")}</Empty></div> : (
+      {rows.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No backup recorded. Say where it goes and how often, then note each restore test.")}</Empty></div> : (
         <Table head={["Where to", "Tool", "How often", "Last backup", "Restore"]}>
           {rows.map((b: any) => { const s = restoreState(b, months); return (
             <tr key={b.id} className="cursor-pointer hover:bg-raised" onClick={() => setEdit(b)}>
@@ -243,7 +243,7 @@ export function Costs() {
   const figure = (v: string) => (counted ? v : <Pulse />)
   const since = (v: number, from: string) => (counted ? `${kwh(v)} · ${t(from)}` : <Pulse className="h-3 w-28" />)
   const plugs = sortRows(power.data ?? [], (p: any) => -p.watts)
-  const tile = "rounded-panel border border-line bg-surface px-4 py-3"
+  const tile = "rounded-panel border border-line bg-surface px-5 py-3"
   return <>
     <PageHeader title={t("Electricity costs")} subtitle={t("{w} W drawn now, {p} per kWh now", { w: Math.round(watts), p: money(nowPrice, cur) })}
       onRefresh={() => { power.reload(); hours.reload(); history.reload() }} />
@@ -254,10 +254,10 @@ export function Costs() {
         <div className={tile}><Stat label="This month" value={figure(money(cost.month, cur))} sub={since(energy.month, "since the 1st")} /></div>
         <div className={tile}><Stat label="Now" value={power.data === undefined ? <Pulse /> : `${Math.round(watts)} W`} sub={`${money(nowPrice, cur)} / kWh`} /></div>
       </div>
-      {!linked && !old && power.data !== undefined && <p className="rounded-panel border border-line bg-surface px-4 py-2.5 text-fg2">{t("Link the monitor in Settings, Integrations: its Meross plugs measure the electricity counted here.")}</p>}
-      {linked && cfg.data && !nowPrice && <p className="rounded-panel border border-warn/40 bg-warn-soft px-4 py-2.5">{t("Enter the prices of your contract to count the electricity.")} <Link to="/costs/prices" className="text-accent">{t("Electricity prices")}</Link></p>}
+      {!linked && !old && power.data !== undefined && <p className="rounded-panel border border-line bg-surface px-5 py-2.5 text-fg2">{t("Link the monitor in Settings, Integrations: its Meross plugs measure the electricity counted here.")}</p>}
+      {linked && cfg.data && !nowPrice && <p className="rounded-panel border border-warn/40 bg-warn-soft px-5 py-2.5">{t("Enter the prices of your contract to count the electricity.")} <Link to="/costs/prices" className="text-accent">{t("Electricity prices")}</Link></p>}
       {cfg.data?.tempo && tempo.data?.today && (
-        <p className="rounded-panel border border-line bg-surface px-4 py-2.5 text-fg2">
+        <p className="rounded-panel border border-line bg-surface px-5 py-2.5 text-fg2">
           {t("Tempo today: {colour} day, {hp} per kWh in peak hours, {hc} off-peak.", { colour: t(TEMPO_NAMES[tempo.data.today] ?? "unknown"), hp: money(tempoPrice(cfg.data, tempo.data.today), cur), hc: money(tempoPrice(cfg.data, tempo.data.today, true), cur) })}
           {tempo.data.tomorrow && TEMPO_NAMES[tempo.data.tomorrow] && ` ${t("Tomorrow: {colour} day.", { colour: t(TEMPO_NAMES[tempo.data.tomorrow]) })}`}
         </p>
@@ -268,9 +268,9 @@ export function Costs() {
           : <History days={history.data ?? []} cfg={cfg.data} colours={colours} cur={cur} />}
       </Panel>
       <Panel title={t("Plugs")} flush help="Each plug of the linked monitor, priced hour by hour as it drew.">
-        {old ? <Unavailable reason={old} className="p-4" /> : power.error || hours.error ? <p className="px-4 py-3"><ErrorNote>{power.error || hours.error}</ErrorNote></p>
-          : !counted || power.data === undefined ? <Skeleton className="p-4" />
-          : plugs.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No plug measures anything yet. Add your Meross plugs in the monitor.")}</Empty></div> : (
+        {old ? <Unavailable reason={old} className="p-5" /> : power.error || hours.error ? <p className="px-5 py-3"><ErrorNote>{power.error || hours.error}</ErrorNote></p>
+          : !counted || power.data === undefined ? <Skeleton className="p-5" />
+          : plugs.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No plug measures anything yet. Add your Meross plugs in the monitor.")}</Empty></div> : (
             <Table head={["Plug", "Now", "Today", "This week", "This month"]}>
               {plugs.map((p: any) => {
                 const c = totals(hours.data, priceAt, p.name)
@@ -434,7 +434,7 @@ export function Discovery() {
       <p className="text-fg2">{t("What the agents of the linked monitor and the Proxmox cluster know. Adding creates the record; completing fills only its empty fields, so nothing typed is lost. Nothing is copied unless you ask.")}</p>
       {sources.filter((s) => s.state).map((s) => <p key={s.name} className="text-[13px] text-fg3">{s.state}</p>)}
       <Panel title={t("Found")} flush loading={!hw.data || !va.data}>
-        {found.length === 0 ? <div className="px-4 pb-4"><Empty>{t("Nothing found. Link a monitor or set Proxmox in Settings, Integrations.")}</Empty></div> : (
+        {found.length === 0 ? <div className="px-5 pb-5"><Empty>{t("Nothing found. Link a monitor or set Proxmox in Settings, Integrations.")}</Empty></div> : (
           <Table head={["Name", "From", "Becomes", "State", ""]}>
             {found.map((f) => {
               const r = match(f), patch = r ? fillPatch(r, f.body) : f.body, disks = newDisks(f)

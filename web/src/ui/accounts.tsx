@@ -76,8 +76,8 @@ export function AuditLog() {
   const { data } = useApi<{ items: any[]; totalItems: number }>(`/api/audit?page=${page}`, { poll: false })
   return (
     <Panel title={t("Audit log")} flush>
-      <p className="px-4 pb-3 text-fg2">{t("Every change made here by an account or an API token, and every sign-in. Kept for 180 days.")}</p>
-      {!data?.items.length ? <div className="px-4 pb-4"><Empty>{t("Nothing yet.")}</Empty></div> : (
+      <p className="px-5 pb-3 text-fg2">{t("Every change made here by an account or an API token, and every sign-in. Kept for 180 days.")}</p>
+      {!data?.items.length ? <div className="px-5 pb-5"><Empty>{t("Nothing yet.")}</Empty></div> : (
         <Table head={["When", "Who", "What", "Detail"]}>
           {data.items.map((r) => {
             const [what, target] = auditText(r)
@@ -93,7 +93,7 @@ export function AuditLog() {
         </Table>
       )}
       {!!data && (page > 1 || data.totalItems > 100) && (
-        <div className="flex gap-3 p-4">
+        <div className="flex gap-3 p-5">
           <Button disabled={page === 1} onClick={() => setPage(page - 1)}>{t("Newer")}</Button>
           <Button disabled={page * 100 >= data.totalItems} onClick={() => setPage(page + 1)}>{t("Older")}</Button>
         </div>

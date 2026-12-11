@@ -447,7 +447,7 @@ function History({ collection, id, cols }: { collection: string; id: string; col
   return (
     <Panel title={t("History")} flush loading={!data && !error}>
       <ErrorNote>{error}</ErrorNote>
-      {data && data.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No change recorded yet. Saves made here are recorded; imports and syncs are not.")}</Empty></div> : (
+      {data && data.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No change recorded yet. Saves made here are recorded; imports and syncs are not.")}</Empty></div> : (
         <Table head={["When", "Field", "Before", "After"]}>
           {(data ?? []).flatMap((h) => (h.action === "create" ? [{ k: "", from: "", to: "" }] : (h.changes ?? []).map((c: any) => ({ k: c.field, from: c.from, to: c.to }))).map((c: any, i: number) => (
             <tr key={`${h.id}${i}`}>
@@ -601,7 +601,7 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
         {chosen.length > 0 && <Bulk cols={cols} rows={chosen} all={all} collection={collection} onDone={done} onClear={() => setSelected(new Set())} />}
         <Panel title={rows.length === all.length ? `${all.length} · ${t(title)}` : t("{n} of {total}", { n: rows.length, total: all.length }) + ` · ${t(title)}`} flush loading={!data && !error}>
           <ErrorNote>{error}</ErrorNote>
-          {all.length === 0 && data ? <div className="px-4 pb-4"><Empty>{t("Nothing here yet.")}</Empty></div> : rows.length === 0 && data ? <div className="px-4 pb-4"><Empty>{t("Nothing matches.")}</Empty></div> : (
+          {all.length === 0 && data ? <div className="px-5 pb-5"><Empty>{t("Nothing here yet.")}</Empty></div> : rows.length === 0 && data ? <div className="px-5 pb-5"><Empty>{t("Nothing matches.")}</Empty></div> : (
             <Table head={[<input key="all" type="checkbox" aria-label={t("Select all shown")} className="size-4 accent-accent" checked={chosen.length > 0 && chosen.length === rows.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < rows.length }} onChange={(e) => setSelected(new Set(e.target.checked ? rows.map((r) => r.id) : []))} />, ...shown.map((c) => t(c.label)), ""]}
               sort={sortCol >= 0 ? { col: sortCol + 1, desc: order.desc } : undefined} onSort={(i) => i > 0 && i <= shown.length && sortBy(shown[i - 1].key)}>
               {rows.flatMap((row: any) => [

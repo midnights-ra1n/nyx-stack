@@ -150,7 +150,7 @@ export function Simulator({ tabs, aside }: { tabs: ReactNode; aside: ReactNode }
           <MapControls zoom={zoom} full={full} className="ml-auto max-sm:ml-0" />
         </form>
         <div className="relative h-[clamp(22rem,calc(100dvh-24rem),40rem)] [:fullscreen_&]:h-auto [:fullscreen_&]:flex-1">
-          {!L ? <div className="p-4"><ErrorNote>{topo.error}</ErrorNote></div> : !L.boxes.length && !Object.keys(L.routers).length ? <div className="p-4"><Empty>{t("Record subnets and addresses to draw the network.")}</Empty></div> : (
+          {!L ? <div className="p-5"><ErrorNote>{topo.error}</ErrorNote></div> : !L.boxes.length && !Object.keys(L.routers).length ? <div className="p-5"><Empty>{t("Record subnets and addresses to draw the network.")}</Empty></div> : (
             <svg ref={svg} viewBox={`-24 -24 ${L.width + 48} ${L.height + 48}`} className="size-full touch-none select-none outline-none cursor-grab active:cursor-grabbing" tabIndex={0} onKeyDown={zoom.onKeyDown}
               {...zoom.handlers} role="img" aria-label={t("Network drawn from the IPAM: {n} machines. The steps of the ping are listed below.", { n: machines.length })}>
               <g transform={zoom.transform}><Drawing L={L} picked={[from, to]} hops={hops} step={step} failed={failed} onPick={pick} /></g>
@@ -159,14 +159,14 @@ export function Simulator({ tabs, aside }: { tabs: ReactNode; aside: ReactNode }
           {!result && L && (L.boxes.length > 0 || Object.keys(L.routers).length > 0) && <p className="pointer-events-none absolute bottom-3 left-3 rounded-control bg-bg/80 px-3 py-1.5 text-[13px] text-fg2">{from ? t("Now click the machine to ping.") : t("Click a machine to send from, then another to ping it.")}</p>}
         </div>
         {(result || error) && (
-          <div className="flex items-baseline gap-3 border-t border-line px-4 py-3">
+          <div className="flex items-baseline gap-3 border-t border-line px-5 py-3">
             {error ? <ErrorNote>{error}</ErrorNote> : <><Status level={LEVEL[result.status] ?? "off"} label={result.status === "reached" ? "Reached" : result.status === "conflict" ? "Conflict" : result.status === "exit" ? "Leaves the network" : result.status === "loop" ? "Loop" : "Unreachable"} /><span>{tn(result.summary)}</span></>}
           </div>
         )}
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Panel title={t("Event list")} flush help="Each step of the ping: where the packet is, from which address, and what the machine decides. Orange goes there, green comes back. Click a step to see it on the drawing.">
-          {!hops.length ? <div className="px-4 pb-4"><Empty>{t("Choose two machines and send a ping to see its way there and back.")}</Empty></div> : (
+          {!hops.length ? <div className="px-5 pb-5"><Empty>{t("Choose two machines and send a ping to see its way there and back.")}</Empty></div> : (
             <Table head={["#", "", "Machine", "Address", "What happens"]}>
               {hops.map((h, i) => (
                 <tr key={i} onClick={() => go(i)} className={`cursor-pointer ${i === step ? "bg-accent-soft/40" : "hover:bg-raised"}`} aria-current={i === step ? "step" : undefined}>

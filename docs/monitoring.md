@@ -29,18 +29,19 @@ monitor, and the overview, IPAM, network map and work in the manager.
 - Slide a block where you want it, by its handle on a phone, or use the arrows from the
   keyboard.
 - Close a block to hide it. Hidden blocks stay listed at the top, ready to come back.
-- Choose from one to four columns. When the window is too narrow for them, each under
-  380 pixels, they stack into one.
+- Choose from one to six columns. When the window is too narrow for them, each under
+  380 pixels, the last ones go under the others.
 - **Reset this page** goes back to the default layout. To reset every page, use
   **Settings, General**.
 
 Until you arrange a page yourself, its blocks are dealt between the columns by their
 height, each to the shortest column so far, so that the columns end level whatever a host
-has to show. Moving a block keeps what is on screen as your layout; **Reset this page**
+has to show. A wide screen gets more columns, one per 720 pixels: four on 3440 x 1440. Moving a block keeps what is on screen as your layout; **Reset this page**
 brings the automatic one back.
 
-Some blocks are hidden by default. The overview also offers disk health, recent logs,
-probes, stopped containers, pending updates, power and EDF Tempo.
+The overview shows the state of the fleet, the busiest hosts, network traffic, storage, disk
+health, recent alerts and logs, and pending updates. Probes, stopped containers, pipelines, power
+and EDF Tempo join them once there is something to show. NextDNS is hidden by default.
 
 A block with an ⓘ in its header explains itself there: press it to read how the block
 is filled and how often. Tables follow the width of their block rather than the

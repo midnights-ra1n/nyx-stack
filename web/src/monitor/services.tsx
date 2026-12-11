@@ -62,12 +62,12 @@ export function ServiceTable({ rows, hostId, withHost, compact }: { rows: Servic
   const open = (s: Service) => navigate(servicePath(s.host_id ?? hostId!, s.name))
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3 px-4 pb-3">
+      <div className="flex flex-wrap items-center gap-3 px-5 pb-3">
         <SearchInput className="min-w-40 max-w-64 flex-1 max-sm:max-w-none" placeholder="Name or description" value={q} onChange={(e) => setQ(e.target.value)} />
         <Variable label="Show" value={show} onChange={setShow} options={SHOWS} />
         <span className="ml-auto text-[13px] text-fg2">{t("{n} of {total}", { n: list.length, total: rows.length })}</span>
       </div>
-      {list.length === 0 ? <div className="px-4 pb-4"><Empty>{t("Nothing matches.")}</Empty></div> : (
+      {list.length === 0 ? <div className="px-5 pb-5"><Empty>{t("Nothing matches.")}</Empty></div> : (
         <Table head={["State", "Service", ...(withHost ? ["Host"] : []), "For", "Memory", "CPU", "Restarts", ...(compact ? [] : ["At boot"])]} sort={order} onSort={(col) => setOrder({ col, desc: order.col === col && !order.desc })}>
           {list.map((s) => (
             <tr key={`${s.host_id ?? ""}${s.name}`} className="cursor-pointer hover:bg-raised" onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button")) open(s) }}>
@@ -113,8 +113,8 @@ export function HostServices({ host, edit }: { host: any; edit?: any }) {
   const rows: Service[] = host.services ?? []
   return (
     <Panel title={t("Services")} flush edit={edit} help="systemd services, read every minute. Click one for its details, logs and unit file.">
-      {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No services reported yet. Up-to-date agents list them from systemd.")}</Empty></div> : <>
-        <div className="px-4 pb-4"><Counts rows={rows} /></div>
+      {rows.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No services reported yet. Up-to-date agents list them from systemd.")}</Empty></div> : <>
+        <div className="px-5 pb-5"><Counts rows={rows} /></div>
         {/* Hosts run dozens of services: the card scrolls instead of stretching the page. */}
         <div className="max-h-96 overflow-y-auto"><ServiceTable rows={rows} hostId={host.id} compact /></div>
       </>}
@@ -140,7 +140,7 @@ export function ServicesPage() {
       <ErrorNote>{error}</ErrorNote>
       <div className="mb-4"><Panel title={t("Summary")}><Counts rows={rows} /></Panel></div>
       <Panel title={t("Services")} flush loading={!data}>
-        {data && !data.length ? <div className="px-4 pb-4"><Empty>{t("No services reported yet. Up-to-date agents list them from systemd.")}</Empty></div> : <ServiceTable rows={rows} withHost={!host} hostId={host} />}
+        {data && !data.length ? <div className="px-5 pb-5"><Empty>{t("No services reported yet. Up-to-date agents list them from systemd.")}</Empty></div> : <ServiceTable rows={rows} withHost={!host} hostId={host} />}
       </Panel>
     </>
   )
@@ -186,7 +186,7 @@ export function ServiceDetail({ hostId, name }: { hostId: string; name: string }
           <Button onClick={() => control("restart")}><ArrowPathIcon className="size-5" aria-hidden />{t("Restart")}</Button>
           {s.active === "active" && name !== "nyx-agent" && <Button variant="danger" onClick={() => control("stop")}><StopIcon className="size-5" aria-hidden />{t("Stop")}</Button>}
         </>} />
-      {note && <p role="status" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{note}</p>}
+      {note && <p role="status" className="mb-4 rounded-panel bg-raised px-5 py-2.5 text-fg2">{note}</p>}
       <div className="mb-4 grid grid-cols-4 gap-4 max-md:grid-cols-2">
         <Panel title={t("State")}><Stat label={serviceWord(s)} value={sinceFor(s.since)} sub={s.since ? t("since {date}", { date: new Date(s.since * 1000).toLocaleString(lang) }) : undefined} level={serviceLevel(s)} /></Panel>
         <Panel title={t("Memory")}><Stat label="In use" value={s.mem ? fmt.bytes(s.mem) : "—"} /></Panel>

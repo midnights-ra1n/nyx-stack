@@ -1,6 +1,6 @@
 import { BanknotesIcon, BoltIcon, ShieldCheckIcon, CodeBracketSquareIcon, HeartIcon } from "@heroicons/react/24/outline"
 import { BarGauge, Empty, ErrorNote, Meter, Panel, Stat, Status, Table, Td, Skeleton, Unavailable } from "../ui/components"
-import { Dashboard } from "../ui/dashboard"
+import { ChartView, chartCard, Dashboard } from "../ui/dashboard"
 import { fmt, type Level, tooOld, useApi } from "../ui/lib"
 import { Link, navigate } from "../ui/shell"
 import { BASIC_KINDS, type CardKind } from "../ui/widgets"
@@ -56,13 +56,25 @@ const KINDS: Record<string, CardKind> = {
   monitoring: { label: "Monitoring", icon: HeartIcon, hint: "Hosts online, open alerts and average load, from the linked monitor.", body: () => <Monitoring /> },
 }
 
-const DESKTOP = { cols: [["summary", "categories", "subnets", "deployments"], ["progress", "conflicts", "tasks", "warranty"]], hidden: [] }
-const PHONE = { cols: [["summary", "progress", "conflicts", "tasks", "subnets"]], hidden: ["deployments", "warranty", "categories"] }
+/** Charts of the inventory on the overview; each is an ordinary chart, as anyone could add. */
+const CHARTS = [
+  { id: "places", what: "hardware", card: chartCard("Devices by place", "bar", { dataset: "hardware", group: "location", sort: "desc", limit: 8 }) },
+  { id: "virtual", what: "virtual", card: chartCard("Virtual assets by type", "doughnut", { dataset: "virtual", group: "type" }, { labels: "share" }) },
+  { id: "states", what: "addresses", card: chartCard("Addresses by state", "doughnut", { dataset: "addresses", group: "state" }, { palette: "status", labels: "share" }) },
+]
+
+const DESKTOP = { cols: [["summary", "categories", "subnets", "deployments", "virtual", "energy", "tempo"], ["progress", "monitoring", "conflicts", "tasks", "places", "states", "warranty", "pipelines"]], hidden: [] }
+const PHONE = { cols: [["summary", "progress", "conflicts", "tasks", "subnets"]], hidden: ["deployments", "warranty", "categories", "monitoring", "energy", "tempo", "pipelines", "places", "virtual", "states"] }
 
 export function Overview() {
   const { data, reload, updated } = useApi("/api/overview")
   // Null without a linked monitor, an error when it cannot be reached: no banner either way.
   const lab = useApi("/api/monitor/overview").data
+  // Cards fed by the linked monitor only take room when it has something for them.
+  const plugs = useApi<any[]>("/api/monitor/power", { poll: false }).data
+  const tempo = useApi("/api/monitor/tempo", { poll: false }).data
+  const pipelines = useApi<any[]>("/api/monitor/pipelines", { poll: false }).data
+  const linked = (id: string, absent: boolean) => ({ id, title: KINDS[id].label, absent, render: (edit: any) => <Panel title={KINDS[id].label} edit={edit}>{KINDS[id].body({ id, type: id, title: "" })}</Panel> })
   const stat = (label: string, value: any, to: string, level?: Level) => <Link to={to} className="-m-2 rounded-box p-2 hover:bg-raised"><Stat label={label} value={value ?? "—"} level={level} /></Link>
   const panels = [
     { id: "summary", title: "Summary", render: (edit: any) => (
@@ -118,7 +130,7 @@ export function Overview() {
           <Table head={["Name", "Version", "State"]}>
             {data.deployments.map((d: any) => <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td mono>{d.version || "—"}</Td><Td><Status level={deployLevel(d.status)} label={d.status || "planned"} /></Td></tr>)}
           </Table>
-        ) : <div className="px-4 pb-4"><Empty>{t("No deployments yet.")}</Empty></div>}
+        ) : <div className="px-5 pb-5"><Empty>{t("No deployments yet.")}</Empty></div>}
       </Panel>
     ) },
     { id: "warranty", title: "Warranty ending", render: (edit: any) => (
@@ -126,6 +138,13 @@ export function Overview() {
         {data?.warranty.length ? <ul className="flex flex-col gap-2">{data.warranty.map((h: any) => <li key={h.id} className="flex justify-between gap-3"><span>{h.name}</span><span className="text-fg2">{fmt.date(h.warranty_until)}</span></li>)}</ul> : <Empty>{t("No warranty ending soon.")}</Empty>}
       </Panel>
     ) },
+    linked("monitoring", !lab),
+    linked("energy", !plugs?.length),
+    linked("tempo", !tempo?.configured),
+    linked("pipelines", !pipelines?.length),
+    ...CHARTS.map(({ id, what, card }) => ({ id, title: card.title, absent: !data?.[what], render: (edit: any) => (
+      <Panel title={card.title} edit={edit}><ChartView chart={card.chart} datasets={DATASETS} range="24h" /></Panel>
+    ) })),
   ]
   return (
     <Dashboard id="manager" setting="/api/settings/dashboard" datasets={DATASETS} kinds={KINDS} presets={PRESETS}

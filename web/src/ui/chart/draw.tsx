@@ -43,6 +43,8 @@ export const ROWWISE: ChartType[] = ["scatter", "list"]
 /** Types that show one figure, so they take no categories. */
 export const SINGLE: ChartType[] = ["number", "gauge"]
 
+/** Thickest bar, in pixels: a lone one would otherwise fill the chart. */
+const MAX_BAR = 56
 const HEIGHT = { s: 160, m: 240, l: 360 }
 const SERIES = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"].map((s) => `var(--color-${s})`)
 const PALETTES: Record<string, string[]> = {
@@ -211,7 +213,7 @@ function Cartesian({ r, look, q, fields }: { r: Result; look: Look; q: Query; fi
 
   const cols = shown.filter((s) => s.draw === "column")
   const colSlots = stacked || waterfall ? 1 : Math.max(1, cols.length)
-  const groupW = band * (count > 40 ? 0.9 : 0.72)
+  const groupW = Math.min(band * (count > 40 ? 0.9 : 0.72), type === "histogram" ? Infinity : colSlots * MAX_BAR)
   const slotW = groupW / colSlots
 
   const rect = (c: number, slot: number, from: number, to: number) => {

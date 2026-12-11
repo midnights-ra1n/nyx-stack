@@ -226,7 +226,7 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
             {[...restart].sort((a, b) => urgencyOf(b).rank - urgencyOf(a).rank || a.name.localeCompare(b.name)).map((h) => {
               const u = urgencyOf(h)
               return (
-                <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+                <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5">
                   <ArrowPathIcon className={`size-4 shrink-0 ${levelText[u.level]}`} aria-hidden />
                   <Link to={`/hosts/${h.id}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent">{h.name}</Link>
                   {h.restart?.for?.length > 0 && <span className="truncate font-mono text-xs text-fg3 max-sm:hidden" title={h.restart.for.join(", ")}>{h.restart.for.slice(0, 3).join(", ")}{h.restart.for.length > 3 ? ` +${h.restart.for.length - 3}` : ""}</span>}
@@ -453,7 +453,7 @@ function HostRow({ r, last, all, th, open, onToggle, onSaved }: { r: TreeRow; la
   const type = hostType(h, all)
   const on = h.status !== "off"
   return (
-    <li className={`group/row relative ${COLS} min-h-14 cursor-pointer px-4 py-2 hover:bg-raised/50 ${r.depth === 0 && r.hasChildren ? "bg-raised/30" : ""}`} onClick={(e) => goTo(e, `/hosts/${h.id}`)}>
+    <li className={`group/row relative ${COLS} min-h-14 cursor-pointer px-5 py-2 hover:bg-raised/50 ${r.depth === 0 && r.hasChildren ? "bg-raised/30" : ""}`} onClick={(e) => goTo(e, `/hosts/${h.id}`)}>
       {r.depth > 0 && <Guide depth={r.depth} last={last} />}
       <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: r.depth * 64 }}>
         {r.hasChildren && <button type="button" aria-label={t("Toggle children")} aria-expanded={open} className="flex size-5 shrink-0 items-center justify-center text-fg3 hover:text-fg" onClick={onToggle}><ChevronRightIcon className={`size-4 ${open ? "rotate-90" : ""}`} aria-hidden /></button>}
@@ -479,7 +479,7 @@ function GuestRow({ r, last, pve }: { r: TreeRow; last: boolean; pve?: string })
   const running = g.status === "running" && g.mem_total > 0
   const pct = (used: number, total: number) => (running && total ? (used / total) * 100 : null)
   return (
-    <li className={`group/row relative ${COLS} min-h-14 px-4 py-2`}>
+    <li className={`group/row relative ${COLS} min-h-14 px-5 py-2`}>
       <Guide depth={r.depth} last={last} />
       <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: r.depth * 64 }}>
         <Avatar type={g.kind === "lxc" ? "ct" : "vm"} level={g.status === "running" ? "info" : "off"} />
@@ -520,7 +520,7 @@ function FleetList({ rows, all, th, collapsed, onToggle, onSaved, pve }: { rows:
       </div>
       {fleetGroups(rows).map((g) => (
         <section key={g.lead?.key ?? "alone"} aria-label={g.lead ? g.lead.host.name : t("Standalone hosts")} className="overflow-hidden rounded-panel border border-line bg-surface">
-          {!g.lead && <h3 className="border-b border-line px-4 py-2 text-xs font-medium text-fg3">{t("Standalone hosts")} · {g.rows.length}</h3>}
+          {!g.lead && <h3 className="border-b border-line px-5 py-2 text-xs font-medium text-fg3">{t("Standalone hosts")} · {g.rows.length}</h3>}
           <ul className="divide-y divide-line">
             {g.rows.map((r, i) => {
               const last = !g.rows[i + 1] || g.rows[i + 1].depth < r.depth
@@ -623,7 +623,7 @@ export function Hosts() {
     setUpdateError("")
     try { await api("/api/hosts/update-all", { method: "POST" }); hosts.reload() } catch (e) { setUpdateError((e as Error).message) }
   }
-  const kpi = (label: string, value: React.ReactNode, level?: Level, sub?: string) => <div className="px-4 py-3"><Stat label={label} value={value} level={level} sub={sub} /></div>
+  const kpi = (label: string, value: React.ReactNode, level?: Level, sub?: string) => <div className="px-5 py-3"><Stat label={label} value={value} level={level} sub={sub} /></div>
   const panels = [
     { id: "summary", title: "Summary", render: (edit: any) => (
       <section aria-label={t("Summary")} className={`rounded-panel border bg-surface ${edit ? "border-dashed border-line2" : "border-line"}`}>
@@ -634,7 +634,7 @@ export function Hosts() {
           {kpi("Pending updates", updates, security ? "warn" : updates ? "info" : "ok", restart ? t("{n} to restart", { n: restart }) : undefined)}
           {kpi("Agent-less guests", guests)}
         </div>
-        {tags.length > 0 && <div className="border-t border-line px-4 pb-3"><TagHealth hosts={list} tags={tags} value={tag} onPick={setTag} /></div>}
+        {tags.length > 0 && <div className="border-t border-line px-5 pb-3"><TagHealth hosts={list} tags={tags} value={tag} onPick={setTag} /></div>}
       </section>
     ) },
     { id: "fleet", title: "Fleet", render: (edit: any) => (
@@ -897,7 +897,7 @@ export function HostDetail({ id }: { id: string }) {
     { id: "logs", title: "Logs", absent: watched, render: (edit: any) => <HostLogs id={id} lines={h.logs} edit={edit} /> },
     { id: "disks", title: "File systems", render: (edit: any) => (
       <Panel title={t("File systems")} flush edit={edit}>
-        {h.disks?.length ? <FileSystems rows={h.disks.map((d: any) => ({ ...d, pct: (d.used / d.total) * 100 }))} /> : <div className="px-4 pb-4"><Empty>{t("No data yet.")}</Empty></div>}
+        {h.disks?.length ? <FileSystems rows={h.disks.map((d: any) => ({ ...d, pct: (d.used / d.total) * 100 }))} /> : <div className="px-5 pb-5"><Empty>{t("No data yet.")}</Empty></div>}
       </Panel>
     ) },
     { id: "smart", title: "Physical disks", absent: !physical, render: (edit: any) => (
@@ -986,17 +986,17 @@ export function HostDetail({ id }: { id: string }) {
           <RangeSelect value={range} onChange={setRange} />
         </>}
       />
-      {h.muted && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-4 py-2.5 text-fg2"><BellSlashIcon className="size-5 shrink-0" aria-hidden />{mutedText(h.muted_until)}</p>}
+      {h.muted && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-5 py-2.5 text-fg2"><BellSlashIcon className="size-5 shrink-0" aria-hidden />{mutedText(h.muted_until)}</p>}
       {muting && (
         <Modal title={t("Keep {name} out of alerts", { name: h.name })} onClose={() => setMuting(false)}>
           <p className="text-fg2">{t("It stays measured, and its open alerts close without a notice.")}</p>
           <MuteSelect value={{ muted: false, until: 0 }} onChange={mute} hint="Takes effect as soon as you pick, and ends on its own." />
         </Modal>
       )}
-      {h.mcp_hidden && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-4 py-2.5 text-fg2"><EyeSlashIcon className="size-5 shrink-0" aria-hidden />{t("Hidden from the MCP server: assistants do not see this host.")}</p>}
+      {h.mcp_hidden && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-5 py-2.5 text-fg2"><EyeSlashIcon className="size-5 shrink-0" aria-hidden />{t("Hidden from the MCP server: assistants do not see this host.")}</p>}
       {alerting && <AlertSettings h={h} th={thresholds} onClose={() => setAlerting(false)} onSaved={reload} />}
-      {watched && <p role="note" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{t("Measured by its Proxmox host, with no agent inside. Logs, updates and Docker state need an agent.")}</p>}
-      {h.oci && !watched && <p role="note" className="mb-4 rounded-panel bg-warn-soft px-4 py-2.5 text-warn">{t("This container runs an OCI image: logs, updates and Docker state stay empty when the image lacks journald, a package manager or Docker.")}</p>}
+      {watched && <p role="note" className="mb-4 rounded-panel bg-raised px-5 py-2.5 text-fg2">{t("Measured by its Proxmox host, with no agent inside. Logs, updates and Docker state need an agent.")}</p>}
+      {h.oci && !watched && <p role="note" className="mb-4 rounded-panel bg-warn-soft px-5 py-2.5 text-warn">{t("This container runs an OCI image: logs, updates and Docker state stay empty when the image lacks journald, a package manager or Docker.")}</p>}
       {tabs.length > 1 && <div className="mb-4"><Tabs line tabs={tabs} value={shown.id} onChange={pick} /></div>}
       {/* Overview keeps the "host" layout key so that boards arranged before the tabs stay as they were. */}
       <Board key={shown.id} id={shown.id === "overview" ? "host" : `host.${shown.id}`} panels={panels.filter((p) => shown.cols.flat().includes(p.id))}

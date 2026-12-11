@@ -255,7 +255,7 @@ function Usage({ report, edit }: { report: any; edit: any }) {
         <Table head={["Subnet", "Prefix", "Usage"]}>
           {top.map((s) => <tr key={s.id}><Td className="font-medium"><Link to={`/ipam/subnet/${s.id}`} className="hover:text-accent">{s.name}</Link></Td><Td mono>{s.cidr}</Td><Td>{usageCell(s)}</Td></tr>)}
         </Table>
-      ) : <div className="px-4 pb-4"><Empty>{t("Add a subnet to see its usage.")}</Empty></div>}
+      ) : <div className="px-5 pb-5"><Empty>{t("Add a subnet to see its usage.")}</Empty></div>}
     </Panel>
   )
 }
@@ -344,8 +344,8 @@ export function Ipam() {
     <>
       <PageHeader title={t("IPAM")} variables={tabs} onRefresh={reload} actions={<CustomizeButton />} />
       <section aria-label={t("Summary")} className="mb-4 grid grid-cols-4 divide-x divide-line rounded-panel border border-line bg-surface max-md:grid-cols-2 max-md:[&>*:nth-child(3)]:border-l-0">
-        {[["Subnets", subnets.length], ["Used addresses", subnets.filter((s: any) => s.depth === 0).reduce((n: number, s: any) => n + s.used, 0)], ["Sections", new Set(subnets.map((s: any) => s.section || "")).size]].map(([label, value]) => <div key={label} className="px-4 py-3"><Stat label={label as string} value={data ? value : "—"} /></div>)}
-        <div className="px-4 py-3"><Stat label="Conflicts" value={data?.conflicts.length ?? "—"} level={data?.conflicts.length ? "warn" : "ok"} /></div>
+        {[["Subnets", subnets.length], ["Used addresses", subnets.filter((s: any) => s.depth === 0).reduce((n: number, s: any) => n + s.used, 0)], ["Sections", new Set(subnets.map((s: any) => s.section || "")).size]].map(([label, value]) => <div key={label} className="px-5 py-3"><Stat label={label as string} value={data ? value : "—"} /></div>)}
+        <div className="px-5 py-3"><Stat label="Conflicts" value={data?.conflicts.length ?? "—"} level={data?.conflicts.length ? "warn" : "ok"} /></div>
       </section>
       <Board id="ipam" desktop={{ cols: [["conflicts", "usage"], ["checks", "calculator"]], hidden: [] }} phone={{ cols: [["conflicts", "checks", "calculator", "usage"]], hidden: [] }} panels={[
         { id: "conflicts", title: "Conflicts", render: (edit: any) => <ConflictList report={data} onChange={reload} edit={edit} /> },
@@ -419,7 +419,7 @@ export function SubnetPage({ id }: { id: string }) {
     ) },
     { id: "addresses", title: "Addresses", render: (e: any) => (
       <Panel title={t("{n} addresses", { n: used })} flush edit={e}>
-        {used === 0 ? <div className="px-4 pb-4"><Empty>{t("No address recorded in this subnet.")}</Empty></div> : (
+        {used === 0 ? <div className="px-5 pb-5"><Empty>{t("No address recorded in this subnet.")}</Empty></div> : (
           <Table head={["Address", "State", "Device", "Hostname", "MAC", "Owner", "Last seen", ""]}>
             {addresses.map((a) => (
               <tr key={a.id}>
@@ -450,7 +450,7 @@ export function SubnetPage({ id }: { id: string }) {
     ) },
     { id: "free", title: "Free ranges", render: (e: any) => (
       <Panel title={t("Free ranges")} flush edit={e}>
-        {d.free.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No free address left.")}</Empty></div> : (
+        {d.free.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No free address left.")}</Empty></div> : (
           <Table head={["From", "To", "Size", ""]}>
             {d.free.slice(0, 50).map((r: any) => <tr key={r.start}><Td mono>{r.start}</Td><Td mono>{r.end}</Td><Td className="text-fg2">{Number(r.size) > 1e9 ? t("a lot") : r.size}</Td><Td className="text-right"><Button variant="ghost" onClick={() => add(r.start)}>Use {r.start}</Button></Td></tr>)}
           </Table>

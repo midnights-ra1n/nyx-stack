@@ -415,6 +415,9 @@ With a [linked monitor](deployment.md#linking-manager-and-monitor), the header a
 overview: all systems operational, ongoing issues or critical issues ongoing. Without a link,
 or while the monitor cannot be reached, there is no banner.
 
+The overview adds cards as the data comes: monitoring, energy costs, EDF Tempo and pipelines once
+a monitor that has them is linked, and charts of the devices, virtual assets and addresses.
+
 ### Cards and charts
 
 **Add a card** puts your own cards next to the built-in panels, as GLPI's dashboards do.

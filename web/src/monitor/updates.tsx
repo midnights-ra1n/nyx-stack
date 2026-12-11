@@ -108,7 +108,7 @@ function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUp
   const can = reachable(h)
   return (
     <li className="border-b border-line last:border-b-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
         <input type="checkbox" aria-label={t("Select {name}", { name: h.name })} disabled={!can} checked={picked} onChange={onPick} />
         <button type="button" aria-label={t("Show the packages of {name}", { name: h.name })} aria-expanded={open} disabled={!h.updates} className="text-fg3 hover:text-fg disabled:opacity-30" onClick={() => setOpen(!open)}>
           <ChevronRightIcon className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
@@ -142,8 +142,8 @@ function HostRow({ h, all, packages, query, picked, onPick, onTag, onCheck, onUp
           </>}
         </div>
       </div>
-      {h.update?.error && <p className="mx-4 mb-3 max-h-24 overflow-auto rounded-box bg-crit-soft p-2 font-mono text-[13px] whitespace-pre-wrap text-crit">{h.update.error}</p>}
-      {open && <div className="border-t border-line/60 bg-bg/40 px-4 py-3 sm:pl-16">{packages ? <PackageList packages={packages} query={query} onCve={onCve} /> : <p className="text-fg3">{t("Loading…")}</p>}</div>}
+      {h.update?.error && <p className="mx-5 mb-3 max-h-24 overflow-auto rounded-box bg-crit-soft p-2 font-mono text-[13px] whitespace-pre-wrap text-crit">{h.update.error}</p>}
+      {open && <div className="border-t border-line/60 bg-bg/40 px-5 py-3 sm:pl-16">{packages ? <PackageList packages={packages} query={query} onCve={onCve} /> : <p className="text-fg3">{t("Loading…")}</p>}</div>}
     </li>
   )
 }
@@ -233,7 +233,7 @@ export function Updates() {
         </div>
       </section>
 
-      {note && <p role="status" className="mb-4 rounded-panel bg-raised px-4 py-2.5 text-fg2">{note}</p>}
+      {note && <p role="status" className="mb-4 rounded-panel bg-raised px-5 py-2.5 text-fg2">{note}</p>}
       <FleetUpdates hosts={all} />
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -244,10 +244,10 @@ export function Updates() {
       {view === "hosts" ? (
         <Panel title={t(rows.length === 1 ? "1 host" : "{n} hosts", { n: rows.length })} flush loading={!hosts.data && !hosts.error}>
           {rows.length === 0 ? (
-            <div className="px-4 pb-4">{all.length ? <Empty>{t(filter === "todo" && !q ? "Nothing to do: every host is up to date." : "No host matches.")}</Empty> : <Empty>{t("No hosts yet. Add one to get an install command.")}</Empty>}</div>
+            <div className="px-5 pb-5">{all.length ? <Empty>{t(filter === "todo" && !q ? "Nothing to do: every host is up to date." : "No host matches.")}</Empty> : <Empty>{t("No hosts yet. Add one to get an install command.")}</Empty>}</div>
           ) : (
             <>
-              <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-[13px] text-fg2">
+              <div className="flex items-center gap-3 border-b border-line px-5 py-2 text-[13px] text-fg2">
                 <input type="checkbox" aria-label={t("Select all")} checked={rows.some(reachable) && rows.filter(reachable).every((h) => picked.has(h.id))}
                   onChange={(e) => setPicked(e.target.checked ? new Set(rows.filter(reachable).map((h) => h.id)) : new Set())} />
                 {t("Select all")}
@@ -263,8 +263,8 @@ export function Updates() {
         </Panel>
       ) : view === "cves" ? (
         <Panel title={t(shownCves.length === 1 ? "1 CVE" : "{n} CVEs", { n: shownCves.length })} flush loading={!lists.data && !lists.error}>
-          {blind.length > 0 && <Unavailable className="p-4" reason={t("Not read on {hosts}: agents up to 1.4.0 do not say which CVEs an update fixes. Update the agent to see them.", { hosts: blind.map((h) => h.name).join(", ") })} />}
-          {shownCves.length === 0 ? !blind.length && <div className="px-4 pb-4"><Empty>{t(q ? "No CVE matches." : "No CVE named by the pending updates. Agents from this version read them from dnf, or from the Debian and Ubuntu changelogs, at their daily check.")}</Empty></div> : (
+          {blind.length > 0 && <Unavailable className="p-5" reason={t("Not read on {hosts}: agents up to 1.4.0 do not say which CVEs an update fixes. Update the agent to see them.", { hosts: blind.map((h) => h.name).join(", ") })} />}
+          {shownCves.length === 0 ? !blind.length && <div className="px-5 pb-5"><Empty>{t(q ? "No CVE matches." : "No CVE named by the pending updates. Agents from this version read them from dnf, or from the Debian and Ubuntu changelogs, at their daily check.")}</Empty></div> : (
             <Table head={["CVE", "Severity", "Fixed by", "Hosts"]}>
               {shownCves.map((c) => (
                 <tr key={c.id}>
@@ -279,7 +279,7 @@ export function Updates() {
         </Panel>
       ) : (
         <Panel title={t(packages.length === 1 ? "1 package" : "{n} packages", { n: packages.length })} flush loading={!lists.data && !lists.error}>
-          {packages.length === 0 ? <div className="px-4 pb-4"><Empty>{t(q ? "No package matches." : "No pending package.")}</Empty></div> : (
+          {packages.length === 0 ? <div className="px-5 pb-5"><Empty>{t(q ? "No package matches." : "No pending package.")}</Empty></div> : (
             <Table head={["Package", "New version", "Hosts", "Security", "CVEs"]}>
               {packages.map((p) => (
                 <tr key={p.name}>

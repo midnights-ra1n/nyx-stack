@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { columns, hide, move, place, reconcile, restore, show, slotAt, without, balance, interleave, spread } from "./board"
+import { columns, hide, move, place, reconcile, restore, show, slotAt, without, balance, columnsFor, interleave, spread } from "./board"
 
 const l = { cols: [["a", "b"], ["c"]], hidden: ["d"] }
 
@@ -44,6 +44,17 @@ describe("dashboard layout", () => {
   })
   it("drops unknown panels and offers new ones as hidden", () => {
     expect(reconcile(l, ["a", "c", "e"])).toEqual({ cols: [["a"], ["c"]], hidden: ["e"] })
+  })
+})
+
+describe("columnsFor", () => {
+  it("adds columns on wide screens only, and no empty one", () => {
+    expect(columnsFor(0, 2, 12)).toBe(2) // not measured yet
+    expect(columnsFor(1150, 2, 12)).toBe(2)
+    expect(columnsFor(2270, 2, 12)).toBe(3)
+    expect(columnsFor(3150, 2, 12)).toBe(4)
+    expect(columnsFor(9000, 2, 12)).toBe(6)
+    expect(columnsFor(3150, 2, 3)).toBe(3)
   })
 })
 

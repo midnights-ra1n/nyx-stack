@@ -1,6 +1,6 @@
 import { BoltIcon, CircleStackIcon, CommandLineIcon, CubeIcon, DocumentTextIcon, RectangleGroupIcon, ShieldCheckIcon, SignalIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, Gauge, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, TimeSeries, Variable, Mono, Skeleton } from "../ui/components"
+import { Button, Empty, ErrorNote, Gauge, Meter, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, TimeSeries, Variable, Mono, Skeleton } from "../ui/components"
 import { fmt, type Level, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, navigate } from "../ui/shell"
 import { Dashboard } from "../ui/dashboard"
@@ -61,8 +61,8 @@ function HostList({ hosts, th }: { hosts: any[]; th: any }) {
         {hosts.map((h) => (
           <li key={h.id}>
             <Link to={`/hosts/${h.id}`} className="grid h-[68px] grid-cols-[1fr_auto] items-stretch">
-              <span className="flex flex-col justify-center px-4"><span className="flex items-center gap-2 font-medium"><HostIcon type={hostType(h, hosts)} />{h.name}</span><Mono className="text-fg2">{h.ip || "—"}</Mono></span>
-              <span className={`flex flex-col items-end justify-center px-4 ${levelSoft[hostLevel(h.status)]}`}>
+              <span className="flex flex-col justify-center px-5"><span className="flex items-center gap-2 font-medium"><HostIcon type={hostType(h, hosts)} />{h.name}</span><Mono className="text-fg2">{h.ip || "—"}</Mono></span>
+              <span className={`flex flex-col items-end justify-center px-5 ${levelSoft[hostLevel(h.status)]}`}>
                 <Status cell level={hostLevel(h.status)} />
                 <span className="text-xs text-fg2">CPU {fmt.pct(h.cpu)} · Mem. {fmt.pct(h.mem)}</span>
               </span>
@@ -92,7 +92,7 @@ function ByGroup({ hosts, scope, onPick, th, edit, loading }: { hosts: any[]; sc
             </tr>
           ))}
         </Table>
-      ) : <div className="px-4 pb-4"><Empty>{t("No host yet.")}</Empty></div>}
+      ) : <div className="px-5 pb-5"><Empty>{t("No host yet.")}</Empty></div>}
     </Panel>
   )
 }
@@ -148,13 +148,43 @@ function PipelinesPanel({ edit }: { edit: any }) {
   )
 }
 
+/** The hosts that come first by one or two measures, as short bars. */
+function Busiest({ hosts, measures }: { hosts: any[]; measures: { label: string; of: (h: any) => number | null; show: (v: number) => string; warn?: number; crit?: number }[] }) {
+  const online = hosts.filter((h) => h.status !== "off")
+  if (!online.length) return <Empty>{t("No host yet.")}</Empty>
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-8 gap-y-5">
+      {measures.map((m) => {
+        const top = online.flatMap((h) => { const v = m.of(h); return v == null ? [] : [{ h, v }] }).sort((a, b) => b.v - a.v).slice(0, 5)
+        // Without a threshold there is no good or bad: the bar is the share of the first host's.
+        const full = Math.max(top[0]?.v ?? 0, 1)
+        return (
+          <section key={m.label} aria-label={t(m.label)}>
+            <h3 className="mb-3 text-[13px] font-medium text-fg2">{t(m.label)}</h3>
+            <ul className="flex flex-col gap-3">
+              {top.map(({ h, v }) => (
+                <li key={h.id}>
+                  <div className="mb-1.5 flex justify-between gap-3"><Link to={`/hosts/${h.id}`} className="truncate hover:text-accent">{h.name}</Link><span className="whitespace-nowrap text-fg2">{m.show(v)}</span></div>
+                  {m.warn == null
+                    ? <div className="h-1.5 overflow-hidden rounded-full bg-raised"><div className="h-full rounded-full bg-info" style={{ width: `${(v * 100) / full}%` }} /></div>
+                    : <Meter pct={v} warn={m.warn} crit={m.crit} />}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
 function PowerCard({ range }: { range: string }) {
   const { data } = useApi<any>("/api/integrations/power", { every: 5000 })
   const hours = useApi<PowerHours>("/api/integrations/power/hours")
   const all = totals(hours.data)
   const kwh = (v: number) => `${v.toFixed(v < 10 ? 2 : 1)} kWh`
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-5">
       <p className="font-medium tabular-nums"><span className="text-5xl leading-none">{(data?.total ?? 0).toFixed(0)}</span><span className="ml-1.5 text-xl text-fg2">W</span></p>
       <div className="grid grid-cols-3 gap-3">
         <Stat label="Today" value={kwh(all.day)} />
@@ -214,6 +244,10 @@ export function Overview() {
   const series = useApi<any>(!scope ? `/api/series?range=${range}` : ids.length ? `/api/series?range=${range}&hosts=${ids.join(",")}` : null)
   const alerts = useApi("/api/c/alerts?filter=open%3Dtrue&sort=-created&perPage=5")
   const tempo = useApi("/api/integrations/tempo", { poll: false })
+  // Cards of optional features only take room once the feature is set up.
+  const plugs = useApi<any>("/api/integrations/power", { poll: false }).data?.plugs
+  const pipelines = useApi<any[]>("/api/pipelines", { poll: false }).data
+  const probes = useApi<any[]>("/api/probes", { poll: false }).data
   const o = over.data
   const th = o?.thresholds ?? { warn: 75, crit: 90 }
   const reload = () => { over.reload(); hosts.reload(); series.reload(); alerts.reload() }
@@ -275,18 +309,34 @@ export function Overview() {
     ) },
     { id: "groups", title: "By group", render: (edit: any) => <ByGroup loading={!hosts.data && !hosts.error} hosts={all} scope={scope} onPick={setScope} th={th} edit={edit} /> },
     { id: "storage", title: "Storage", render: (edit: any) => <StoragePanel edit={edit} hosts={visible} allHosts={hosts.data ?? []} storage={o?.storage ?? []} th={th} /> },
-    { id: "power", title: "Power use", render: (edit: any) => (
+    { id: "busiest", title: "Busiest hosts", render: (edit: any) => (
+      <Panel title={t("Busiest hosts")} edit={edit} loading={!hosts.data && !hosts.error}>
+        <Busiest hosts={visible} measures={[
+          { label: "CPU", of: (h) => h.cpu, show: fmt.pct, warn: th.warn, crit: th.crit },
+          { label: "Memory", of: (h) => h.mem, show: fmt.pct, warn: th.warn, crit: th.crit },
+        ]} />
+      </Panel>
+    ) },
+    { id: "traffic", title: "Network traffic", render: (edit: any) => (
+      <Panel title={t("Network traffic")} edit={edit} loading={!hosts.data && !hosts.error}>
+        <Busiest hosts={visible} measures={[
+          { label: "Network in", of: (h) => h.rx, show: fmt.bps },
+          { label: "Network out", of: (h) => h.tx, show: fmt.bps },
+        ]} />
+      </Panel>
+    ) },
+    { id: "power", title: "Power use", absent: !plugs?.length, render: (edit: any) => (
       <Panel title={t("Power use")} edit={edit} actions={[{ label: "Open power use", onClick: () => navigate("/power") }]}>
         <PowerCard range={range} />
       </Panel>
     ) },
-    { id: "tempo", title: "EDF Tempo", render: (edit: any) => <TempoPanel edit={edit} tempo={tempo.data} error={tempo.error} /> },
+    { id: "tempo", title: "EDF Tempo", absent: !tempo.data?.configured, render: (edit: any) => <TempoPanel edit={edit} tempo={tempo.data} error={tempo.error} /> },
     { id: "nextdns", title: "NextDNS", render: (edit: any) => <NextDnsPanel edit={edit} /> },
     { id: "disks", title: "Disk health", render: (edit: any) => <DiskHealth edit={edit} /> },
     { id: "logs", title: "Recent logs", render: (edit: any) => <RecentLogs edit={edit} /> },
-    { id: "probes", title: "Probes", render: (edit: any) => <Probes edit={edit} /> },
-    { id: "pipelines", title: "Pipelines", render: (edit: any) => <PipelinesPanel edit={edit} /> },
-    { id: "containers", title: "Stopped containers", render: (edit: any) => <StoppedContainers edit={edit} /> },
+    { id: "probes", title: "Probes", absent: !probes?.length, render: (edit: any) => <Probes edit={edit} /> },
+    { id: "pipelines", title: "Pipelines", absent: !pipelines?.length, render: (edit: any) => <PipelinesPanel edit={edit} /> },
+    { id: "containers", title: "Stopped containers", absent: !o?.containers_total, render: (edit: any) => <StoppedContainers edit={edit} /> },
     { id: "updates", title: "Pending updates", render: (edit: any) => (
       <Panel title={t("Pending updates")} edit={edit} loading={!hosts.data && !hosts.error}>
         {pending.length ? <ul className="divide-y divide-line">{pending.map((h) => <li key={h.id} className="flex justify-between gap-3 py-2"><Link to={`/hosts/${h.id}`}>{h.name}</Link><span className="text-fg2">{h.updates}</span></li>)}</ul> : <Empty>{t("Every host is up to date.")}</Empty>}
@@ -310,8 +360,8 @@ export function Overview() {
         </>,
       }}
       builtins={panels}
-      desktop={{ cols: [["summary", "load", "alerts"], ["usage", "groups", "hosts", "storage"]], hidden: ["power", "tempo", "nextdns", "disks", "logs", "probes", "pipelines", "containers", "updates"] }}
-      phone={{ cols: [["summary", "usage", "alerts", "hosts"]], hidden: ["load", "groups", "storage", "power", "tempo", "nextdns", "disks", "logs", "probes", "pipelines", "containers", "updates"] }}
+      desktop={{ cols: [["summary", "load", "alerts", "power", "hosts", "updates", "logs", "tempo"], ["usage", "busiest", "storage", "probes", "groups", "traffic", "disks", "containers", "pipelines"]], hidden: ["nextdns"] }}
+      phone={{ cols: [["summary", "usage", "alerts", "hosts"]], hidden: ["load", "busiest", "traffic", "groups", "storage", "power", "tempo", "nextdns", "disks", "logs", "probes", "pipelines", "containers", "updates"] }}
     />
   )
 }

@@ -85,7 +85,7 @@ export function LogTable({ rows, hosts }: { rows: LogRow[]; hosts?: boolean }) {
       </div>
       <ul className="divide-y divide-line border-t border-line sm:hidden">
         {rows.map((r) => (
-          <li key={key(r)} className="px-4 py-3">
+          <li key={key(r)} className="px-5 py-3">
             <div className="flex items-center justify-between gap-3 text-[13px]">
               <span className="min-w-0 truncate text-fg2">{hosts && <span className="font-medium text-fg">{r.host} · </span>}{r.service}</span>
               <Status cell level={r.level} label={LEVELS[r.level]} />
@@ -121,7 +121,7 @@ export function HostLogs({ id, lines, edit }: { id: string; lines: string[]; edi
   const rows = logRows((live ? tail.lines : lines ?? []).map((line) => ({ line })))
   return (
     <Panel title={t("Logs")} flush edit={edit} badge={<LiveButton live={live} onClick={() => setLive(!live)} className="h-8 px-3" />} help="Warnings and errors from journald, kept in memory." footer={live ? liveNote(tail.connected) : undefined}>
-      {rows.length ? <div className="max-h-96 overflow-y-auto"><LogTable rows={rows} /></div> : <div className="px-4 pb-4"><Empty>{live ? "No new lines yet." : "No warnings."}</Empty></div>}
+      {rows.length ? <div className="max-h-96 overflow-y-auto"><LogTable rows={rows} /></div> : <div className="px-5 pb-5"><Empty>{live ? "No new lines yet." : "No warnings."}</Empty></div>}
     </Panel>
   )
 }
@@ -130,7 +130,7 @@ export function HostLogs({ id, lines, edit }: { id: string; lines: string[]; edi
 export function RecentLogRows() {
   const { data } = useApi<any[]>("/api/logs?host=&q=")
   const rows = logRows(data ?? []).slice(0, 6)
-  return rows.length ? <LogTable rows={rows} hosts /> : <div className="px-4 pb-4"><Empty>{t("No warnings.")}</Empty></div>
+  return rows.length ? <LogTable rows={rows} hosts /> : <div className="px-5 pb-5"><Empty>{t("No warnings.")}</Empty></div>
 }
 
 /** Latest errors across the fleet, for the overview. */
@@ -190,7 +190,7 @@ export function Logs() {
     ) },
     { id: "journal", title: "Journal", render: (edit: any) => (
       <Panel title={t("Journal")} flush edit={edit} help="Identical messages are folded, with the number of repeats." footer={live ? liveNote(tail.connected) : undefined}>
-        {rows.length ? <LogTable rows={rows} hosts={!host} /> : <div className="px-4 pb-4"><Empty>{live ? "No new lines yet." : "No matching lines."}</Empty></div>}
+        {rows.length ? <LogTable rows={rows} hosts={!host} /> : <div className="px-5 pb-5"><Empty>{live ? "No new lines yet." : "No matching lines."}</Empty></div>}
       </Panel>
     ) },
   ]

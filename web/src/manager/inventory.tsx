@@ -212,8 +212,8 @@ function InventoryTree({ toggle }: { toggle: React.ReactNode }) {
           <Button variant="ghost" className="ml-auto max-sm:ml-0" onClick={() => setUnfolded(new Set(allOpen ? [] : everything))}>{t(allOpen ? "Fold every row" : "Unfold every row")}</Button>
         </div>
         <Panel title={t("{n} devices, {m} virtual", { n: all.length, m: virtual.length })} flush loading={!hw.data || !va.data}>
-          {all.length === 0 && virtual.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No hardware yet. Add your servers, switches and other devices, then give them a place.")}</Empty></div>
-            : shown.length === 0 && loose.length === 0 ? <div className="px-4 pb-4"><Empty>{t("Nothing matches.")}</Empty></div> : (
+          {all.length === 0 && virtual.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No hardware yet. Add your servers, switches and other devices, then give them a place.")}</Empty></div>
+            : shown.length === 0 && loose.length === 0 ? <div className="px-5 pb-5"><Empty>{t("Nothing matches.")}</Empty></div> : (
             <Table head={TREE_HEAD} sort={order} onSort={(col) => setOrder({ col, desc: order.col === col && !order.desc })}>
               {groups.filter(([, rows]) => rows.length).flatMap(([name, rows]) => [heading(name, rows), ...(name && folded.includes(name) ? [] : rows.flatMap(hwRows))])}
               {loose.length > 0 && [heading(t("Not on a device"), [], loose.length), ...(folded.includes(t("Not on a device")) ? [] : loose.flatMap((g) => guestRows(g, 0)))]}
@@ -339,7 +339,7 @@ function Stock({ toggle }: { toggle: React.ReactNode }) {
     )}
     <Section>
       <ErrorNote>{places.error || parts.error}</ErrorNote>
-      {lows.length > 0 && <p className="rounded-panel border border-warn/40 bg-warn-soft px-4 py-2.5">{t("Low stock: {names}.", { names: lows.map((c) => c.name).join(", ") })}</p>}
+      {lows.length > 0 && <p className="rounded-panel border border-warn/40 bg-warn-soft px-5 py-2.5">{t("Low stock: {names}.", { names: lows.map((c) => c.name).join(", ") })}</p>}
       {rows.length === 0 && stock.length === 0 && <Empty>{t("Nothing in stock. Add a stock place, such as a drawer or a box, then the spare parts kept in it.")}</Empty>}
       <div className="grid items-start gap-4 xl:grid-cols-2">
         {rows.map((p) => {
@@ -347,7 +347,7 @@ function Stock({ toggle }: { toggle: React.ReactNode }) {
           return (
             <Panel key={p.id} title={p.name} badge={<span className="text-[13px] text-fg3">{[p.location, t("{n} parts", { n: here.reduce((n, c) => n + qty(c), 0) })].filter(Boolean).join(" · ")}</span>} flush
               actions={[{ label: "Add to stock", onClick: () => setPart({ row: null, defaults: { ...PART_DEFAULTS, status: "Spare", device: "", stock_place: p.id } }) }, { label: "Edit", onClick: () => setEdit(p) }, { label: "Delete", onClick: () => removePlace(p) }]}>
-              {here.length ? table(here) : <div className="px-4 pb-4"><Empty>{t("Empty.")}</Empty></div>}
+              {here.length ? table(here) : <div className="px-5 pb-5"><Empty>{t("Empty.")}</Empty></div>}
             </Panel>
           )
         })}
@@ -386,11 +386,11 @@ function Fitted({ device, parts }: { device: any; parts: ReturnType<typeof useAp
     <Panel title={t(rows.length === 1 ? "{n} component" : "{n} components", { n: rows.length })} flush actions={[{ label: "Add component", onClick: () => setEdit(null) }, { label: "All components", onClick: () => navigate("/components") }]}>
       <ErrorNote>{parts.error}</ErrorNote>
       {stock.length > 0 && (
-        <div className="max-w-md px-4 pb-3">
+        <div className="max-w-md px-5 pb-3">
           <Select label="Fit from stock" value="" onChange={(e) => fit(e.target.value)} options={[{ value: "", label: "Choose a spare part…" }, ...stock.map((c) => ({ value: c.id, label: [c.name, c.capacity, qty(c) > 1 && `× ${qty(c)}`].filter(Boolean).join(" · ") }))]} />
         </div>
       )}
-      {rows.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No component yet. Add its disks, memory or CPU to know what it holds, what is spare and what was decommissioned.")}</Empty></div> : (
+      {rows.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No component yet. Add its disks, memory or CPU to know what it holds, what is spare and what was decommissioned.")}</Empty></div> : (
         <Table head={["Component", "Type", "Capacity", "Slot", "Status", ""]}>
           {rows.map((c) => (
             <tr key={c.id} className={c.status === "Decommissioned" ? "text-fg3" : ""}>
@@ -581,7 +581,7 @@ function Ports({ device, onChange }: { device: any; onChange: () => void }) {
       defaults={{ device: device.id }} rows={all} onSaved={tidy} onDone={() => { setEdit(undefined); changed() }} />}
     <Panel title={t(mine.length === 1 ? "{n} port" : "{n} ports", { n: mine.length })} flush actions={[{ label: "Add port", onClick: () => setEdit(null) }]}>
       <ErrorNote>{ports.error}</ErrorNote>
-      {mine.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No port yet. Add them to cable this device to others; cables show on the network map.")}</Empty></div> : (
+      {mine.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No port yet. Add them to cable this device to others; cables show on the network map.")}</Empty></div> : (
         <Table head={["Port", "Speed", "MAC", "VLAN", "Cabled to", ""]}>
           {mine.map((p) => {
             const q = peerOf(p, all)

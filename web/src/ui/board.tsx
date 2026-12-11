@@ -89,7 +89,7 @@ export function reveal(board: string, pid: string, defaults: { desktop: Layout; 
 /** The default columns read across, row by row: the order panels are dealt in. */
 export const interleave = (cols: string[][]) => Array.from({ length: Math.max(0, ...cols.map((c) => c.length)) }, (_, i) => cols.map((c) => c[i])).flat().filter((p): p is string => !!p)
 
-const GAP = 16
+const GAP = 20
 const sums = (cols: string[][], height: (id: string) => number) => cols.map((c) => c.reduce((s, p) => s + height(p) + GAP, 0))
 /** How much longer the longest column is than the shortest. */
 export const spread = (cols: string[][], height: (id: string) => number) => { const s = sums(cols, height); return Math.max(...s) - Math.min(...s) }
@@ -112,10 +112,17 @@ const storedKey = (key: string) => { try { return localStorage.getItem(key) !== 
 /** `absent` marks a panel with nothing to show here that keeps its place for pages that do. */
 export interface BoardPanel { id: string; title: string; absent?: boolean; render: (edit?: ReactNode) => ReactNode }
 
-/** Free columns of panels with the guide's customize mode. Layouts are per device. */
 /** Narrowest column worth showing side by side, in pixels: below it the columns stack. */
 const MIN_COLUMN = 380
+/** Width a column takes before the screen gets one more, on pages nobody arranged. */
+const WIDE_COLUMN = 720
+const MAX_COLUMNS = 6
 
+/** Columns of an unarranged page: those it was designed with, more on a wide screen, never more than panels to put in them. */
+export const columnsFor = (width: number, designed: number, panels: number) => Math.max(designed, Math.min(MAX_COLUMNS, panels, Math.floor(width / WIDE_COLUMN)))
+
+
+/** Free columns of panels with the guide's customize mode. Layouts are per device. */
 export function Board({ id, panels, desktop, phone }: { id: string; panels: BoardPanel[]; desktop: Layout; phone: Layout }) {
   const mobile = useMedia("(max-width: 639px)")
   const { editing, setEditing, register } = useCustomize()
@@ -136,16 +143,19 @@ export function Board({ id, panels, desktop, phone }: { id: string; panels: Boar
   const [balanced, setBalanced] = useState<string[][]>()
   const present = base.cols.flat()
   const order = [...interleave(desktop.cols), ...present].filter((p, i, all) => present.includes(p) && all.indexOf(p) === i)
-  const layout = auto && balanced && sameSet(balanced.flat(), present) ? { ...base, cols: balanced } : base
-  // Columns stack once they would be narrower than a table needs, whatever the screen.
   const [width, setWidth] = useState(0)
+  const wanted = auto ? columnsFor(width, base.cols.length, present.length) : base.cols.length
+  const layout = !auto ? base
+    : balanced?.length === wanted && sameSet(balanced.flat(), present) ? { ...base, cols: balanced }
+    : wanted === base.cols.length ? base : { ...base, cols: balance(order, () => 1, wanted) }
   useEffect(() => {
     if (!grid.current) return
     const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
     ro.observe(grid.current)
     return () => ro.disconnect()
   }, [])
-  const stacked = width > 0 && width / layout.cols.length < MIN_COLUMN
+  // Columns that would be narrower than a table needs go under the others, whatever the screen.
+  const across = width > 0 ? Math.max(1, Math.min(layout.cols.length, Math.floor(width / MIN_COLUMN))) : layout.cols.length
   const arranged = layout.cols.map((c) => c.join()).join("|")
   useEffect(() => {
     if (!auto || !grid.current) return
@@ -153,13 +163,13 @@ export function Board({ id, panels, desktop, phone }: { id: string; panels: Boar
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) heights.current[(e.target as HTMLElement).dataset.pid!] = e.contentRect.height
       if (order.some((p) => !(p in heights.current))) return
-      const next = balance(order, height, base.cols.length)
+      const next = balance(order, height, wanted)
       // Only for a clear gain: a few pixels of new data must not shuffle the page.
-      setBalanced((cur) => (!cur || !sameSet(cur.flat(), order) || spread(cur, height) - spread(next, height) > 120 ? next : cur))
+      setBalanced((cur) => (!cur || cur.length !== wanted || !sameSet(cur.flat(), order) || spread(cur, height) - spread(next, height) > 120 ? next : cur))
     })
     grid.current.querySelectorAll<HTMLElement>("[data-pid]").forEach((el) => ro.observe(el))
     return () => ro.disconnect()
-  }, [auto, arranged, order.join()])
+  }, [auto, arranged, wanted, order.join()])
   const current = useRef(layout)
   current.current = layout
   const [dragged, setDragged] = useState<string>()
@@ -228,16 +238,16 @@ export function Board({ id, panels, desktop, phone }: { id: string; panels: Boar
             {layout.hidden.map((p) => <Button key={p} onClick={() => save(show(layout, p))}><PlusIcon className="size-4" aria-hidden />{byId(p).title}</Button>)}
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            {!mobile && <Variable label="Columns" value={String(layout.cols.length)} onChange={(n) => save(columns(layout, Number(n)))} options={["1", "2", "3", "4"].map((n) => ({ value: n, label: n }))} />}
+            {!mobile && <Variable label="Columns" value={String(layout.cols.length)} onChange={(n) => save(columns(layout, Number(n)))} options={Array.from({ length: MAX_COLUMNS }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))} />}
             <Button onClick={() => { if (mobile) setP(phone); else { setD(desktop); try { localStorage.removeItem(`nyx.layout.${id}`) } catch { /* nothing kept */ } setBalanced(undefined) } }}><ArrowPathIcon className="size-4" aria-hidden />{t("Reset this page")}</Button>
           </div>
           {mobile && <Button variant="primary" className="mt-3 w-full" onClick={() => setEditing(false)}>{t("Done")}</Button>}
         </div>
       )}
       {/* While editing, columns stretch so that the whole height of a short one accepts a drop. */}
-      <div ref={grid} style={{ "--cols": stacked ? 1 : layout.cols.length } as React.CSSProperties} className={`grid grid-cols-[repeat(var(--cols),minmax(0,1fr))] gap-4 ${editing ? "select-none" : "items-start"}`}>
+      <div ref={grid} style={{ "--cols": across } as React.CSSProperties} className={`grid grid-cols-[repeat(var(--cols),minmax(0,1fr))] gap-5 max-sm:gap-4 ${editing ? "select-none" : "items-start"}`}>
         {layout.cols.map((col, c) => (
-          <div key={c} className={`flex min-w-0 flex-col gap-4 ${editing ? "min-h-40 rounded-panel outline-2 outline-offset-2 outline-line outline-dashed" : ""}`}>
+          <div key={c} className={`flex min-w-0 flex-col gap-5 max-sm:gap-4 ${editing ? "min-h-40 rounded-panel outline-2 outline-offset-2 outline-line outline-dashed" : ""}`}>
             {col.map((pid) => (
               <div key={pid} data-pid={pid} onPointerDown={editing ? (e) => grab(e, pid) : undefined} className={`${editing ? "cursor-grab" : ""} ${dragged === pid ? "opacity-30" : ""}`}>
                 {byId(pid).render(editing ? bar(pid, col, c) : undefined)}

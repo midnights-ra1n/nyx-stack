@@ -58,7 +58,7 @@ export function Containers() {
     </span>
   )
   const usage = (c: any) => (c.state === "running" ? <div className="flex min-w-28 flex-col gap-1 text-[13px]"><span>{fmt.pct(c.cpu_pct)} · {fmt.bytes(c.mem_used)}</span><Meter pct={c.mem_pct} /></div> : <span className="text-fg3">—</span>)
-  const table = (list: any[], empty: string) => (list.length === 0 ? <div className="px-4 pb-4"><Empty>{empty}</Empty></div> : (
+  const table = (list: any[], empty: string) => (list.length === 0 ? <div className="px-5 pb-5"><Empty>{empty}</Empty></div> : (
     <Table head={["Name", "Host", "Image", "CPU · memory", "Status", "State", ""]}>
       {list.map((c) => (
         <tr key={c.host_id + c.name} aria-busy={busy === c.host_id + c.name}>
@@ -82,8 +82,8 @@ export function Containers() {
   )
   const top = (key: string, pick: (c: any) => number) => [...rows].filter((c) => c.state === "running").sort((a, b) => pick(b) - pick(a)).slice(0, 6).map((c) => ({ label: `${c.name} · ${c.host}`, pct: pick(c) })).filter((r) => r.pct > 0)
   const byHost = [...new Set(shown.map((c) => c.host_id))].map((id) => ({ id, name: shown.find((c) => c.host_id === id).host, list: shown.filter((c) => c.host_id === id) }))
-  const body = view === "cards" ? <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3 p-4">{shown.map(card)}</ul>
-    : view === "hosts" ? <div className="flex flex-col gap-4 py-4">{byHost.map((h) => <div key={h.id}><h3 className="px-4 pb-1 text-[13px] font-medium text-fg2">{h.name} · {h.list.filter((c) => c.state === "running").length} of {h.list.length} running</h3>{table(h.list, "")}</div>)}</div>
+  const body = view === "cards" ? <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3 p-5">{shown.map(card)}</ul>
+    : view === "hosts" ? <div className="flex flex-col gap-4 py-4">{byHost.map((h) => <div key={h.id}><h3 className="px-5 pb-1 text-[13px] font-medium text-fg2">{h.name} · {h.list.filter((c) => c.state === "running").length} of {h.list.length} running</h3>{table(h.list, "")}</div>)}</div>
     : table(shown, rows.length ? "Nothing matches." : "No containers reported.")
   const panels = [
     { id: "summary", title: "Summary", render: (edit: any) => (
@@ -107,12 +107,12 @@ export function Containers() {
     { id: "stopped", title: "Not running", render: (edit: any) => <Panel title={t("Not running")} flush edit={edit}>{table(rows.filter((c) => c.state !== "running"), "Everything is running.")}</Panel> },
     { id: "all", title: "Docker containers", render: (edit: any) => (
       <Panel title={t("Docker containers")} flush edit={edit}>
-        <div className="flex flex-wrap items-center gap-3 px-4 pb-3">
+        <div className="flex flex-wrap items-center gap-3 px-5 pb-3">
           <Tabs tabs={VIEWS} value={view} onChange={setView} />
           <SearchInput placeholder="Name or image" value={q} onChange={(e) => setQ(e.target.value)} />
           <Variable label="Show" value={state} onChange={setState} options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "stopped", label: "Not running" }]} />
         </div>
-        {note && <p role="status" className="px-4 pb-3 text-fg2">{note}</p>}
+        {note && <p role="status" className="px-5 pb-3 text-fg2">{note}</p>}
         {body}
       </Panel>
     ) },
@@ -204,7 +204,7 @@ function HeartbeatHelp({ def, last }: { def: any; last?: number }) {
   if (!def.push_token) return null
   const url = `${status?.public_url ?? location.origin}/api/push/${def.push_token}`
   return (
-    <div className="flex flex-col gap-3 rounded-box bg-raised p-4">
+    <div className="flex flex-col gap-3 rounded-box bg-raised p-5">
       <p>{last ? t("Last call {ago}.", { ago: fmt.ago(last) }) : t("Waiting for the first call. Until then, nothing alerts.")}</p>
       <p className="text-fg2">{t("At the end of the job, only when it worked:")}</p>
       <Copy text={`my-backup && curl -fsS -m 10 ${url}`} />
@@ -420,7 +420,7 @@ function ProbeList({ rows, cats, current, onPick, onAdd, reload }: { rows: any[]
         <IconButton label="New category" icon={FolderPlusIcon} onClick={addCategory} />
       </div>
       <ErrorNote>{error}</ErrorNote>
-      {groups.length === 0 ? <div className="p-4"><Empty>{t("No probe matches.")}</Empty></div> : (
+      {groups.length === 0 ? <div className="p-5"><Empty>{t("No probe matches.")}</Empty></div> : (
         <ul className="max-h-[70vh] overflow-y-auto max-lg:max-h-[50vh]">
           {groups.map((g) => {
             const open = filtered || !closed.includes(g.id || "none")
@@ -458,7 +458,7 @@ function ProbeList({ rows, cats, current, onPick, onAdd, reload }: { rows: any[]
                   </div>
                 )}
                 {open && (g.rows.length ? <ul className="divide-y divide-line/60 border-b border-line">{g.rows.map(line)}</ul>
-                  : <p className="border-b border-line px-4 py-2 text-xs text-fg3">{t("Empty. Drag a probe here, or pick this category in its form.")}</p>)}
+                  : <p className="border-b border-line px-5 py-2 text-xs text-fg3">{t("Empty. Drag a probe here, or pick this category in its form.")}</p>)}
               </li>
             )
           })}
@@ -512,12 +512,12 @@ export function Network() {
     ) },
     { id: "probes", title: "Probes", render: (edit: any) => (
       <Panel title={t("Probes")} flush edit={edit}>
-        {!defs.data ? <div className="p-4"><Skeleton lines={8} /></div> : rows.length === 0 && !cats.length ? <div className="p-4"><Empty>{t("No probes yet. Add one to watch a host, a website, a DNS server or a certificate.")}</Empty></div> : (
+        {!defs.data ? <div className="p-5"><Skeleton lines={8} /></div> : rows.length === 0 && !cats.length ? <div className="p-5"><Empty>{t("No probes yet. Add one to watch a host, a website, a DNS server or a certificate.")}</Empty></div> : (
           <div data-flush className="grid grid-cols-[minmax(22rem,5fr)_6fr] max-lg:grid-cols-1">
             <div className="min-w-0 border-r border-line max-lg:border-r-0 max-lg:border-b">
               <ProbeList rows={rows} cats={cats} current={current?.d.id} onPick={setPicked} onAdd={add} reload={() => { defs.reload(); categories.reload() }} />
             </div>
-            <div className="min-w-0 p-4">{current && <ProbeView key={current.d.id} def={current.d} probe={current.p} onEdit={() => setEdit(current.d)} onToggle={() => toggle(current.d)} onDelete={() => remove(current.d)} />}</div>
+            <div className="min-w-0 p-5">{current && <ProbeView key={current.d.id} def={current.d} probe={current.p} onEdit={() => setEdit(current.d)} onToggle={() => toggle(current.d)} onDelete={() => remove(current.d)} />}</div>
           </div>
         )}
       </Panel>
@@ -560,13 +560,13 @@ export function Alerts() {
   const panels = [
     { id: "open", title: "Open", render: (edit: any) => (
       <Panel title={t("Open")} flush edit={edit}>
-        {open.data?.items.length ? <Table head={["Alert", "Host", "Since", "State"]}>{open.data.items.map((a: any) => row(a, false))}</Table> : <div className="px-4 pb-4"><Empty>{t("Nothing is wrong.")}</Empty></div>}
+        {open.data?.items.length ? <Table head={["Alert", "Host", "Since", "State"]}>{open.data.items.map((a: any) => row(a, false))}</Table> : <div className="px-5 pb-5"><Empty>{t("Nothing is wrong.")}</Empty></div>}
       </Panel>
     ) },
     { id: "resolved", title: "Resolved", render: (edit: any) => (
       <Panel title={t("Resolved")} badge={past.data ? <span className="text-xs text-fg3">{t("{n} in {days} days", { n: past.data.totalItems ?? 0, days: HISTORY_DAYS })}</span> : undefined} flush edit={edit}>
-        {past.data?.items.length ? <Table head={["Alert", "Host", "Resolved", "State"]}>{past.data.items.map((a: any) => row(a, true))}</Table> : <div className="px-4 pb-4"><Empty>{t("No history yet.")}</Empty></div>}
-        {past.data?.totalItems > past.data?.items.length && shown < 500 && <div className="px-4 py-3"><Button onClick={() => setShown(shown + 100)}>{t("Show {n} more", { n: Math.min(100, past.data.totalItems - past.data.items.length) })}</Button></div>}
+        {past.data?.items.length ? <Table head={["Alert", "Host", "Resolved", "State"]}>{past.data.items.map((a: any) => row(a, true))}</Table> : <div className="px-5 pb-5"><Empty>{t("No history yet.")}</Empty></div>}
+        {past.data?.totalItems > past.data?.items.length && shown < 500 && <div className="px-5 py-3"><Button onClick={() => setShown(shown + 100)}>{t("Show {n} more", { n: Math.min(100, past.data.totalItems - past.data.items.length) })}</Button></div>}
       </Panel>
     ) },
   ]

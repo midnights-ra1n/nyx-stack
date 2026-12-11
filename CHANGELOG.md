@@ -9,6 +9,14 @@ What users notice in each stable release. Files and betas are on the
 
 - Power over time: the draw of the plugs as lines, from an hour to a year, on **Power use**, on the
   overview's card and as rows for your own charts.
+- More cards on both overviews, each shown once it has something to say. New ones: busiest hosts and
+  network traffic.
+
+### Changed
+
+- Wide screens: pages of cards get more columns, four on 3440 x 1440. A page you arranged keeps your
+  columns: **Customize, Reset this page** gives it the new layout.
+- More room inside and between cards, tables and lists.
 
 ### Fixed
 

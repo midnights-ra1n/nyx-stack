@@ -73,8 +73,8 @@ export const BASIC_KINDS: Record<string, CardKind> = {
   embed: {
     label: "Web page", icon: WindowIcon, hint: "Shows a page of your own, such as a Grafana panel. Your browser loads it directly.", flush: true,
     body: (c) => (c.url && safeUrl(c.url)
-      ? <div className="px-4 pb-4"><iframe title={c.title} src={c.url} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" loading="lazy" className="w-full rounded-control border border-line bg-bg" style={{ height: c.height || 320 }} /></div>
-      : <div className="px-4 pb-4"><Empty>{t("Set an http(s) address.")}</Empty></div>),
+      ? <div className="px-5 pb-5"><iframe title={c.title} src={c.url} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" loading="lazy" className="w-full rounded-control border border-line bg-bg" style={{ height: c.height || 320 }} /></div>
+      : <div className="px-5 pb-5"><Empty>{t("Set an http(s) address.")}</Empty></div>),
     form: (c, set) => <>
       <Input label="Address" required placeholder={t("https://grafana.lan/d-solo/…")} value={c.url ?? ""} onChange={(e) => set({ url: e.target.value })} hint="The page must allow being framed." />
       <Input label="Height (px)" type="number" min={120} max={1200} value={c.height ?? 320} onChange={(e) => set({ height: Number(e.target.value) })} />

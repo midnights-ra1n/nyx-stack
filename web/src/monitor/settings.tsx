@@ -90,7 +90,7 @@ function UpsShutdown({ cuts, ups, set }: { cuts: Cut[]; ups: any[]; set: (next: 
         const options = known.filter((u) => key(u) === key(c) || !cuts.some((o) => key(o) === key(u)))
         if (!options.some((u) => key(u) === key(c))) options.push({ host: c.host, ups: c.ups, label: t("{name} (not found)", { name: c.ups }) })
         return (
-          <fieldset key={i} className="flex flex-col gap-3 rounded-box border border-line p-4">
+          <fieldset key={i} className="flex flex-col gap-3 rounded-box border border-line p-5">
             <legend className="px-1 text-[13px] font-medium text-fg2">{t("When {name} runs out", { name: c.ups })}</legend>
             <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 max-sm:grid-cols-1">
               <Select label="UPS" value={key(c)} options={options.map((u) => ({ value: key(u), label: u.label, raw: true }))} onChange={(e) => { const u = options.find((o) => key(o) === e.target.value); if (u) edit(i, { ups: u.ups, host: u.host }) }} />
@@ -152,7 +152,7 @@ function Ups() {
       <div className="flex flex-col gap-4">
         <p className="text-fg2">{t("A UPS plugged by USB into a monitored host needs nothing here: with NUT or apcupsd on that host, its agent reads it. Add the others: one shared by a NAS or another server, or one with its own network card.")}</p>
         {list.map((u, i) => (
-          <fieldset key={i} className="flex flex-col gap-3 rounded-box border border-line p-4">
+          <fieldset key={i} className="flex flex-col gap-3 rounded-box border border-line p-5">
             <legend className="px-1 text-[13px] font-medium text-fg2">{u.name || t("New UPS")}</legend>
             <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 max-sm:grid-cols-1">
               <Input label="Name" value={u.name} onChange={(e) => edit(i, { name: e.target.value })} />

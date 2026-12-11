@@ -75,7 +75,7 @@ export function Power() {
     <Section>
       <ErrorNote>{live.error || hist.error}</ErrorNote>
       {problems.map((p) => <ErrorNote key={p.name}>{`${p.name}: ${p.message}`}</ErrorNote>)}
-      <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
+      <div className="grid grid-cols-4 gap-5 max-lg:grid-cols-2 max-sm:grid-cols-1 max-sm:gap-4">
         <Big label="Now" value={String(Math.round(live.data?.total ?? 0))} unit="W" sub={t("live, every 5 seconds")} />
         <Big label="Today" value={num(all.day)} unit="kWh" sub={t("since midnight")} />
         <Big label="This week" value={num(all.week)} unit="kWh" sub={t("since Monday")} />
@@ -83,7 +83,7 @@ export function Power() {
       </div>
       {tempo.data?.configured && <TempoTiles tempo={tempo.data} className="auto-rows-[112px]" />}
       <Panel title={t("Power over time")}><PowerHistory range={range} /></Panel>
-      <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
+      <div className="grid grid-cols-2 gap-5 max-lg:grid-cols-1">
         <Panel title={t("Today, hour by hour")}>
           <div className="flex h-40 items-end gap-1" role="img" aria-label={t("kWh per hour today")}>
             {hours.map((v, h) => (
@@ -109,7 +109,7 @@ export function Power() {
         </Panel>
       </div>
       {/* Side by side on a wide screen, where full-width tables would be mostly empty. */}
-      <div className="grid items-start gap-4 min-[1900px]:grid-cols-2">
+      <div className="grid items-start gap-5 min-[1900px]:grid-cols-2">
       {month.length > 0 && (
         <Panel title={t("Daily history")} flush>
           <Table head={["Day", "Tempo", "Peak hours", "Off-peak hours", "Total"]}>
@@ -123,9 +123,9 @@ export function Power() {
           </Table>
         </Panel>
       )}
-      <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-5">
       <Panel title={t("Plugs")} flush loading={!live.data && !live.error}>
-        {plugs.length === 0 ? <div className="px-4 pb-4"><Empty>{t("No plug yet. Sign in to Meross in Settings, Integrations, or send readings from Home Assistant.")} <Link to="/settings" className="text-accent">{t("Settings")}</Link></Empty></div> : (
+        {plugs.length === 0 ? <div className="px-5 pb-5"><Empty>{t("No plug yet. Sign in to Meross in Settings, Integrations, or send readings from Home Assistant.")} <Link to="/settings" className="text-accent">{t("Settings")}</Link></Empty></div> : (
           <Table head={["Plug", "Now", "Voltage", "Current", "Today", "This week", "This month"]}>
             {plugs.map((p) => {
               const s = totals(hist.data, () => 1, p.name)

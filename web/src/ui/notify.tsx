@@ -459,7 +459,7 @@ export function NotificationSettings({ hosts = [] }: { hosts?: string[] }) {
               </tr>
             ))}
           </Table>
-        ) : <div className="px-4"><Empty>{t("No channels yet.")}</Empty></div>}
+        ) : <div className="px-5"><Empty>{t("No channels yet.")}</Empty></div>}
         <div className="flex items-center gap-3 p-5"><Button onClick={() => setChannel(null)}><PlusIcon className="size-5" aria-hidden />{t("Add channel")}</Button><span className="text-[13px] text-fg2">{note}</span></div>
       </Panel>
       <Panel title={t("Rules")} flush>
@@ -478,7 +478,7 @@ export function NotificationSettings({ hosts = [] }: { hosts?: string[] }) {
               </tr>
             ))}
           </Table>
-        ) : <div className="px-4"><Empty>{t("No rules: nothing is sent until you add one.")}</Empty></div>}
+        ) : <div className="px-5"><Empty>{t("No rules: nothing is sent until you add one.")}</Empty></div>}
         <div className="p-5"><Button disabled={!channels.data?.items.length} onClick={() => setRule(null)}><PlusIcon className="size-5" aria-hidden />{t("Add rule")}</Button></div>
       </Panel>
       {channel !== undefined && <ChannelEditor row={channel} onDone={() => { setChannel(undefined); channels.reload() }} />}

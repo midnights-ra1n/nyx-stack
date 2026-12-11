@@ -107,8 +107,8 @@ export function Panel({ title, badge, actions, children, footer, help, flush, ed
   const [helpOpen, setHelpOpen] = useState(false)
   return (
     <section className={`rounded-panel border bg-surface ${edit ? "border-dashed border-line2" : "border-line"}`} aria-label={t(title)}>
-      <header className="flex h-11 items-center gap-1 border-b border-line pl-4 pr-2">
-        <h2 className="mr-auto text-[14px] leading-5 font-medium">{t(title)}</h2>
+      <header className="flex min-h-12 items-center gap-1 border-b border-line pl-5 pr-2.5">
+        <h2 className="mr-auto min-w-0 py-2 text-[14px] leading-5 font-medium">{t(title)}</h2>
         {badge && <span className="mr-2">{badge}</span>}
         {help && <IconButton label="About this panel" icon={InformationCircleIcon} aria-expanded={helpOpen} className={helpOpen ? "text-accent" : ""} onClick={() => setHelpOpen(!helpOpen)} />}
         {actions?.length ? (
@@ -124,11 +124,11 @@ export function Panel({ title, badge, actions, children, footer, help, flush, ed
           </div>
         ) : null}
       </header>
-      {help && helpOpen && <p className="border-b border-line bg-raised/40 px-4 py-2 text-[13px] text-fg2">{tx(help)}</p>}
+      {help && helpOpen && <p className="border-b border-line bg-raised/40 px-5 py-2 text-[13px] text-fg2">{tx(help)}</p>}
       {edit && <div className="flex justify-end border-b border-line px-2">{edit}</div>}
       {/* Flush panels put tables against the header line; anything else first gets the room it needs, unless marked data-flush. */}
-      <div className={flush ? "[&>:first-child:not(:has(table)):not([data-flush])]:pt-4" : "p-4"}>{loading ? <Skeleton className={flush ? "px-4 pb-4" : ""} /> : children}</div>
-      {footer && <footer className="border-t border-line px-4 py-2.5 text-[13px] text-fg3">{tx(footer)}</footer>}
+      <div className={flush ? "[&>:first-child:not(:has(table)):not([data-flush])]:pt-5" : "p-5"}>{loading ? <Skeleton className={flush ? "px-5 pb-5" : ""} /> : children}</div>
+      {footer && <footer className="border-t border-line px-5 py-2.5 text-[13px] text-fg3">{tx(footer)}</footer>}
     </section>
   )
 }
@@ -137,8 +137,8 @@ export function Stat({ label, value, sub, level }: { label: string; value: React
   return (
     <div>
       <div className="text-xs text-fg3">{t(label)}</div>
-      <div className={`mt-1 text-2xl font-medium ${level ? levelText[level] : ""}`}>{value}</div>
-      {sub && <div className="text-xs text-fg3">{tx(sub)}</div>}
+      <div className={`mt-1.5 text-2xl font-medium ${level ? levelText[level] : ""}`}>{value}</div>
+      {sub && <div className="mt-0.5 text-xs text-fg3">{tx(sub)}</div>}
     </div>
   )
 }
@@ -186,7 +186,7 @@ export function BarGauge({ rows, warn = 75, crit = 90 }: { rows: { label: string
           <div key={r.label} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_auto] items-center gap-3 text-[13px]">
             <span className="truncate text-fg2" title={r.label}>{r.label}</span>
             <Meter pct={r.pct} warn={warn} crit={crit} />
-            <span className={`w-28 text-right font-medium whitespace-nowrap ${levelText[l]}`}>{r.pct.toFixed(0)} % · {stateMeta[l].label === "Operational" ? "OK" : t(stateMeta[l].label)}</span>
+            <span className={`w-32 text-right font-medium whitespace-nowrap ${levelText[l]}`}>{r.pct.toFixed(0)} % · {stateMeta[l].label === "Operational" ? "OK" : t(stateMeta[l].label)}</span>
           </div>
         )
       })}
@@ -320,7 +320,7 @@ export function Table({ head: raw, children, sort, onSort }: { head: ReactNode[]
           const active = sort?.col === i
           const Arrow = sort?.desc ? ArrowDownIcon : ArrowUpIcon
           return (
-            <th key={i} scope="col" aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined} className="h-9 px-3 font-normal first:pl-4 whitespace-nowrap">
+            <th key={i} scope="col" aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined} className="h-10 px-3 font-normal first:pl-5 last:pr-5 whitespace-nowrap">
               {onSort && h ? <button type="button" className={`inline-flex h-8 items-center gap-1 font-medium hover:text-fg ${active ? "text-fg" : ""}`} onClick={() => onSort(i)}>{h}{active && <Arrow className="size-3" aria-hidden />}</button> : h}
             </th>
           )
@@ -332,11 +332,11 @@ export function Table({ head: raw, children, sort, onSort }: { head: ReactNode[]
 }
 
 export const Td = ({ children, className = "", mono, ...p }: { children?: ReactNode; className?: string; mono?: boolean } & React.TdHTMLAttributes<HTMLTableCellElement>) => (
-  <td {...p} className={`h-9 px-3 py-1.5 first:pl-4 ${mono ? "font-mono text-[13px] text-fg2" : ""} ${className}`}>{children}</td>
+  <td {...p} className={`h-11 px-3 py-2 first:pl-5 last:pr-5 ${mono ? "font-mono text-[13px] text-fg2" : ""} ${className}`}>{children}</td>
 )
 
 export const StateCell = ({ level, label, ...p }: { level: Level; label?: string } & React.TdHTMLAttributes<HTMLTableCellElement>) => (
-  <td {...p} className="h-9 px-3 py-1.5"><Status cell level={level} label={label} /></td>
+  <td {...p} className="h-11 px-3 py-2 last:pr-5"><Status cell level={level} label={label} /></td>
 )
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-2 text-fg3">{tx(children)}</p>
@@ -523,7 +523,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   useEffect(() => { ref.current?.showModal() }, [])
   return (
     <dialog ref={ref} onClose={onClose} aria-label={t(title)} className={`m-auto max-h-[calc(100dvh-40px)] w-[calc(100vw-40px)] overflow-y-auto ${wide ? "max-w-5xl" : "max-w-xl"} rounded-panel border border-line2 bg-surface text-fg backdrop:bg-black/60`}>
-      <header className="flex h-11 items-center justify-between border-b border-line pl-4 pr-2">
+      <header className="flex h-11 items-center justify-between border-b border-line pl-5 pr-2">
         <h2 className="text-[15px] font-medium">{t(title)}</h2>
         <IconButton label="Close" icon={XMarkIcon} onClick={() => ref.current?.close()} />
       </header>

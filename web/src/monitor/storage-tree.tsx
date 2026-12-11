@@ -38,7 +38,7 @@ export function storageTree(hosts: any[], storage: any[], hidden: string[], coll
 function Row({ row: r, hosts, th, onToggle }: { row: StorageRow; hosts: any[]; th: { warn: number; crit: number }; onToggle: () => void }) {
   const level = levelOf(r.pct, th.warn, th.crit)
   return (
-    <li className="grid min-h-8 grid-cols-[minmax(0,1fr)_30%_auto] items-center gap-3 text-[13px]">
+    <li className="grid min-h-9 grid-cols-[minmax(0,1fr)_30%_auto] items-center gap-3 text-[13px]">
       <span className="flex min-w-0 items-center gap-1" style={{ paddingLeft: r.depth * 20 }} title={[r.host?.name, r.mount].filter(Boolean).join(" ")}>
         {r.expandable
           ? <button type="button" aria-label={`Toggle ${r.host.name}`} aria-expanded={r.open} className="shrink-0 text-fg3" onClick={onToggle}><ChevronRightIcon className={`size-4 ${r.open ? "rotate-90" : ""}`} aria-hidden /></button>
@@ -48,7 +48,7 @@ function Row({ row: r, hosts, th, onToggle }: { row: StorageRow; hosts: any[]; t
         {r.mount && <Mono className={`truncate text-fg2 ${r.host ? "ml-1 max-w-1/2 shrink-0" : ""}`}>{r.mount}</Mono>}
       </span>
       {r.pct == null ? <span /> : <Meter pct={r.pct} warn={th.warn} crit={th.crit} />}
-      <span className={`w-28 text-right font-medium whitespace-nowrap ${levelText[level]}`}>{r.pct != null && `${r.pct.toFixed(0)} % · ${WORD[level]}`}</span>
+      <span className={`w-32 text-right font-medium whitespace-nowrap ${levelText[level]}`}>{r.pct != null && `${r.pct.toFixed(0)} % · ${t(WORD[level])}`}</span>
     </li>
   )
 }

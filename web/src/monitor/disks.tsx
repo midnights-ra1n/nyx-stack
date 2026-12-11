@@ -56,7 +56,7 @@ export function DiskCards({ disks, hosts }: { disks: any[]; hosts?: boolean }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-4">
       {disks.map((d) => (
-        <article key={(d.host_id ?? "") + d.device} className="flex flex-col gap-3 rounded-box bg-raised p-4">
+        <article key={(d.host_id ?? "") + d.device} className="flex flex-col gap-3 rounded-box bg-raised p-5">
           <header className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="truncate font-medium" title={d.model}>{d.model}</h3>
@@ -154,7 +154,7 @@ export function Storage() {
     ) },
     { id: "files", title: "File systems", render: (edit: any) => (
       <Panel title={t("File systems")} flush edit={edit}>
-        {disks.length ? <FileSystems rows={disks} th={th} hosts={!host} /> : <div className="px-4 pb-4"><Empty>{t("No file system reported yet.")}</Empty></div>}
+        {disks.length ? <FileSystems rows={disks} th={th} hosts={!host} /> : <div className="px-5 pb-5"><Empty>{t("No file system reported yet.")}</Empty></div>}
       </Panel>
     ) },
     { id: "pools", title: "Pools", absent: !pools.length, render: (edit: any) => <Panel title={t("Pools")} flush edit={edit}><Pools rows={pools} hosts={!host} /></Panel> },
