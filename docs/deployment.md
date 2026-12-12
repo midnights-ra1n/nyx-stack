@@ -353,7 +353,7 @@ docker compose up -d
 ```
 
 The image tag picks the [channel](#release-channels): `stable`, `beta` or a fixed version
-such as `1.5.0` (`NYX_VERSION` in `.env` with the full file). To go back after a bad update, set the previous version and run the same two
+such as `1.5.1` (`NYX_VERSION` in `.env` with the full file). To go back after a bad update, set the previous version and run the same two
 commands. Restore a backup too if the new version changed the database.
 
 With a shared database, update `db` first. **Check on GitHub** in the UI still tells you
@@ -428,8 +428,8 @@ disk space and nothing else.
 
 | | x86_64 | arm64 |
 | --- | --- | --- |
-| Debian, Ubuntu | `nyx-server_1.5.0-1_amd64.deb` | `nyx-server_1.5.0-1_arm64.deb` |
-| RHEL, Fedora, Alma | `nyx-server-1.5.0-1.x86_64.rpm` | `nyx-server-1.5.0-1.aarch64.rpm` |
+| Debian, Ubuntu | `nyx-server_1.5.1-1_amd64.deb` | `nyx-server_1.5.1-1_arm64.deb` |
+| RHEL, Fedora, Alma | `nyx-server-1.5.1-1.x86_64.rpm` | `nyx-server-1.5.1-1.aarch64.rpm` |
 
 ### 1. Install
 
@@ -459,7 +459,7 @@ Then it:
 
 ```
 ------------------------------------------------------------------
- Nyx 1.5.0 is running. Open it in a browser:
+ Nyx 1.5.1 is running. Open it in a browser:
 
    Monitor   http://192.168.1.10:8081
    Manager   http://192.168.1.10:8082
@@ -485,7 +485,7 @@ For a machine without internet access, or to see each step. Take the latest vers
 the releases page. On Debian or Ubuntu:
 
 ```sh
-VERSION=1.5.0 ARCH=amd64    # or arm64
+VERSION=1.5.1 ARCH=amd64    # or arm64
 BASE=https://github.com/midnights-ra1n/nyx-stack/releases/download/v$VERSION
 curl -fsSLO "$BASE/nyx-server_$VERSION-1_$ARCH.deb" -O "$BASE/SHA256SUMS" -O "$BASE/SHA256SUMS.sig"
 ```
@@ -493,7 +493,7 @@ curl -fsSLO "$BASE/nyx-server_$VERSION-1_$ARCH.deb" -O "$BASE/SHA256SUMS" -O "$B
 On RHEL, Fedora or Alma:
 
 ```sh
-VERSION=1.5.0 ARCH=x86_64   # or aarch64
+VERSION=1.5.1 ARCH=x86_64   # or aarch64
 BASE=https://github.com/midnights-ra1n/nyx-stack/releases/download/v$VERSION
 curl -fsSLO "$BASE/nyx-server-$VERSION-1.$ARCH.rpm" -O "$BASE/SHA256SUMS" -O "$BASE/SHA256SUMS.sig"
 ```

@@ -3,6 +3,18 @@
 What users notice in each stable release. Files and betas are on the
 [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
+## 1.5.1 (2026-12-12)
+
+### Changed
+
+- The cost history details each day.
+- The restart panel folds away, and hosts are ordered by VMID, then by name.
+
+### Fixed
+
+- **Save rules** on a host's firewall failed with `JSON.parse: unexpected character`.
+- An error the server answers in plain text shows as itself, not as a JSON error.
+
 ## 1.5.0 (2026-12-11)
 
 **Coming from 1.4.2 or older, packages only:** the **Update** button of these versions cannot
