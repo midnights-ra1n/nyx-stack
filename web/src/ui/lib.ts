@@ -24,9 +24,9 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
   })
   const text = await res.text()
-  const data = text ? JSON.parse(text) : null
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? res.statusText)
-  return data
+  // An error the framework answers itself (a body it cannot read) is plain text, not JSON.
+  if (!res.ok) throw new ApiError(res.status, (() => { try { return JSON.parse(text).error } catch { return text } })() || res.statusText)
+  return text ? JSON.parse(text) : (null as T)
 }
 
 /** Saves what `path` answers as a file. A plain link cannot go through the relay. */

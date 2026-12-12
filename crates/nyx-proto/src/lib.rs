@@ -250,6 +250,8 @@ pub struct Firewall {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct FwRule {
     /// `allow`, `deny`, `reject`, `limit`, or the target of anything else.
+    /// Absent for `save` and `persist`, which carry no rule.
+    #[serde(default)]
     pub action: String,
     /// `tcp`, `udp`, or empty for any.
     #[serde(default)]
