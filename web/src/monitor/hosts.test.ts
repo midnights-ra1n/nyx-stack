@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildTree, consoleUrl, filterHosts, fleetGroups, hostType, noAgent, pveIdOf, updateRun } from "./hosts"
+import { buildTree, consoleUrl, filterHosts, fleetGroups, hostType, noAgent, pveIdOf, sortHosts, updateRun } from "./hosts"
 
 const pve = { id: "p", kind: "proxmox", hostname: "pve1", guests: [{ vmid: 101, name: "web", kind: "lxc", node: "pve1" }, { vmid: 102, name: "db", kind: "qemu", node: "pve1" }] }
 const ct = { id: "c", parent: "p", vmid: 101 }
@@ -62,7 +62,11 @@ describe("host tree", () => {
   })
   it("does not repeat a guest whose agent sits at the top level", () => {
     const rows = buildTree([pve, { id: "v", name: "db", vmid: 0 }, { id: "w", hostname: "web", vmid: 0 }], (h) => h.guests ?? [], new Set())
-    expect(rows.map((r) => r.host?.id ?? r.guest.name)).toEqual(["p", "v", "w"])
+    expect(rows.map((r) => r.host?.id ?? r.guest.name)).toEqual(["p", "w", "v"])
+  })
+  it("orders Proxmox guests by VMID, then the rest by name", () => {
+    const list = [{ id: "a", name: "zeta" }, { id: "b", name: "alpha" }, { id: "c", name: "web", vmid: 120 }, { id: "d", name: "db", vmid: 105 }, { id: "e", name: "host10" }, { id: "f", name: "host9" }]
+    expect(sortHosts(list, list).map((h) => h.id)).toEqual(["d", "c", "b", "f", "e", "a"])
   })
   it("collapses children and treats orphans as roots", () => {
     expect(buildTree([pve, ct], (h) => h.guests ?? [], new Set(["p"]))).toHaveLength(1)

@@ -9,11 +9,11 @@ const shape = (rows: ReturnType<typeof storageTree>) => rows.map((r) => [r.depth
 describe("storageTree", () => {
   it("nests guests and mount points, with one row for a single mount point", () => {
     expect(shape(storageTree(hosts, storage, [], new Set()))).toEqual([
-      [0, "pve", "", null], [1, "", "/", 9], [1, "", "/boot/efi", 6], [1, "web", "/", 95], [0, "nas", "/", 40],
+      [0, "nas", "/", 40], [0, "pve", "", null], [1, "", "/", 9], [1, "", "/boot/efi", 6], [1, "web", "/", 95],
     ])
   })
   it("shows the fullest mount point of everything a collapsed host holds", () => {
-    expect(shape(storageTree(hosts, storage, [], new Set(["pve"])))).toEqual([[0, "pve", "", 95], [0, "nas", "/", 40]])
+    expect(shape(storageTree(hosts, storage, [], new Set(["pve"])))).toEqual([[0, "nas", "/", 40], [0, "pve", "", 95]])
   })
   it("leaves out hidden mount points and hosts with nothing left", () => {
     expect(shape(storageTree(hosts, storage, ["pve/boot/efi", "nas/"], new Set()))).toEqual([[0, "pve", "/", 9], [1, "web", "/", 95]])
@@ -22,6 +22,6 @@ describe("storageTree", () => {
     expect(shape(storageTree(hosts, storage, ["pve/boot/efi", "pve/", "nas/"], new Set()))).toEqual([[0, "pve", "", null], [1, "web", "/", 95]])
   })
   it("cannot collapse what has nothing inside", () => {
-    expect(shape(storageTree(hosts, storage, [], new Set(["nas"])))[4]).toEqual([0, "nas", "/", 40])
+    expect(shape(storageTree(hosts, storage, [], new Set(["nas"])))[0]).toEqual([0, "nas", "/", 40])
   })
 })

@@ -2237,6 +2237,8 @@ export const fr: Record<string, string> = {
   "{n} subnets of /{p}": "{n} sous-réseaux en /{p}",
   "{n} to check": "{n} à vérifier",
   "{n} to restart": "{n} à redémarrer",
+  "{w} W on average, {p} per kWh on average": "{w} W en moyenne, {p} le kWh en moyenne",
+  "Colour unknown: priced at the yearly Tempo average.": "Couleur inconnue : chiffrée au prix moyen annuel Tempo.",
   "{n} warning": "{n} en alerte",
   "{n} weeks": "{n} semaines",
   "{n} year": "{n} an",

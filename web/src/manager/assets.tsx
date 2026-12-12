@@ -308,11 +308,12 @@ function History({ days, cfg, colours, cur }: { days: EnergyDay[]; cfg: any; col
       <div>
         <div className="flex items-baseline justify-between text-xs text-fg3"><span>{t("Cost per day")}</span><span className="tabular-nums">{money(top, cur)}</span></div>
         <div className="mt-1 flex h-32 items-end gap-[3px] border-b border-line" role="img" aria-label={t("Cost per day over the last 31 days")}>
-          {slots.map(({ day, d }) => (
-            <div key={day} className="group relative flex h-full min-w-0 flex-1 items-end"
-              title={d ? t("{day}: {kwh} kWh, {cost}", { day: fmt.date(day), kwh: (d.hp + d.hc).toFixed(2), cost: money(d.cost, cur) }) : `${fmt.date(day)}: ${t("not measured")}`}>
-              {d ? <div className={`w-full rounded-t-[3px] ${TEMPO_BAR[d.colour ?? ""] ?? "bg-accent"} opacity-90 group-hover:opacity-100`} style={{ height: `${top ? Math.max(3, (d.cost / top) * 100) : 3}%` }} />
+          {slots.map(({ day, d }, i) => (
+            <div key={day} tabIndex={d ? 0 : -1} className="group relative flex h-full min-w-0 flex-1 items-end outline-none"
+              title={d ? undefined : `${fmt.date(day)}: ${t("not measured")}`}>
+              {d ? <div className={`w-full rounded-t-[3px] ${TEMPO_BAR[d.colour ?? ""] ?? "bg-accent"} opacity-90 group-hover:opacity-100 group-focus-visible:opacity-100`} style={{ height: `${top ? Math.max(3, (d.cost / top) * 100) : 3}%` }} />
                 : <div className="h-[3px] w-full rounded-full bg-line" />}
+              {d && <DayTip d={d} cfg={cfg} cur={cur} side={i < 8 ? "left-0" : i > 22 ? "right-0" : "left-1/2 -translate-x-1/2"} />}
             </div>
           ))}
         </div>
@@ -332,6 +333,43 @@ function History({ days, cfg, colours, cur }: { days: EnergyDay[]; cfg: any; col
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/** What one day of the history cost, line by line: shown when its bar is hovered or focused. */
+function DayTip({ d, cfg, cur, side }: { d: EnergyDay & { cost: number; colour?: string }; cfg: any; cur: string; side: string }) {
+  const kwh = d.hp + d.hc
+  const tempo = cfg?.tempo && d.colour
+  const rows: [string, number, number][] = tempo
+    ? [["Peak hours", d.hp, tempoPrice(cfg, d.colour)], ["Off-peak hours", d.hc, tempoPrice(cfg, d.colour, true)]]
+    : [["Energy", kwh, kwhPrice(cfg)]]
+  return (
+    <div role="tooltip" className={`pointer-events-none absolute bottom-full z-20 mb-2 hidden w-64 rounded-panel border border-line2 bg-surface p-3 text-xs text-fg2 shadow-lg group-hover:block group-focus-visible:block ${side}`}>
+      <p className="mb-2 flex items-center gap-2 font-medium text-fg first-letter:uppercase">
+        {new Date(`${d.day}T12:00:00`).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" })}
+        {tempo && <span className="ml-auto flex items-center gap-1.5 font-normal text-fg2"><span className={`size-2.5 rounded-sm ${TEMPO_BAR[d.colour!]}`} aria-hidden />{t(`Tempo ${TEMPO_NAMES[d.colour!]} day`)}</span>}
+      </p>
+      <table className="w-full tabular-nums">
+        <tbody>
+          {rows.map(([label, k, price]) => (
+            <tr key={label}>
+              <td className="py-0.5">{t(label)}</td>
+              <td className="py-0.5 text-right">{k.toFixed(2)} kWh</td>
+              <td className="py-0.5 pl-2 text-right text-fg3">× {money(price, cur)}</td>
+              <td className="py-0.5 pl-2 text-right text-fg">{money(k * price, cur)}</td>
+            </tr>
+          ))}
+          <tr className="border-t border-line font-medium text-fg">
+            <td className="pt-1.5">{t("Total")}</td>
+            <td className="pt-1.5 text-right">{kwh.toFixed(2)} kWh</td>
+            <td />
+            <td className="pt-1.5 pl-2 text-right">{money(d.cost, cur)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="mt-2 text-fg3">{t("{w} W on average, {p} per kWh on average", { w: Math.round((kwh / 24) * 1000), p: money(kwh ? d.cost / kwh : 0, cur) })}</p>
+      {cfg?.tempo && !d.colour && <p className="mt-1 text-fg3">{t("Colour unknown: priced at the yearly Tempo average.")}</p>}
     </div>
   )
 }

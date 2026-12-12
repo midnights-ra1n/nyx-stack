@@ -105,6 +105,12 @@ export const guestOf = (h: any, parent: any) => parent?.guests?.find((g: any) =>
 /** The VMID or CTID a host has on its Proxmox host, 0 when it runs on none. */
 export const pveIdOf = (h: any, parent: any): number => h.vmid || h.guest_vmid || guestOf(h, parent)?.vmid || 0
 
+/** Display order: Proxmox guests by VMID/CTID first, then everything else by name. */
+export function sortHosts<T extends { name?: string; parent?: string; vmid?: number }>(list: T[], all: any[]): T[] {
+  const id = (h: any) => pveIdOf(h, all.find((p) => p.id === h.parent)) || Infinity
+  return [...list].sort((a, b) => id(a) - id(b) || (a.name ?? "").localeCompare(b.name ?? "", undefined, { numeric: true }))
+}
+
 /** The VMID or CTID as a small badge beside the name, what it is said in its tooltip. */
 const PveId = ({ ct, id }: { ct: boolean; id: number }) => id ? (
   <span title={t(ct ? "CTID" : "VMID")} className="shrink-0 rounded-md border border-line bg-raised px-1.5 font-mono text-xs font-normal leading-5 text-fg2 tabular-nums">
@@ -136,18 +142,18 @@ export interface TreeRow { host?: any; guest?: any; parent?: any; depth: number;
 /** Flatten hosts into display order, nesting children and agent-less Proxmox guests. */
 export function buildTree(hosts: any[], guestsOf: (h: any) => any[], collapsed: Set<string>): TreeRow[] {
   const ids = new Set(hosts.map((h) => h.id))
-  const kids = (id: string) => hosts.filter((h) => h.parent === id)
+  const kids = (id: string) => sortHosts(hosts.filter((h) => h.parent === id), hosts)
   const out: TreeRow[] = []
   const walk = (h: any, depth: number) => {
     const children = kids(h.id)
     // Across the whole fleet: a guest with its own agent can sit at the top level.
-    const guests = guestsOf(h).filter((g) => !children.some((c) => c.vmid === g.vmid || c.guest_vmid === g.vmid) && !hosts.some((c) => c.name === g.name || c.hostname === g.name))
+    const guests = [...guestsOf(h)].sort((a, b) => a.vmid - b.vmid).filter((g) => !children.some((c) => c.vmid === g.vmid || c.guest_vmid === g.vmid) && !hosts.some((c) => c.name === g.name || c.hostname === g.name))
     out.push({ host: h, depth, hasChildren: children.length + guests.length > 0, key: h.id })
     if (collapsed.has(h.id)) return
     children.forEach((c) => walk(c, depth + 1))
     guests.forEach((g) => out.push({ guest: g, parent: h, depth: depth + 1, hasChildren: false, key: `${h.id}-${g.vmid}` }))
   }
-  hosts.filter((h) => !h.parent || !ids.has(h.parent)).forEach((h) => walk(h, 0))
+  sortHosts(hosts.filter((h) => !h.parent || !ids.has(h.parent)), hosts).forEach((h) => walk(h, 0))
   return out
 }
 
@@ -199,6 +205,7 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
   const [seen, setSeen] = useStored("nyx.updates-seen", 0)
   const { run, done, pct, last } = updateRun(hosts, seen)
   const restart = hosts.filter((h) => h.reboot_required)
+  const [restartOpen, setRestartOpen] = useStored("nyx.restart-open", true)
   const finished = run.length > 0 && done === run.length
   // A finished run steps aside by itself: failures stay on each host's row, where they can be acted on.
   useEffect(() => {
@@ -221,9 +228,14 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
         </div>
       </Panel>}
       {restart.length > 0 && (
-        <Panel title={t("{n} to restart", { n: restart.length })} flush>
-          <ul className="divide-y divide-line">
-            {[...restart].sort((a, b) => urgencyOf(b).rank - urgencyOf(a).rank || a.name.localeCompare(b.name)).map((h) => {
+        <details open={restartOpen} onToggle={(e) => setRestartOpen(e.currentTarget.open)} className="group rounded-panel border border-line bg-surface">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-5 text-[14px] font-medium hover:bg-raised/40 [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon className="size-4 shrink-0 text-fg3 transition group-open:rotate-90" aria-hidden />
+            <span className="mr-auto">{t("{n} to restart", { n: restart.length })}</span>
+            {(["crit", "warn"] as const).map((l) => { const n = restart.filter((h) => urgencyOf(h).level === l).length; return n > 0 && <Status key={l} level={l} label={String(n)} /> })}
+          </summary>
+          <ul className="divide-y divide-line border-t border-line">
+            {sortHosts(restart, hosts).map((h) => {
               const u = urgencyOf(h)
               return (
                 <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5">
@@ -237,7 +249,7 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
               )
             })}
           </ul>
-        </Panel>
+        </details>
       )}
     </div>
   )
