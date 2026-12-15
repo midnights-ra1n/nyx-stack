@@ -14,7 +14,7 @@ import { HostIcon, hostType } from "./hosts"
 import { averages, GroupsModal, inScope, scopeOptions } from "./groups"
 import { combine, type Metric, pointsOf, slotFor } from "./metrics"
 import { RecentLogRows, RecentLogs } from "./logs"
-import { PowerHistory } from "./power"
+import { PowerHistory } from "../ui/power"
 import { StoragePanel } from "./storage-tree"
 import { PipelineList } from "../ui/pipelines"
 import { TempoTiles } from "../ui/tempo"
@@ -193,7 +193,7 @@ function PowerCard({ range }: { range: string }) {
         <Stat label="This week" value={kwh(all.week)} />
         <Stat label="This month" value={kwh(all.month)} />
       </div>
-      <PowerHistory range={range} compact />
+      <PowerHistory path={`/api/integrations/power/series?range=${range}`} compact />
       <p className="text-xs text-fg3">{t("{n} plugs", { n: data?.plugs?.length ?? 0 })}</p>
     </div>
   )

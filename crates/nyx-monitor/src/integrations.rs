@@ -473,7 +473,7 @@ fn power_slots(rows: impl IntoIterator<Item = (String, DateTime<Utc>, f64, f64)>
 }
 
 /// What the plugs drew over a range, in watts: each plug, and all of them together.
-async fn power_series(app: &App, hours: i64) -> anyhow::Result<Value> {
+pub async fn power_series(app: &App, hours: i64) -> anyhow::Result<Value> {
     let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Utc::now() - TimeDelta::hours(hours))));
     let mut rows = vec![];
     app.core.pb.each("power_samples", &filter, "t", "plug,t,watts,n", |r| {

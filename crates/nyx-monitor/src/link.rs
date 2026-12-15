@@ -3,7 +3,7 @@
 
 use crate::{api, integrations, state::App};
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -117,6 +117,13 @@ async fn power_hours(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResu
     integrations::power_hours(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
 }
 
+/// The plugs' draw over a range, in watts, for the manager's chart.
+async fn power_series(State(app): State<Arc<App>>, headers: HeaderMap, Path(range): Path<String>) -> ApiResult<Json<Value>> {
+    authorize(&app, &headers).await?;
+    let hours = api::range_hours(&range)?;
+    integrations::power_series(&app, hours).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
+}
+
 /// Shown once; only the hash is kept.
 async fn new_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let token = random_hex(32);
@@ -134,6 +141,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/link/power", get(power))
         .route("/api/link/power_days", get(power_days))
         .route("/api/link/power_hours", get(power_hours))
+        .route("/api/link/power_series/{range}", get(power_series))
         .route("/api/link/traffic", get(traffic))
         .route("/api/link/token", post(new_token))
         .with_state(app)

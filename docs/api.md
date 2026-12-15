@@ -156,6 +156,7 @@ Settings: `thresholds`, `maintenance` (with `retention_days`, `agent_beta` and `
 | GET | `/api/link/traffic` | Link | Each host's and agent-less guest's `state`, `rx` and `tx` (bytes per second), with `name`, `hostname`, `ip`, `kind` and `parent` (a name), for the live network map |
 | GET | `/api/link/power_hours` | Link | The same as `/api/integrations/power/hours`, for the manager's costs |
 | GET | `/api/link/power_days` | Link | Plugs' kWh per Tempo day over the last year: `[{"day", "hp", "hc"}]`, off-peak from 22:00 to 06:00 Paris time |
+| GET | `/api/link/power_series/{range}` | Link | The plugs' draw over a range such as `24h` or `7d`, in watts: `{"total": [{"t", "v"}], "plugs": {name: [...]}}` |
 | GET | `/api/link/pipelines` | Link | CI/CD pipelines for the manager's dashboard |
 | GET | `/api/link/results/{id}` | Link | Result of a command |
 | GET | `/install.sh` | Public | Agent installer |
@@ -207,9 +208,10 @@ not say what waits for the restart; `for` lists the packages (and `kernel`) it w
 | POST | `/api/ipam/scan/{id}` | Session | Ping an IPv4 subnet of /22 or smaller once. Stamps `last_seen` on recorded addresses that answer and returns `alive` |
 | GET | `/api/ipam/calc?cidr=` | Session | Subnet calculator for any prefix |
 | GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines`, `/api/monitor/power_days`, `/api/monitor/power_hours`, `/api/monitor/traffic` | Session | Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, `null` without a link. 501 when the monitor is too old to give it |
+| GET | `/api/monitor/power_series/{range}` | Session | The plugs' draw over a range from the linked monitor, `null` without a link |
 | GET | `/api/map/export/{format}` | Session | `svg`, `drawio`, `mermaid`, `dot` or `json` |
 | POST | `/api/map/import` | Session | Add the inventory's devices and guests to the map, guests linked to what they run on |
-| POST | `/api/costs/cre` | Session | Read the regulated prices from the CRE's open data now, for the option and power in the `costs` setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off |
+| POST | `/api/costs/cre` | Session | Monitor and manager: read the regulated prices from the CRE's open data now, for the option and power in the `costs` setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off |
 | GET, POST | `/api/tasks` | Session | List tasks, or create one. With `"kind": "event"`, the new record is a calendar event: `due` is its start, `00:00` for all day |
 | GET | `/api/events` | Session | Calendar events, from Nextcloud or made in Nyx, by start: `[{id, title, description, due, uid}]`. Those whose `uid` is empty or starts with `nyx-` are edited and deleted through `/api/tasks/{id}` |
 | PATCH, DELETE | `/api/tasks/{id}` | Session | Change or delete a task, or an event made in Nyx. `status` is `todo`, `doing`, `done` or `cancelled`, `tags` is comma separated. Syncs to Nextcloud |

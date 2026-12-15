@@ -203,7 +203,9 @@ export function useStored<T>(key: string, initial: T) {
   const [value, set] = useState<T>(() => {
     try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? initial } catch { return initial }
   })
-  return [value, (v: T) => { set(v); localStorage.setItem(key, JSON.stringify(v)) }] as const
+  // Stable, so an effect that depends on it is not restarted on every render.
+  const store = useCallback((v: T) => { set(v); localStorage.setItem(key, JSON.stringify(v)) }, [key])
+  return [value, store] as const
 }
 
 /** A number as the language writes it ("0,3" in French), with up to `digits` decimals and at least `min`. */

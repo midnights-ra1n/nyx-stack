@@ -12,6 +12,7 @@ import { Alerts, Containers, Network, SearchPage } from "./pages"
 import { AddHostPage, HostDetail, Hosts } from "./hosts"
 import { Overview } from "./overview"
 import { Power } from "./power"
+import { CostPrices } from "../ui/power"
 import { Pipelines } from "./pipelines"
 import { Charts } from "./charts"
 import { Updates } from "./updates"
@@ -38,6 +39,7 @@ function route(path: string) {
   if (path === "/network") return <Network />
   if (path === "/storage") return <Storage />
   if (path === "/power") return <Power />
+  if (path === "/power/prices") return <CostPrices />
   if (path === "/alerts") return <Alerts />
   if (path === "/pipelines") return <Pipelines />
   if (path === "/logs") return <Logs />
@@ -64,7 +66,7 @@ function useNav(): NavConfig {
         { to: "/map", label: "Map", icon: MapIcon },
         { to: "/services", label: "Services", icon: QueueListIcon },
         { to: "/pages", label: "Status pages", icon: PresentationChartBarIcon },
-        { to: "/power", label: "Power use", icon: BoltIcon },
+        { to: "/power", label: "Power use", icon: BoltIcon, sub: [{ to: "/power/prices", label: "Electricity prices" }] },
       ] },
       { label: "Operations", items: [
         { to: "/alerts", label: "Alerts", icon: BellIcon, badge: data?.alerts },

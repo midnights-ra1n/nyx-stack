@@ -116,6 +116,18 @@ async fn from_monitor(_: Session, State(app): State<Arc<App>>, Path(what): Path<
     Ok(Json(got.unwrap_or(Value::Null)))
 }
 
+/// The plugs' draw over a range, such as `24h` or `7d`, from the linked monitor.
+async fn power_series(_: Session, State(app): State<Arc<App>>, Path(range): Path<String>) -> ApiResult<Json<Value>> {
+    if range.is_empty() || range.len() > 6 || !range.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(ApiError::bad_request("unknown range"));
+    }
+    let got = link::get(&app, &format!("power_series/{range}")).await.map_err(|e| match e.downcast_ref::<link::TooOld>() {
+        Some(old) => ApiError(axum::http::StatusCode::NOT_IMPLEMENTED, old.to_string()),
+        None => ApiError::bad_request(format!("{e:#}")),
+    })?;
+    Ok(Json(got.unwrap_or(Value::Null)))
+}
+
 #[derive(Deserialize)]
 struct Simulate {
     from: String,
@@ -344,6 +356,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/ipam/scan/{id}", post(scan))
         .route("/api/ipam/calc", get(calc))
         .route("/api/monitor/{what}", get(from_monitor))
+        .route("/api/monitor/power_series/{range}", get(power_series))
         .route("/api/map/export/{format}", get(map_export))
         .route("/api/map/import", post(map_import))
         .route("/api/tasks", get(tasks).post(create_task))

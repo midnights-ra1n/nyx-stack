@@ -700,28 +700,33 @@ hide them. Alerts and the **Storage** page always cover every file system.
 ## Power use
 
 **Power use** shows the plugs: Meross plugs the monitor reads itself, and those
-[Home Assistant](home-assistant.md) sends. It reads at a glance:
+[Home Assistant](home-assistant.md) sends. It is the same page as the manager's
+[Electricity costs](manager.md#costs), with the same figures priced the same way:
 
 - Four big figures: what the plugs draw **now**, refreshed every 5 seconds, and the kWh
   drawn **today** (since midnight), **this week** (since Monday) and **this month** (since
-  the 1st).
+  the 1st), each with what it cost once the prices are set.
 - The **EDF Tempo** days, as big tiles: today's colour, tomorrow's, and the blue, white and
   red days left this season, once the RTE keys are set in **Settings**, **Integrations**.
-- **Today, hour by hour**, and **Day by day**: one bar per day of the last month, in the
-  day's Tempo colour, with the average day. A day runs from 06:00 to 06:00, as Tempo counts
-  it.
-- **Daily history**: each day of the last month, its colour, its kWh in peak and
-  off-peak hours, and its total.
 - **Power over time**: a line for all the plugs together and one for each of the seven that
   draw the most, over the period picked at the top of the page, from an hour to a year.
-- One row per plug: its draw, voltage and current now, and its kWh today, this week and
-  this month. A plug that could not be read is named on top, with the reason.
+- **Today, hour by hour**, and **Last 31 days**: hover or focus a bar for its kWh, the price
+  of a kWh then and what it cost. Days take their Tempo colour; a day runs from 06:00 to
+  06:00, as Tempo counts it. Under the days, each month's kWh and cost.
+- One row per plug: its draw, voltage and current now, and its kWh and cost today, this
+  week and this month, then a **Total** row for all of them. A plug that could not be read
+  is named on top, with the reason.
+- **Daily history**: each day of the last month, its colour, its kWh in peak and off-peak
+  hours, its total and its cost.
+
+The prices of a kWh are set under **Power use**, **Electricity prices** (`/power/prices`),
+as in the [manager](manager.md#electricity-prices), CRE updates included. On a shared
+database both servers read the same prices.
 
 The monitor asks every Meross plug at once every 5 seconds, over the local network only,
 so one slow plug never holds back the others. It keeps one sample per plug every 5 minutes
 and counts what each plug drew since the last one, so the figures follow the plugs. The
-**Power use** card of the overview shows the same big figures. What the electricity costs
-is counted in the manager, under [Costs](manager.md#costs).
+**Power use** card of the overview shows the same big figures.
 
 ## SMART
 

@@ -325,15 +325,15 @@ back.
 ## Costs
 
 What the homelab costs, counted live from what the Meross plugs of the
-[linked monitor](deployment.md#linking-manager-and-monitor) measure:
-
-- **Today**, **This week** and **This month**: the electricity drawn since midnight, since
-  Monday and since the 1st, in kWh and in money. Each hour is priced at the rate it was
-  drawn at: with **EDF Tempo**, its day's colour and whether it falls in peak or off-peak
-  hours. What the plugs drew since their last sample counts too, so the figures move as the
-  page refreshes.
-- **Now**: what the plugs draw and what a kWh costs at this hour.
-- **Plugs**: one row per plug, its draw now and its cost today, this week and this month.
+[linked monitor](deployment.md#linking-manager-and-monitor) measure. It is the same page as
+the monitor's [Power use](monitoring.md#power-use): the big figures **Now**, **Today**,
+**This week** and **This month** in kWh and in money, the Tempo tiles, the power over time,
+today hour by hour and the last 31 days (hover a bar for its detail), one row per plug with
+a **Total** row, and the daily history. Each hour is priced at the rate it was drawn at:
+with **EDF Tempo**, its day's colour and whether it falls in peak or off-peak hours. What
+the plugs drew since their last sample counts too, so the figures move as the page
+refreshes, and the day history is read again every 5 minutes, so a page left open keeps
+counting new days.
 
 Subscriptions are counted on their own tab, [Licences and subscriptions](#licences-and-subscriptions).
 
@@ -347,7 +347,7 @@ Tempo** ticked, enter the peak and off-peak price of each colour. RTE publishes 
 of each day, not the prices. To keep the prices current without typing them:
 
 - Tick **Keep the prices up to date from the CRE** and give your **subscribed power** in
-  kVA (on your bill or your Linky). Twice a day, the manager reads the regulated tariffs,
+  kVA (on your bill or your Linky). Twice a day, Nyx reads the regulated tariffs,
   EDF's *Tarif Bleu* taxes included, that the CRE (the French energy regulator) publishes as
   open data: `Option_Tempo.csv` with Tempo ticked, else `Option_Base.csv`, from
   [its dataset on data.gouv.fr](https://www.data.gouv.fr/datasets/5d31900f8b4c41338237ac8f).

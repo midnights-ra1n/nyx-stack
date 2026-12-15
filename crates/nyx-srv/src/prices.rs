@@ -3,9 +3,8 @@
 //! subscribed power. Off unless asked for in the costs settings; prices typed by hand stay
 //! as they are until then, and can be typed again after turning it off.
 
-use crate::App;
+use crate::{auth::Session, ApiError, ApiResult, Core};
 use axum::{extract::State, routing::post, Json, Router};
-use nyx_srv::{auth::Session, ApiError, ApiResult};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
@@ -48,8 +47,8 @@ pub fn current(csv: &str, kva: u32, columns: &[(&str, &str)]) -> Option<(String,
 
 /// Fetches the file of the option in use and writes its prices into the costs settings,
 /// only when they changed, so a daily check costs no write.
-pub async fn refresh(app: &App) -> anyhow::Result<Value> {
-    let mut cfg = app.core.pb.setting("costs").await?.unwrap_or_else(|| json!({}));
+pub async fn refresh(core: &Core) -> anyhow::Result<Value> {
+    let mut cfg = core.pb.setting("costs").await?.unwrap_or_else(|| json!({}));
     if cfg["cre_auto"] != json!(true) {
         return Ok(cfg);
     }
@@ -57,7 +56,7 @@ pub async fn refresh(app: &App) -> anyhow::Result<Value> {
     let tempo = cfg["tempo"] == json!(true);
     let (file, columns): (&str, &[(&str, &str)]) = if tempo { ("Option_Tempo.csv", &TEMPO) } else { ("Option_Base.csv", &BASE) };
     // The CRE's server refuses requests that name no client.
-    let csv = app.http.get(format!("{BASE_URL}{file}")).header(reqwest::header::USER_AGENT, "nyx-manager").send().await?.error_for_status()?.text().await?;
+    let csv = reqwest::Client::new().get(format!("{BASE_URL}{file}")).header(reqwest::header::USER_AGENT, "nyx").send().await?.error_for_status()?.text().await?;
     let Some((since, prices)) = current(&csv, kva, columns) else {
         anyhow::bail!("the CRE lists no {} price for {kva} kVA", if tempo { "Tempo" } else { "Base" });
     };
@@ -67,21 +66,21 @@ pub async fn refresh(app: &App) -> anyhow::Result<Value> {
     }
     cfg["cre_since"] = json!(since);
     if cfg != before {
-        app.core.pb.set_setting("costs", &cfg).await?;
+        core.pb.set_setting("costs", &cfg).await?;
     }
     Ok(cfg)
 }
 
-pub async fn run(app: &App) -> anyhow::Result<()> {
-    refresh(app).await.map(drop)
+pub async fn run(core: &Core) -> anyhow::Result<()> {
+    refresh(core).await.map(drop)
 }
 
-async fn now(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
-    refresh(&app).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
+async fn now(_: Session, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
+    refresh(&core).await.map(Json).map_err(|e| ApiError::bad_request(format!("{e:#}")))
 }
 
-pub fn router(app: Arc<App>) -> Router {
-    Router::new().route("/api/costs/cre", post(now)).with_state(app)
+pub fn router() -> Router<Arc<Core>> {
+    Router::new().route("/api/costs/cre", post(now))
 }
 
 #[cfg(test)]

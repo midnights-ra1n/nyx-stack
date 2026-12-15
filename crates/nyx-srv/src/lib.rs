@@ -12,6 +12,7 @@ pub mod mcp;
 pub mod nextdns;
 pub mod notify;
 pub mod pb;
+pub mod prices;
 pub mod proxmox;
 pub mod relay;
 pub mod system;

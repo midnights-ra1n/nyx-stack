@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 15] = ["thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
+const SETTINGS: [&str; 16] = ["costs", "thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
 const MAX_POINTS: usize = 400;
 
 fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {

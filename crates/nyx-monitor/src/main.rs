@@ -63,7 +63,7 @@ async fn main() -> anyhow::Result<()> {
         });
     });
 
-    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(backup::router()).with_state(core.clone());
+    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(nyx_srv::prices::router()).merge(backup::router()).with_state(core.clone());
     let router = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .merge(shared)
@@ -114,5 +114,11 @@ fn spawn_loops(app: Arc<App>) {
     task!(3600, "beta agents", |a: Arc<App>| async move { ingest::refresh_beta_agents(&a).await });
     task!(300, "nextdns", |a: Arc<App>| async move { pages::refresh_nextdns(&a).await });
     task!(3600, "tempo", |a: Arc<App>| async move { integrations::tempo_tick(&a).await });
+    // Shared with the manager: the CRE's regulated tariffs, when the costs settings ask for them.
+    let core = app.core.clone();
+    web::every(Duration::from_secs(43200), "electricity prices", move || {
+        let c = core.clone();
+        async move { nyx_srv::prices::run(&c).await }
+    });
     task!(3600, "tempo calendar", |a: Arc<App>| async move { integrations::sync_tempo_calendar(&a, false).await.map(drop) });
 }

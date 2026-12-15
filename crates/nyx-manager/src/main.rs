@@ -7,7 +7,6 @@ mod ipam;
 mod link;
 mod map;
 mod nextcloud;
-mod prices;
 mod records;
 mod sim;
 mod sync;
@@ -68,13 +67,12 @@ async fn main() -> anyhow::Result<()> {
     notify::spawn(core.clone());
     spawn_loops(app.clone());
 
-    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(backup::router()).with_state(core.clone());
+    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(nyx_srv::prices::router()).merge(backup::router()).with_state(core.clone());
     let router = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .merge(shared)
         .merge(api::router(app.clone()))
         .merge(records::router(app.clone()))
-        .merge(prices::router(app.clone()))
         .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
         .fallback(web::spa::<Ui>)
         .layer(from_fn_with_state(core.clone(), auth::inject));
@@ -104,5 +102,9 @@ fn spawn_loops(app: Arc<App>) {
     task!(300, "backup dates", sync::backups);
     task!(300, "dns sync", dns_sync::run);
     // The CRE changes the regulated tariffs a few times a year: twice a day is plenty, and writes only on a change.
-    task!(43200, "electricity prices", prices::run);
+    let core = app.core.clone();
+    web::every(Duration::from_secs(43200), "electricity prices", move || {
+        let c = core.clone();
+        async move { nyx_srv::prices::run(&c).await }
+    });
 }

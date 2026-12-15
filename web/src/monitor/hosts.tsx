@@ -207,6 +207,7 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
   const restart = hosts.filter((h) => h.reboot_required)
   const [restartOpen, setRestartOpen] = useStored("nyx.restart-open", true)
   const finished = run.length > 0 && done === run.length
+  const failed = run.filter((h) => h.update.error).length
   // A finished run steps aside by itself: failures stay on each host's row, where they can be acted on.
   useEffect(() => {
     if (!finished) return
@@ -216,17 +217,18 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
   if (!run.length && !restart.length) return null
   return (
     <div className="mb-4 flex flex-col gap-3">
-      {run.length > 0 && <Panel title={t(finished ? "Update finished" : "Update in progress")}>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <span className="text-[26px] leading-8 font-medium">{pct} %</span>
+      {run.length > 0 && (
+        <details className="group rounded-panel border border-line bg-surface">
+          <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 text-[14px] hover:bg-raised/40 [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon className="size-4 shrink-0 text-fg3 transition group-open:rotate-90" aria-hidden />
+            {finished ? <Status level={failed ? "crit" : "ok"} label={failed ? "Failed" : "Updated"} /> : <ArrowPathIcon className="size-4 shrink-0 animate-spin text-accent" aria-hidden />}
+            <span className="font-medium">{t(finished ? "Update finished" : "Update in progress")}</span>
             <span className="text-fg2">{t("{done} of {n} hosts finished", { done, n: run.length })}</span>
-          </div>
-          <Progress pct={pct} label={t("Progress of the update")} />
-          <ul className="divide-y divide-line">{run.map((h) => <RunRow key={h.id} host={h} />)}</ul>
-          <p className="text-xs text-fg3">{t(finished ? "This panel closes by itself in a few seconds." : "It goes on without this page: the agents run it, and the sidebar tells when it ends.")}</p>
-        </div>
-      </Panel>}
+            {!finished && <span className="ml-auto flex w-48 items-center gap-2 max-sm:w-full"><Progress thin pct={pct} label={t("Progress of the update")} /><span className="tabular-nums text-fg2">{pct} %</span></span>}
+          </summary>
+          <ul className="divide-y divide-line border-t border-line px-5">{run.map((h) => <RunRow key={h.id} host={h} />)}</ul>
+        </details>
+      )}
       {restart.length > 0 && (
         <details open={restartOpen} onToggle={(e) => setRestartOpen(e.currentTarget.open)} className="group rounded-panel border border-line bg-surface">
           <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-5 text-[14px] font-medium hover:bg-raised/40 [&::-webkit-details-marker]:hidden">

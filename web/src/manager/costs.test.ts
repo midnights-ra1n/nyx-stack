@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { lastDays } from "./assets"
+import { lastDays } from "../ui/energy"
 
 describe("lastDays", () => {
   it("gives a fixed run of days ending today, across a month's end", () => {

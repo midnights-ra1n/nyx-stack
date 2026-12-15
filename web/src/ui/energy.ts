@@ -46,3 +46,46 @@ export function tempoSlot(t: number): { day: string; offPeak: boolean } {
   if (h < 6) d.setDate(d.getDate() - 1)
   return { day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, offPeak: h < 6 || h >= 22 }
 }
+
+/** An amount with two decimals and its currency, as the language writes it. */
+export const money = (n: number, cur: string) => `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`
+
+const TEMPO_NAMES: Record<string, string> = { BLUE: "blue", WHITE: "white", RED: "red" }
+
+/** Tempo's price of a kWh on a day of that colour (BLUE, WHITE or RED, as RTE gives it), in peak or off-peak hours (22:00 to 06:00). A colour's single price, from before the split, stands for both. */
+export function tempoPrice(cfg: any, colour?: string | null, offPeak = false) {
+  const name = TEMPO_NAMES[colour ?? ""]
+  return name ? Number(cfg?.[`${name}_${offPeak ? "hc" : "hp"}`]) || Number(cfg?.[name]) || 0 : 0
+}
+/** A kWh drawn steadily over a day of that colour: 16 peak hours, 8 off-peak. */
+export const tempoDayPrice = (cfg: any, colour: string) => (tempoPrice(cfg, colour) * 16 + tempoPrice(cfg, colour, true) * 8) / 24
+/** The price of a kWh: one rate, or Tempo's averaged over a year of 300 blue, 43 white and 22 red days. */
+export function kwhPrice(cfg: any) {
+  if (cfg?.tempo) return (tempoDayPrice(cfg, "BLUE") * 300 + tempoDayPrice(cfg, "WHITE") * 43 + tempoDayPrice(cfg, "RED") * 22) / 365
+  return Number(cfg?.price_kwh) || 0
+}
+
+export interface EnergyDay { day: string; hp: number; hc: number }
+/** What a Tempo day cost: its peak and off-peak kWh at its colour's prices, or at the average price when its colour is unknown. */
+export function dayCost(cfg: any, d: EnergyDay, colour?: string) {
+  // shortcut: RTE gives the current season only, so older days take the yearly average; fetch past seasons if that matters.
+  return cfg?.tempo && colour ? d.hp * tempoPrice(cfg, colour) + d.hc * tempoPrice(cfg, colour, true) : (d.hp + d.hc) * kwhPrice(cfg)
+}
+/** Days summed per month, newest first. */
+export function byMonth(days: (EnergyDay & { cost: number })[]) {
+  const months = new Map<string, { month: string; hp: number; hc: number; cost: number }>()
+  for (const d of days) {
+    const m = months.get(d.day.slice(0, 7)) ?? { month: d.day.slice(0, 7), hp: 0, hc: 0, cost: 0 }
+    m.hp += d.hp; m.hc += d.hc; m.cost += d.cost
+    months.set(m.month, m)
+  }
+  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month))
+}
+
+/** The last `n` days, oldest first, as YYYY-MM-DD in local time, ending today. */
+export function lastDays(n: number, now = new Date()) {
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1 - i), 12)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  })
+}

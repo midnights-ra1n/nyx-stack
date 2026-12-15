@@ -57,6 +57,8 @@ pub struct Collector {
     detected: Option<HostKind>,
     /// Inside a container: its cgroup's CPU time at the last report, and when.
     cgroup_cpu: Option<(u64, Instant)>,
+    /// Busy and idle jiffies of `/proc/stat` at the last report.
+    host_cpu: Option<(u64, u64)>,
     containers: Option<Vec<Container>>,
     /// CPU counters of each container at the last report: its own, then the whole system's.
     container_cpu: HashMap<String, (u64, u64)>,
@@ -97,6 +99,7 @@ impl Collector {
             last_guests: Instant::now(),
             detected: detected_kind(),
             cgroup_cpu: None,
+            host_cpu: None,
             containers: None,
             container_cpu: HashMap::new(),
             digests: Digests::new(),
@@ -169,7 +172,6 @@ impl Collector {
     }
 
     pub fn report(&mut self, cfg: &Config) -> Report {
-        self.sys.refresh_cpu_usage();
         self.sys.refresh_memory();
         self.nets.refresh(true);
         self.disks.refresh(true);
@@ -183,7 +185,7 @@ impl Collector {
 
         let kind = effective_kind(cfg.kind, self.detected);
         let in_ct = self.detected == Some(HostKind::Lxc);
-        let cpu_pct = if in_ct { self.cgroup_cpu_pct() } else { None }.unwrap_or_else(|| self.sys.global_cpu_usage());
+        let cpu_pct = if in_ct { self.cgroup_cpu_pct() } else { None }.or_else(|| self.host_cpu_pct()).unwrap_or(0.0);
         let mut r = Report {
             agent_version: env!("CARGO_PKG_VERSION").into(),
             hostname: System::host_name().unwrap_or_default(),
@@ -259,6 +261,18 @@ impl Collector {
         r
     }
 
+    /// Busy share of the time the CPUs were given since the last report. sysinfo counts the
+    /// hypervisor's steal as use, which kept idle VMs at a few percent.
+    fn host_cpu_pct(&mut self) -> Option<f32> {
+        let now = cpu_times(std::fs::read_to_string("/proc/stat").ok()?.lines().next()?)?;
+        let pct = self.host_cpu.map_or(0.0, |(busy, idle)| {
+            let (b, i) = (now.0.saturating_sub(busy), now.1.saturating_sub(idle));
+            if b + i == 0 { 0.0 } else { (b as f64 * 100.0 / (b + i) as f64) as f32 }
+        });
+        self.host_cpu = Some(now);
+        Some(pct)
+    }
+
     /// `/proc/stat` in a container is the host's: its own cgroup says what it used, as a
     /// share of the cores it may use, like Proxmox shows it. `None` without cgroup v2.
     fn cgroup_cpu_pct(&mut self) -> Option<f32> {
@@ -270,6 +284,14 @@ impl Collector {
         self.cgroup_cpu = Some((used, now));
         Some(pct)
     }
+}
+
+/// `(busy, idle)` jiffies from the `cpu` line of `/proc/stat`: user (guests included), nice,
+/// system, irq and softirq are busy; idle and iowait are idle; steal is neither.
+fn cpu_times(line: &str) -> Option<(u64, u64)> {
+    let f: Vec<u64> = line.strip_prefix("cpu ")?.split_whitespace().map(|v| v.parse().unwrap_or(0)).collect();
+    let at = |i: usize| f.get(i).copied().unwrap_or(0);
+    Some((at(0) + at(1) + at(2) + at(5) + at(6), at(3) + at(4)))
 }
 
 /// `200000 100000` is two cores; `max` is no limit.
@@ -566,6 +588,13 @@ fn log_line(entry: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn steal_is_not_counted_as_cpu_use() {
+        // user nice system idle iowait irq softirq steal guest guest_nice
+        assert_eq!(super::cpu_times("cpu  100 5 50 1000 20 3 2 400 30 0"), Some((160, 1020)));
+        assert_eq!(super::cpu_times("cpu0 1 2 3"), None);
+    }
+
     use super::*;
 
     #[test]

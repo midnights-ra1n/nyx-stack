@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { byMonth, dayCost, disksSummary, fillPatch, fromAgent, fromProxmox, kwhPrice, monthly, tempoPrice, restoreState } from "./assets"
+import { disksSummary, fillPatch, fromAgent, fromProxmox, monthly, restoreState } from "./assets"
+import { byMonth, dayCost, kwhPrice, tempoPrice } from "../ui/energy"
 import { cablesOf, parseHosts } from "./network"
 import { impactOf, pbq } from "./records"
 
