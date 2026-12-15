@@ -656,6 +656,21 @@ to 2000 rows, to spare small devices. Each request is retried once with a 3 s ti
 Choosing **v3** with authentication and privacy is recommended. v1 and v2c send the
 community in clear text.
 
+### Signing in
+
+- **v3** asks for a user and a password, plus an encryption password if the device has
+  one (`authPriv`). Left empty, the probe uses `authNoPriv`.
+- **Advanced** holds the algorithms. **Automatic**, the default, tries SHA, MD5, SHA-256
+  then SHA-512 on the first poll and keeps the one the device takes, until it stops
+  answering. Pick one to skip the guessing. With an encryption password, AES-128 is used
+  unless you pick another cipher.
+- The passwords and the community are stored encrypted (AES-256-GCM), for probes and UPS
+  cards alike. The key is `secret.key` in the server's data folder, never in the database.
+  The interface shows a saved password as `********`; leave it as is to keep it.
+- Keep `secret.key` with your backups of the data folder. On a server without it, saved
+  SNMP passwords can no longer be read: the device refuses the sign-in until you type them
+  again.
+
 ## Alerts and thresholds
 
 Set warning and critical levels for usage and temperature in **Settings, Monitoring**.

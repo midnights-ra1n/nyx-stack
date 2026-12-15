@@ -293,6 +293,42 @@ fn shut_down(st: &mut crate::state::State, policies: &[Policy], now: i64) -> Vec
     say
 }
 
+fn cards(setting: &mut Value) -> impl Iterator<Item = &mut Value> {
+    setting.get_mut("units").and_then(Value::as_array_mut).into_iter().flatten().filter_map(|u| u.get_mut("snmp"))
+}
+
+/// Seals the SNMP passwords of a setting about to be saved; a masked one keeps the value
+/// the card of the same name had in `old`.
+pub fn seal(setting: &mut Value, old: &Value) {
+    let before = |name: &Value| old["units"].as_array().into_iter().flatten().find(|u| u["name"] == *name).map_or(Value::Null, |u| u["snmp"].clone());
+    for u in setting.get_mut("units").and_then(Value::as_array_mut).into_iter().flatten() {
+        let old = before(&u["name"]);
+        if let Some(snmp) = u.get_mut("snmp") {
+            nyx_srv::vault::seal_fields(snmp, &old, nyx_srv::vault::SNMP);
+        }
+    }
+}
+
+pub fn mask(setting: &mut Value) {
+    cards(setting).for_each(|s| nyx_srv::vault::mask_fields(s, nyx_srv::vault::SNMP));
+}
+
+/// Seals the SNMP passwords saved before they were sealed: probes and UPS cards. Once, at start.
+pub async fn seal_stored(app: &App) -> anyhow::Result<()> {
+    let plain = |s: &Value| nyx_srv::vault::SNMP.iter().any(|f| s[*f].as_str().is_some_and(nyx_srv::vault::is_plain));
+    for mut r in app.core.pb.list("probes", "type = 'snmp'", "").await? {
+        if plain(&r["snmp"]) {
+            nyx_srv::vault::seal_fields(&mut r["snmp"], &Value::Null, nyx_srv::vault::SNMP);
+            app.core.pb.update("probes", r["id"].as_str().unwrap_or_default(), &json!({"snmp": r["snmp"]})).await?;
+        }
+    }
+    if let Some(mut s) = app.core.pb.setting("ups").await?.filter(|s| cards(&mut s.clone()).any(|c| plain(c))) {
+        seal(&mut s, &Value::Null);
+        app.core.pb.set_setting("ups", &s).await?;
+    }
+    Ok(())
+}
+
 /// One at a time: a save asks at once, and next to the loop it would open an alert twice.
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -392,6 +428,22 @@ pub fn router(app: Arc<App>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_passwords_are_sealed_masked_and_kept_by_name() {
+        let dir = std::env::temp_dir().join(format!("nyx-ups-vault-{}", std::process::id()));
+        nyx_srv::vault::init(&dir).unwrap();
+        let mut saved = json!({"units": [{"name": "Rack", "kind": "snmp", "snmp": {"version": "v3", "user": "u", "auth_pass": "pw-123"}}]});
+        seal(&mut saved, &Value::Null);
+        let stored = saved["units"][0]["snmp"]["auth_pass"].clone();
+        assert!(!stored.to_string().contains("pw-123"));
+        let mut shown = saved.clone();
+        mask(&mut shown);
+        assert_eq!(shown["units"][0]["snmp"]["auth_pass"], nyx_srv::vault::MASK);
+        seal(&mut shown, &saved);
+        assert_eq!(shown["units"][0]["snmp"]["auth_pass"], stored, "the mask keeps the saved password");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_setting_is_checked() {

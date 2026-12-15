@@ -27,6 +27,17 @@ const ADMIN_ONLY: &[&str] = &["notif_channels"];
 /// Secrets among the fields of a collection it does see.
 const PRIVATE: &[(&str, &[&str])] = &[("probes", &["snmp", "push_token"]), ("pipelines", &["token"])];
 
+/// Objects whose password fields are sealed at rest and masked to the browser, see `vault`.
+const SEALED: &[(&str, &str, &[&str])] = &[("probes", "snmp", crate::vault::SNMP)];
+
+fn seal(coll: &str, body: &mut Value, old: &Value) {
+    for (_, field, secrets) in SEALED.iter().filter(|(c, _, _)| *c == coll) {
+        if let Some(v) = body.get_mut(*field).filter(|v| v.is_object()) {
+            crate::vault::seal_fields(v, &old[*field], secrets);
+        }
+    }
+}
+
 fn private(session: &Session, coll: &str) -> &'static [&'static str] {
     PRIVATE.iter().find(|(c, _)| session.2 && *c == coll).map_or(&[], |(_, f)| f)
 }
@@ -61,6 +72,11 @@ fn spec(core: &Core, session: &Session, name: &str) -> ApiResult<&'static Spec> 
 }
 
 fn strip(mut v: Value, s: &Spec, private: &[&str]) -> Value {
+    for (_, field, secrets) in SEALED.iter().filter(|(c, _, _)| *c == s.name) {
+        if let Some(o) = v.get_mut(*field) {
+            crate::vault::mask_fields(o, secrets);
+        }
+    }
     if let Some(o) = v.as_object_mut() {
         s.hidden.iter().chain(private).for_each(|f| drop(o.remove(*f)));
         o.remove("collectionId");
@@ -117,7 +133,9 @@ async fn list(session: Session, State(core): State<Arc<Core>>, Path(coll): Path<
 
 async fn create(session: Session, State(core): State<Arc<Core>>, Path(coll): Path<String>, Extension(trail): Extension<Trail>, Json(body): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
     let s = spec(&core, &session, &coll)?;
-    let rec = core.pb.create(s.name, &writable(body, s)).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    let mut body = writable(body, s);
+    seal(s.name, &mut body, &Value::Null);
+    let rec = core.pb.create(s.name, &body).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     record(&core, s, &rec, "create", vec![]).await;
     trail.note(&format!("{} {}", s.name, title(&rec)), "");
     Ok(Json(strip(rec, s, &[])))
@@ -131,8 +149,10 @@ async fn one(session: Session, State(core): State<Arc<Core>>, Path((coll, id)): 
 
 async fn update(session: Session, State(core): State<Arc<Core>>, Path((coll, id)): Path<(String, String)>, Extension(trail): Extension<Trail>, Json(body): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
     let s = spec(&core, &session, &coll)?;
-    let body = writable(body, s);
-    let old = if s.history { core.pb.get(s.name, &id).await.map_err(|_| ApiError::not_found())? } else { Value::Null };
+    let mut body = writable(body, s);
+    let sealed = SEALED.iter().any(|(c, f, _)| *c == s.name && body.get(*f).is_some());
+    let old = if s.history || sealed { core.pb.get(s.name, &id).await.map_err(|_| ApiError::not_found())? } else { Value::Null };
+    seal(s.name, &mut body, &old);
     let rec = core.pb.update(s.name, &id, &body).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     let keys: Vec<String> = body.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
     trail.note(&format!("{} {}", s.name, title(&rec)), keys.join(", "));

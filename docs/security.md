@@ -54,6 +54,9 @@ The first account is an administrator. Add others in **Settings, Security, Accou
 - They never receive integrations, notification channels, agent keys, backups, the accounts,
   the audit log, an SNMP community or a heartbeat's address, and cannot search on such
   fields either.
+- SNMP passwords and communities are stored encrypted with a key kept out of the database,
+  `secret.key` in the data folder, and never sent back to a browser. See
+  [SNMP](monitoring.md#signing-in).
 - A change of role or a deletion applies within 30 seconds, sessions included.
 - Nobody can change or delete their own account, so there is always an administrator left.
 - With a [shared database](database.md), an account has the same role on both servers.

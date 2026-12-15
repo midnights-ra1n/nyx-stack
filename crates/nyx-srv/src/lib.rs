@@ -17,6 +17,7 @@ pub mod proxmox;
 pub mod relay;
 pub mod system;
 pub mod tokens;
+pub mod vault;
 pub mod web;
 
 pub use pb::{pb_date, pb_quote, Pb};
@@ -89,6 +90,7 @@ pub struct Core {
 impl Core {
     /// `U` is the server's UI, shown by the first-start choice.
     pub async fn start<U: rust_embed::Embed + Send + Sync + 'static>(env: Env, crud: &'static [crud::Spec]) -> anyhow::Result<Arc<Self>> {
+        vault::init(&env.data_dir)?;
         let conn = database::resolve::<U>(&env).await?;
         let shared = conn.url.is_some();
         let (db, pb_url) = match conn.url {

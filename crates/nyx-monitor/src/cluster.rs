@@ -104,6 +104,10 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Json<C
     for r in &mut rows {
         if let Some(o) = r.as_object_mut() {
             o.retain(|k, _| !["push_token", "last_push", "collectionId", "collectionName"].contains(&k.as_str()));
+            // A node has its own key: it gets the passwords plain, over this authenticated call, and keeps them in RAM.
+            if let Some(snmp) = o.get_mut("snmp") {
+                nyx_srv::vault::open_fields(snmp, nyx_srv::vault::SNMP);
+            }
         }
     }
     let back = {

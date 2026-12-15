@@ -7,8 +7,10 @@ use snmp2::{
     v3::{Auth, AuthProtocol, Cipher, Security},
     AsyncSession, Oid, Pdu, Value,
 };
+use nyx_srv::vault;
 use std::{
     collections::HashMap,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use tokio::time::timeout;
@@ -21,6 +23,7 @@ const GET_CHUNK: usize = 20;
 const BULK_REPETITIONS: u32 = 25;
 /// Bound a walk so a typo pointing at a huge subtree cannot hammer a device.
 const MAX_WALK_ROWS: usize = 2000;
+const SYS_UPTIME: &str = "1.3.6.1.2.1.1.3.0";
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
@@ -50,8 +53,10 @@ pub struct Item {
 #[serde(default)]
 pub struct Config {
     pub version: String,
+    /// The three secrets below are stored sealed: see `nyx_srv::vault`.
     pub community: String,
     pub user: String,
+    /// Empty: Nyx finds it, trying SHA, MD5, SHA-256 then SHA-512.
     pub auth_proto: String,
     pub auth_pass: String,
     pub priv_proto: String,
@@ -101,40 +106,74 @@ fn rows(pdu: Pdu<'_>) -> Vec<(String, Val, bool)> {
     pdu.varbinds.map(|(oid, v)| (oid.to_id_string(), to_val(&v), matches!(v, Value::EndOfMibView))).collect()
 }
 
+/// Tried in this order when a v3 access leaves the algorithm to Nyx.
+const AUTH_GUESSES: [&str; 4] = ["sha1", "md5", "sha256", "sha512"];
+/// The algorithm a device took, by `address|user`, so the guessing happens once.
+static FOUND: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
+
+/// Passwords are stored sealed (see `nyx_srv::vault`): they are opened only here, in memory.
 async fn open(target: &str, c: &Config) -> anyhow::Result<AsyncSession> {
     let addr = if target.contains(':') { target.to_string() } else { format!("{target}:161") };
-    let community = c.community.as_bytes();
-    Ok(match c.version.as_str() {
-        "v1" => AsyncSession::new_v1(addr, community, 0).await?,
-        "" | "v2c" => AsyncSession::new_v2c(addr, community, 0).await?,
+    let community = vault::open(&c.community);
+    match c.version.as_str() {
+        "v1" => Ok(AsyncSession::new_v1(addr, community.as_bytes(), 0).await?),
+        "" | "v2c" => Ok(AsyncSession::new_v2c(addr, community.as_bytes(), 0).await?),
+        "v3" if !c.auth_proto.is_empty() || c.auth_pass.is_empty() => v3(&addr, c, &c.auth_proto).await,
         "v3" => {
-            let proto = match c.auth_proto.as_str() {
-                "md5" => AuthProtocol::Md5,
-                "sha1" | "" => AuthProtocol::Sha1,
-                "sha256" => AuthProtocol::Sha256,
-                "sha512" => AuthProtocol::Sha512,
-                other => bail!("unknown auth protocol {other}"),
-            };
-            let cipher = match c.priv_proto.as_str() {
-                "" => None,
-                "des" => Some(Cipher::Des),
-                "aes" | "aes128" => Some(Cipher::Aes128),
-                "aes192" => Some(Cipher::Aes192),
-                "aes256" => Some(Cipher::Aes256),
-                other => bail!("unknown privacy protocol {other}"),
-            };
-            let auth = match cipher {
-                Some(cipher) => Auth::AuthPriv { cipher, privacy_password: c.priv_pass.clone().into_bytes() },
-                None if c.auth_pass.is_empty() => Auth::NoAuthNoPriv,
-                None => Auth::AuthNoPriv,
-            };
-            let sec = Security::new(c.user.as_bytes(), c.auth_pass.as_bytes()).with_auth(auth).with_auth_protocol(proto);
-            let mut s = AsyncSession::new_v3(addr, 0, sec).await?;
-            timeout(REQUEST_TIMEOUT, s.init()).await.map_err(|_| anyhow!("no reply"))?.map_err(|e| anyhow!("SNMPv3 handshake failed: {e:?}"))?;
-            s
+            let key = format!("{addr}|{}", c.user);
+            let found = FOUND.lock().unwrap().get_or_insert_default().get(&key).copied();
+            if let Some(p) = found {
+                return v3(&addr, c, p).await;
+            }
+            for p in AUTH_GUESSES {
+                // A wrong algorithm passes the handshake and fails on the first read.
+                let Ok(mut s) = v3(&addr, c, p).await else { continue };
+                if get_chunk(&mut s, &[parse_oid(SYS_UPTIME)?]).await.is_ok() {
+                    FOUND.lock().unwrap().get_or_insert_default().insert(key, p);
+                    return Ok(s);
+                }
+            }
+            bail!("the device refused this user and password with every algorithm (SHA, MD5, SHA-256, SHA-512)")
         }
         other => bail!("unknown SNMP version {other}"),
-    })
+    }
+}
+
+/// Forget the algorithm found for a device that stopped answering: it may have changed.
+fn forget(target: &str, c: &Config) {
+    let addr = if target.contains(':') { target.to_string() } else { format!("{target}:161") };
+    if let Some(m) = FOUND.lock().unwrap().as_mut() {
+        m.remove(&format!("{addr}|{}", c.user));
+    }
+}
+
+async fn v3(addr: &str, c: &Config, auth_proto: &str) -> anyhow::Result<AsyncSession> {
+    let proto = match auth_proto {
+        "md5" => AuthProtocol::Md5,
+        "sha1" | "" => AuthProtocol::Sha1,
+        "sha256" => AuthProtocol::Sha256,
+        "sha512" => AuthProtocol::Sha512,
+        other => bail!("unknown auth protocol {other}"),
+    };
+    let (auth_pass, priv_pass) = (vault::open(&c.auth_pass), vault::open(&c.priv_pass));
+    let cipher = match c.priv_proto.as_str() {
+        "" if priv_pass.is_empty() => None,
+        // An encryption password alone means AES-128, what nearly every device does.
+        "" | "aes" | "aes128" => Some(Cipher::Aes128),
+        "des" => Some(Cipher::Des),
+        "aes192" => Some(Cipher::Aes192),
+        "aes256" => Some(Cipher::Aes256),
+        other => bail!("unknown privacy protocol {other}"),
+    };
+    let auth = match cipher {
+        Some(cipher) => Auth::AuthPriv { cipher, privacy_password: priv_pass.into_bytes() },
+        None if auth_pass.is_empty() => Auth::NoAuthNoPriv,
+        None => Auth::AuthNoPriv,
+    };
+    let sec = Security::new(c.user.as_bytes(), auth_pass.as_bytes()).with_auth(auth).with_auth_protocol(proto);
+    let mut s = AsyncSession::new_v3(addr, 0, sec).await?;
+    timeout(REQUEST_TIMEOUT, s.init()).await.map_err(|_| anyhow!("no reply"))?.map_err(|e| anyhow!("SNMPv3 handshake failed: {e:?}"))?;
+    Ok(s)
 }
 
 async fn get_chunk(s: &mut AsyncSession, oids: &[Oid<'static>]) -> anyhow::Result<Vec<(String, Val, bool)>> {
@@ -205,6 +244,14 @@ pub fn aggregate(values: &[f64], item: &Item) -> Val {
 
 /// Read every item: plain GETs share a few PDUs, then each table is walked.
 pub async fn poll(target: &str, c: &Config) -> anyhow::Result<Vec<Val>> {
+    let res = read_all(target, c).await;
+    if res.is_err() {
+        forget(target, c);
+    }
+    res
+}
+
+async fn read_all(target: &str, c: &Config) -> anyhow::Result<Vec<Val>> {
     let mut s = open(target, c).await?;
     let mut out = vec![Val::Missing; c.items.len()];
 

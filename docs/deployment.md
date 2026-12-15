@@ -323,7 +323,7 @@ Volumes are prefixed with the folder name, `nyx_` below: `docker volume ls` show
 
 | Volume | Contents |
 | --- | --- |
-| `nyx_monitor-data` | The monitor's database, its choice of database, and its local accounts |
+| `nyx_monitor-data` | The monitor's database, its choice of database, its local accounts, and `secret.key`, which the saved SNMP passwords are encrypted with |
 | `nyx_manager-data` | The same for the manager |
 | `nyx_db-data` | The shared database, with the `db` profile |
 

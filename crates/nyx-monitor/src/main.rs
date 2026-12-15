@@ -50,6 +50,9 @@ async fn main() -> anyhow::Result<()> {
     let env = Env::load("0.0.0.0:8081")?;
     let core = Core::start::<Ui>(env, COLLECTIONS).await?;
     let app = Arc::new(App::load(core.clone()).await?);
+    if let Err(e) = ups::seal_stored(&app).await {
+        eprintln!("sealing SNMP passwords: {e:#}");
+    }
     notify::spawn(core.clone());
     spawn_loops(app.clone());
     let history = app.clone();

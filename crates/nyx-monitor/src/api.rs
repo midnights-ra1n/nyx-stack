@@ -674,6 +674,10 @@ async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     check_setting(&key)?;
     let value = app.core.pb.setting(&key).await?;
     Ok(Json(match (value, key.as_str()) {
+        (Some(mut v), "ups") => {
+            crate::ups::mask(&mut v);
+            v
+        }
         (Some(v), _) => v,
         (None, "thresholds") => json!(crate::state::Thresholds::default()),
         (None, "maintenance") => json!(crate::state::Maintenance::default()),
@@ -681,7 +685,7 @@ async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     }))
 }
 
-async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<String>, Json(v): Json<Value>) -> ApiResult<Json<Value>> {
+async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<String>, Json(mut v): Json<Value>) -> ApiResult<Json<Value>> {
     check_setting(&key)?;
     if key == "probe_dns" || key == "agent_dns" {
         crate::probes::parse_servers(v["servers"].as_str().unwrap_or_default()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
@@ -691,6 +695,7 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     }
     if key == "ups" {
         crate::ups::check(&v).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+        crate::ups::seal(&mut v, &app.core.pb.setting("ups").await?.unwrap_or_default());
         crate::ups::save(&app, &v).await?;
     } else {
         app.core.pb.set_setting(&key, &v).await?;

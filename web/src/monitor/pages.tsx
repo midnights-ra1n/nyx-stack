@@ -172,7 +172,10 @@ function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats
         {f.type === "snmp" && <>
           <Select label="Equipment" value="" options={[{ value: "", label: "Load a profile…" }, ...Object.keys(PRESETS).map((p) => ({ value: p, label: p }))]} onChange={(e) => e.target.value && setItems(JSON.stringify(PRESETS[e.target.value], null, 2))} />
           <SnmpAccess snmp={snmp} set={s} />
-          <TextArea label="Values to read" rows={10} value={items} onChange={(e) => setItems(e.target.value)} hint="Each entry has an oid and a label. Options: unit, walk with agg (sum, min, max, avg, count), matches, rate, scale, warn, crit, low, expect." />
+          <details>
+            <summary className="cursor-pointer text-[13px] text-fg2">{t("Values to read")}</summary>
+            <div className="mt-3"><TextArea label="Values to read" rows={10} value={items} onChange={(e) => setItems(e.target.value)} hint="Each entry has an oid and a label. Options: unit, walk with agg (sum, min, max, avg, count), matches, rate, scale, warn, crit, low, expect." /></div>
+          </details>
         </>}
         <Check label="Enabled" hint="Paused, the probe is not checked at all." checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} />
         <MuteSelect value={{ muted: !!f.muted, until }} onChange={(m) => setF({ ...f, muted: m.muted, muted_until: m.until ? new Date(m.until * 1000).toISOString().replace("T", " ") : "" })} hint="Still checked and charted, with no alert and no notification." />
@@ -184,16 +187,23 @@ function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats
   )
 }
 
-/** How to sign in to a device over SNMP: its version, then a community or a user. */
+/** How to sign in to a device over SNMP: its version, then a community or a user and
+ *  password. Algorithms are found or defaulted, and stay out of the way under Advanced.
+ *  Saved passwords come back as ******** and are kept as long as that is sent back. */
 export function SnmpAccess({ snmp, set: s }: { snmp: any; set: (k: string, v: any) => void }) {
   return <>
     <Select label="Version" value={snmp.version} onChange={(e) => s("version", e.target.value)} options={["v2c", "v3", "v1"]} />
-    {snmp.version !== "v3" ? <Input label="Community" value={snmp.community} onChange={(e) => s("community", e.target.value)} /> : <>
+    {snmp.version !== "v3" ? <Input label="Community" type="password" value={snmp.community ?? ""} onChange={(e) => s("community", e.target.value)} /> : <>
       <Input label="User" required value={snmp.user ?? ""} onChange={(e) => s("user", e.target.value)} />
-      <Select label="Authentication" value={snmp.auth_proto ?? "sha1"} onChange={(e) => s("auth_proto", e.target.value)} options={["sha1", "sha256", "sha512", "md5"]} />
-      <Input label="Authentication password" type="password" value={snmp.auth_pass ?? ""} onChange={(e) => s("auth_pass", e.target.value)} />
-      <Select label="Encryption" value={snmp.priv_proto ?? ""} onChange={(e) => s("priv_proto", e.target.value)} options={[{ value: "", label: "None" }, "aes128", "aes192", "aes256", "des"].map((o) => (typeof o === "string" ? { value: o, label: o } : o))} />
-      {snmp.priv_proto && <Input label="Encryption password" type="password" value={snmp.priv_pass ?? ""} onChange={(e) => s("priv_pass", e.target.value)} />}
+      <Input label="Password" type="password" value={snmp.auth_pass ?? ""} onChange={(e) => s("auth_pass", e.target.value)} />
+      <Input label="Encryption password" type="password" value={snmp.priv_pass ?? ""} hint="Empty when the device has none (authNoPriv)." onChange={(e) => s("priv_pass", e.target.value)} />
+      <details className="col-span-full">
+        <summary className="cursor-pointer text-[13px] text-fg2">{t("Advanced")}</summary>
+        <div className="mt-3 flex flex-col gap-4">
+          <Select label="Authentication" value={snmp.auth_proto ?? ""} onChange={(e) => s("auth_proto", e.target.value)} options={[{ value: "", label: t("Automatic") }, ...["sha1", "md5", "sha256", "sha512"].map((o) => ({ value: o, label: o.toUpperCase() }))]} hint="Automatic tries SHA, MD5, SHA-256 then SHA-512 once, and keeps the one the device takes." />
+          <Select label="Encryption" value={snmp.priv_proto ?? ""} onChange={(e) => s("priv_proto", e.target.value)} options={[{ value: "", label: "AES-128" }, { value: "aes192", label: "AES-192" }, { value: "aes256", label: "AES-256" }, { value: "des", label: "DES" }]} hint="Used only with an encryption password." />
+        </div>
+      </details>
     </>}
   </>
 }
