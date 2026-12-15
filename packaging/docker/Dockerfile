@@ -5,10 +5,19 @@ FROM alpine:3.25 AS base
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 nyx
 COPY LICENSE THIRD-PARTY.md licenses/UFL-1.0.txt /usr/share/doc/nyx/
 
-# PocketBase is embedded in these binaries, and its data lives in this volume.
-FROM base AS server
+# The servers are static binaries that never run a shell, so their images start from
+# scratch: no busybox or apk, nothing for a scanner to flag. PocketBase is embedded
+# in these binaries, and its data lives in this volume.
+FROM base AS rootfs
+RUN install -d -o nyx /out/data && install -d -m 1777 /out/tmp
+
+FROM scratch AS server
+COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=base /usr/share/zoneinfo /usr/share/zoneinfo
+COPY --from=base /etc/passwd /etc/group /etc/
+COPY --from=base /usr/share/doc/nyx /usr/share/doc/nyx
+COPY --from=rootfs /out /
 ENV NYX_DATA_DIR=/data
-RUN install -d -o nyx /data
 VOLUME /data
 
 FROM server AS monitor

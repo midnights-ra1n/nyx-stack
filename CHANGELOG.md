@@ -3,6 +3,13 @@
 What users notice in each stable release. Files and betas are on the
 [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
+## Unreleased
+
+### Security
+
+- The monitor, manager and database **Docker images no longer contain BusyBox** (they
+  start from `scratch`), so CVE-2026-38753, -38754 and -38755 do not apply to them.
+
 ## 1.5.2 (2026-12-15)
 
 ### Added
