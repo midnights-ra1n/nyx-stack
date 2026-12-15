@@ -7,7 +7,7 @@ import { blinkOf, Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input
 import { api, fmt, type Level, levelBg, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
-import { GpuPanel, Pools, UpsPanel } from "./hardware"
+import { DiskIoPanel, GpuPanel, Pools, TrueNasPanel, UpsPanel, ZfsPanel } from "./hardware"
 import { mutedText, MuteSelect } from "./mute"
 import { FirewallPanel } from "./firewall"
 import { ReposPanel } from "./repos"
@@ -812,10 +812,11 @@ function HostFacts({ h }: { h: any }) {
 
 /** The host page's tabs with their panels in default columns. A tab with none of its panels on a host is left out. */
 const HOST_TABS = [
-  { id: "overview", label: "Overview", cols: [["details", "usage", "cpu", "disk", "temperature"], ["disks", "pools", "smart", "ups", "gpus", "memory", "bandwidth"]] },
+  { id: "overview", label: "Overview", cols: [["details", "truenas", "usage", "cpu", "disk", "temperature"], ["disks", "pools", "smart", "ups", "gpus", "memory", "bandwidth"]] },
+  { id: "storage", label: "Storage", cols: [["zfs"], ["io"]] },
   { id: "services", label: "Services", cols: [["services", "containers"]] },
   { id: "logs", label: "Logs", cols: [["logs"]] },
-  { id: "network", label: "Network", cols: [["vpn", "firewall"]] },
+  { id: "network", label: "Network", cols: [["nics", "vpn", "firewall"]] },
   { id: "maintenance", label: "Maintenance", cols: [["updates", "repos"], ["agent"]] },
 ]
 
@@ -894,6 +895,7 @@ export function HostDetail({ id }: { id: string }) {
       ]
       const tiles: [string, React.ReactNode, Level?][] = [
         ["Swap", fmt.pct(h.swap), levelOf(h.swap)],
+        ...(h.cpus ? [["Load", `${h.load[0].toFixed(2)} · ${h.load[1].toFixed(2)} · ${h.load[2].toFixed(2)}`, h.load[0] > h.cpus * 2 ? "crit" : h.load[0] > h.cpus ? "warn" : undefined] as [string, React.ReactNode, Level?]] : []),
         ["Temperature", fmt.temp(h.temp)],
         ["Containers", h.containers_total ? `${h.containers_running}/${h.containers_total}` : "—"],
         ...(h.full_days != null ? [["Disk full in", t("{n} days", { n: Math.ceil(h.full_days) }), h.full_days <= 7 ? "warn" : undefined] as [string, React.ReactNode, Level?]] : []),
@@ -926,6 +928,16 @@ export function HostDetail({ id }: { id: string }) {
     ) },
     { id: "pools", title: "Pools", absent: !h.pools?.length, render: (edit: any) => <Panel title={t("Pools")} flush edit={edit}><Pools rows={h.pools} /></Panel> },
     { id: "ups", title: "UPS", absent: !h.ups?.length, render: (edit: any) => <UpsPanel ups={h.ups} edit={edit} /> },
+    { id: "truenas", title: "TrueNAS", absent: !h.truenas, render: (edit: any) => <TrueNasPanel nas={h.truenas} edit={edit} /> },
+    { id: "zfs", title: "ZFS", absent: !h.zfs, render: (edit: any) => <ZfsPanel zfs={h.zfs} edit={edit} /> },
+    { id: "io", title: "Disk activity", absent: !h.disk_io?.length, render: (edit: any) => <DiskIoPanel rows={h.disk_io} edit={edit} /> },
+    { id: "nics", title: "Interfaces", absent: !h.nics?.length, render: (edit: any) => (
+      <Panel title={t("Interfaces")} flush edit={edit}>
+        <Table head={["Interface", "Received", "Sent"]}>
+          {h.nics.map((n: any) => <tr key={n.name}><Td mono>{n.name}</Td><Td>{fmt.bps(n.rx_bps)}</Td><Td>{fmt.bps(n.tx_bps)}</Td></tr>)}
+        </Table>
+      </Panel>
+    ) },
     { id: "gpus", title: "Graphics cards", absent: !h.gpus?.length, render: (edit: any) => <GpuPanel gpus={h.gpus} edit={edit} /> },
     { id: "containers", title: "Containers", absent: !h.containers?.length, render: (edit: any) => (
       <Panel title={t("Containers")} flush edit={edit}>

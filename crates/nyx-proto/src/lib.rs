@@ -4,6 +4,7 @@
 //! any queued [`Command`]s. The agent never opens a listening port. Optional
 //! fields are `None` when the agent has nothing new, which keeps reports small.
 
+pub mod prom;
 pub mod relay;
 pub mod ups;
 
@@ -111,6 +112,100 @@ pub struct Report {
     pub ups: Option<Vec<Ups>>,
     #[serde(default)]
     pub gpus: Option<Vec<Gpu>>,
+    /// Load average over 1, 5 and 15 minutes, and the CPUs it compares to. The fields to the
+    /// end are absent from older agents.
+    #[serde(default)]
+    pub load: [f32; 3],
+    #[serde(default)]
+    pub cpus: u32,
+    /// Traffic of each network interface the totals count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nics: Vec<Nic>,
+    /// What each whole disk reads and writes, from `/proc/diskstats`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disk_io: Vec<DiskIo>,
+    /// The ZFS cache and file systems, sent when they changed.
+    #[serde(default)]
+    pub zfs: Option<Zfs>,
+    /// What the TrueNAS middleware alone knows, sent when it changed.
+    #[serde(default)]
+    pub truenas: Option<TrueNas>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Nic {
+    pub name: String,
+    pub rx_bps: u64,
+    pub tx_bps: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct DiskIo {
+    /// `sda`, `nvme0n1`…
+    pub device: String,
+    pub read_bps: u64,
+    pub write_bps: u64,
+    /// Share of the time the disk was busy, as `iostat` counts `%util`.
+    pub busy_pct: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Zfs {
+    /// Bytes the ARC holds now, and the most it may hold.
+    pub arc_size: u64,
+    pub arc_max: u64,
+    /// Reads the ARC answered, and those it sent to the disks, since boot.
+    pub arc_hits: u64,
+    pub arc_misses: u64,
+    pub datasets: Vec<Dataset>,
+}
+
+/// A ZFS file system or volume, as `zfs list` gives it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Dataset {
+    pub name: String,
+    /// `filesystem` or `volume`.
+    pub kind: String,
+    pub used: u64,
+    pub avail: u64,
+    /// What this dataset holds alone, without its children and snapshots.
+    pub refer: u64,
+    pub compress_ratio: f32,
+    /// 0 without a quota.
+    pub quota: u64,
+    pub mount: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct TrueNas {
+    /// Such as `25.04.2`.
+    pub version: String,
+    /// Alerts TrueNAS shows, not dismissed.
+    pub alerts: Vec<NasAlert>,
+    /// Replication, snapshot and cloud sync tasks, with their last state.
+    pub tasks: Vec<NasTask>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct NasAlert {
+    /// TrueNAS's level: `INFO`, `NOTICE`, `WARNING`, `ERROR`, `CRITICAL`, `ALERT` or `EMERGENCY`.
+    pub level: String,
+    /// The alert's class, such as `ZpoolCapacityWarning`.
+    pub klass: String,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct NasTask {
+    /// `replication`, `snapshot` or `cloudsync`.
+    pub kind: String,
+    pub name: String,
+    pub enabled: bool,
+    /// `SUCCESS`, `FINISHED`, `RUNNING`, `PENDING`, `ERROR`, `FAILED`…; empty before its first run.
+    pub state: String,
+    /// Epoch seconds of the last run, 0 if unknown.
+    pub last_run: i64,
+    pub error: String,
 }
 
 /// Disks working as one, which can lose a member while each survivor still passes SMART.
@@ -127,6 +222,18 @@ pub struct Pool {
     pub reason: String,
     /// A scrub, resilver or rebuild running or last done, as its tool says it.
     pub activity: String,
+    /// Size and space in use, in bytes; 0 where the tool does not say. The fields to the end
+    /// are absent from older agents.
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub allocated: u64,
+    /// ZFS free space fragmentation.
+    #[serde(default)]
+    pub frag_pct: Option<u8>,
+    /// Read, write and checksum errors of its disks since the last clear.
+    #[serde(default)]
+    pub errors: u64,
 }
 
 /// A UPS, as `upsc` describes it.

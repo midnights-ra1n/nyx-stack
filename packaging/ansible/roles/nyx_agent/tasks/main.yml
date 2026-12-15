@@ -12,8 +12,10 @@
     --url {{ nyx_agent_url | quote }} --token {{ nyx_agent_token | quote }}
     --key {{ nyx_agent_key | quote }} --kind {{ nyx_agent_kind | quote }}
     {{ '--ct-autoinstall' if nyx_agent_ct_autoinstall else '' }}
+    {{ ('--dir ' ~ (nyx_agent_dir | quote)) if nyx_agent_dir else '' }}
   args:
-    creates: /usr/local/bin/nyx-agent
+    # The installer writes it on every system; on TrueNAS it links to the data pool.
+    creates: /etc/nyx/agent.conf
   no_log: true
 
 # Changing nyx_agent_kind here changes the host type without reinstalling.
@@ -21,6 +23,8 @@
   ansible.builtin.template:
     src: agent.conf.j2
     dest: /etc/nyx/agent.conf
+    # On TrueNAS a link to the data pool, which outlives upgrades: write there, not over the link.
+    follow: true
     owner: root
     group: root
     mode: "0600"

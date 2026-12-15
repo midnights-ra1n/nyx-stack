@@ -1,7 +1,7 @@
 //! Pools of disks, UPSes and graphics cards. Read from `/proc`, `/sys` and the local UPS
 //! daemons wherever possible: a program only starts where the kernel says there is one to ask.
 
-use nyx_proto::{Gpu, Health, Pool, Ups};
+use nyx_proto::{Dataset, Gpu, Health, Pool, Ups, Zfs};
 use std::{
     collections::HashSet,
     fs,
@@ -28,7 +28,11 @@ pub fn pools() -> Vec<Pool> {
     let mut out = vec![];
     if Path::new("/proc/spl/kstat/zfs").exists() {
         if let Ok(o) = Command::new("zpool").arg("status").env("LC_ALL", "C").output() {
-            out.extend(zfs(&String::from_utf8_lossy(&o.stdout)));
+            let mut pools = zfs(&String::from_utf8_lossy(&o.stdout));
+            if let Ok(o) = Command::new("zpool").args(["list", "-Hp", "-o", "name,size,alloc,frag"]).output() {
+                zpool_sizes(&mut pools, &String::from_utf8_lossy(&o.stdout));
+            }
+            out.extend(pools);
         }
     }
     out.extend(mdstat(&fs::read_to_string("/proc/mdstat").unwrap_or_default()));
@@ -39,6 +43,15 @@ pub fn pools() -> Vec<Pool> {
 fn zfs(status: &str) -> Vec<Pool> {
     let mut out: Vec<Pool> = vec![];
     for line in status.lines() {
+        // A row of the device table: `NAME STATE READ WRITE CKSUM`, counts maybe as `1.2K`.
+        if let Some(p) = out.last_mut() {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            if f.len() >= 5 && line.starts_with('\t') && f[0] != "NAME" {
+                if let (Some(r), Some(w), Some(c)) = (count(f[2]), count(f[3]), count(f[4])) {
+                    p.errors = p.errors.max(r + w + c);
+                }
+            }
+        }
         // The table of disks below holds colons too, but never one of these words before it.
         let Some((key, value)) = line.trim().split_once(": ") else { continue };
         if key == "pool" {
@@ -58,11 +71,71 @@ fn zfs(status: &str) -> Vec<Pool> {
                 p.state = value.into();
             }
             "scan" => p.activity = value.into(),
+            "config" => {}
             "errors" if value != "No known data errors" && healthy => bad(Health::Crit, "some of its data is damaged"),
             // Only printed when something needs attention. An upgrade on offer is no trouble.
             "status" if healthy && value.contains("experienced an") => bad(Health::Warn, "a disk made errors"),
             _ => {}
         }
+    }
+    out
+}
+
+/// `12`, `1.2K` or `3M`, as `zpool status` prints its error counts.
+fn count(v: &str) -> Option<u64> {
+    let (num, mult) = match v.chars().last()? {
+        'K' => (&v[..v.len() - 1], 1e3),
+        'M' => (&v[..v.len() - 1], 1e6),
+        'G' => (&v[..v.len() - 1], 1e9),
+        _ => (v, 1.0),
+    };
+    Some((num.parse::<f64>().ok()? * mult) as u64)
+}
+
+/// Size, space in use and fragmentation, from `zpool list -Hp -o name,size,alloc,frag`.
+fn zpool_sizes(pools: &mut [Pool], list: &str) {
+    for l in list.lines() {
+        let f: Vec<&str> = l.split('\t').collect();
+        let Some(p) = pools.iter_mut().find(|p| Some(&p.name.as_str()) == f.first()) else { continue };
+        p.size = f.get(1).and_then(|v| v.parse().ok()).unwrap_or(0);
+        p.allocated = f.get(2).and_then(|v| v.parse().ok()).unwrap_or(0);
+        p.frag_pct = f.get(3).and_then(|v| v.trim_end_matches('%').parse().ok());
+    }
+}
+
+/// Most datasets sent: beyond, the biggest are kept. A Proxmox host has one per container disk.
+const MAX_DATASETS: usize = 300;
+
+/// The ARC and the datasets, `None` without ZFS.
+pub fn zfs_stats() -> Option<Zfs> {
+    let arc = fs::read_to_string("/proc/spl/kstat/zfs/arcstats").ok()?;
+    let mut z = arc_stats(&arc);
+    let args = ["list", "-Hp", "-t", "filesystem,volume", "-o", "name,type,used,avail,refer,compressratio,quota,mountpoint"];
+    if let Ok(o) = Command::new("zfs").args(args).output() {
+        z.datasets = datasets(&String::from_utf8_lossy(&o.stdout));
+    }
+    Some(z)
+}
+
+fn arc_stats(arc: &str) -> Zfs {
+    let get = |name: &str| arc.lines().find_map(|l| { let f: Vec<&str> = l.split_whitespace().collect(); (f.first() == Some(&name)).then(|| f.get(2)?.parse::<u64>().ok()).flatten() }).unwrap_or(0);
+    Zfs { arc_size: get("size"), arc_max: get("c_max"), arc_hits: get("hits"), arc_misses: get("misses"), datasets: vec![] }
+}
+
+fn datasets(list: &str) -> Vec<Dataset> {
+    let n = |v: Option<&&str>| v.and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let mut out: Vec<Dataset> = list.lines().filter_map(|l| {
+        let f: Vec<&str> = l.split('\t').collect();
+        (f.len() >= 8).then(|| Dataset {
+            name: f[0].into(), kind: f[1].into(), used: n(f.get(2)), avail: n(f.get(3)), refer: n(f.get(4)),
+            compress_ratio: f[5].trim_end_matches('x').parse().unwrap_or(1.0), quota: n(f.get(6)),
+            mount: if f[7].starts_with('/') { f[7].into() } else { String::new() },
+        })
+    }).collect();
+    if out.len() > MAX_DATASETS {
+        out.sort_by_key(|d| std::cmp::Reverse(d.used));
+        out.truncate(MAX_DATASETS);
+        out.sort_by(|a, b| a.name.cmp(&b.name));
     }
     out
 }
@@ -135,7 +208,7 @@ fn btrfs_pool(name: String, devices: usize, missing: bool, errors: u64) -> Pool 
         _ if errors > 0 => (Health::Warn, "a disk made errors"),
         _ => (Health::Ok, ""),
     };
-    Pool { name, kind: "btrfs".into(), state: format!("{devices} disks"), health, reason: reason.into(), activity: String::new() }
+    Pool { name, kind: "btrfs".into(), state: format!("{devices} disks"), health, reason: reason.into(), errors, ..Pool::default() }
 }
 
 /// UPSes of the NUT server and of the apcupsd daemon of this host: no program to start, and
@@ -204,6 +277,19 @@ mod tests {
         assert_eq!(got, [("rpool", "ONLINE", Health::Ok), ("tank", "DEGRADED", Health::Crit), ("old", "ONLINE", Health::Warn), ("lost", "ONLINE", Health::Crit)]);
         assert!(p[0].reason.is_empty() && p[1].activity.starts_with("resilver in progress"));
         assert!(zfs("no pools available\n").is_empty());
+    }
+
+    #[test]
+    fn zfs_sizes_errors_arc_and_datasets() {
+        let text = "  pool: tank\n state: ONLINE\nconfig:\n\n\tNAME        STATE     READ WRITE CKSUM\n\ttank        ONLINE       0     0     0\n\t  mirror-0  ONLINE       0     0     0\n\t    sda     ONLINE       0     0  1.2K\n\t    sdb     ONLINE       3     0     0\n\nerrors: No known data errors\n";
+        let mut p = zfs(text);
+        assert_eq!(p[0].errors, 1200);
+        zpool_sizes(&mut p, "tank\t4000\t1000\t12%\nother\t1\t1\t-\n");
+        assert_eq!((p[0].size, p[0].allocated, p[0].frag_pct), (4000, 1000, Some(12)));
+        let z = arc_stats("name type data\nhits 4 900\nmisses 4 100\nsize 4 5000\nc_max 4 8000\n");
+        assert_eq!((z.arc_size, z.arc_max, z.arc_hits, z.arc_misses), (5000, 8000, 900, 100));
+        let d = datasets("tank\tfilesystem\t100\t900\t10\t1.50x\t0\t/mnt/tank\ntank/vm\tvolume\t50\t900\t50\t1.00x\t0\t-\n");
+        assert_eq!((d[0].compress_ratio, d[0].mount.as_str(), d[1].kind.as_str(), d[1].mount.as_str()), (1.5, "/mnt/tank", "volume", ""));
     }
 
     #[test]

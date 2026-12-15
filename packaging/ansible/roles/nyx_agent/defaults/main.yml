@@ -8,3 +8,5 @@ nyx_agent_metrics_listen: ""
 nyx_agent_metrics_token: ""
 # 64 hex characters when the monitor is reached through the Cloudflare relay. Empty: direct.
 nyx_agent_relay_key: ""
+# TrueNAS SCALE only: where on a data pool the agent lives. Empty: .nyx-agent on the first pool.
+nyx_agent_dir: ""

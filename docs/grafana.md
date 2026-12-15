@@ -18,7 +18,7 @@ them, and they can run side by side:
 | | Through the monitor (recommended) | Straight from the agents |
 | --- | --- | --- |
 | Scraped | One address: the monitor's `/metrics` | Every host, on the port you choose |
-| Holds | Hosts, disks, SMART, containers, Proxmox guests, VPN, probes, pipelines, alerts, Meross, Tempo | That host's CPU, memory, swap, network, temperature, disks, SMART and containers |
+| Holds | Hosts, load, interfaces, disks and their activity, pools, ZFS, TrueNAS, SMART, services, containers, Proxmox guests, VPN, probes, availability, pipelines, alerts, Meross, Tempo | That host's CPU, load, memory, swap, network per interface, temperature, disks and their activity, pools, ZFS, TrueNAS, SMART and containers |
 | Needs on the hosts | Nothing more | One open port per host, and its firewall rule |
 | Works without the monitor | No | Yes |
 | Set up in | Monitor settings | `/etc/nyx/agent.conf` or Ansible |
@@ -76,6 +76,20 @@ docker compose --profile monitor --profile grafana up -d
 Open `http://your-server:3000` and sign in as `admin`. The **Nyx** dashboard is the
 home page. Data appears after the first minute. Use the **Host** filter at the top
 to focus on some hosts.
+
+The dashboard has seven sections:
+
+| Section | Panels |
+| --- | --- |
+| Fleet | Hosts online, critical alerts, probe availability, power, pending updates, outdated agents, failed services, TrueNAS alerts, container updates, pool errors, restarts needed, and the table of hosts |
+| Hosts | CPU, memory, load per CPU, availability over 7 days, traffic in and out and per interface, temperature, disk usage |
+| Storage | Pool usage and state (fragmentation, errors), disk reads, writes and busy time, disk temperatures, ZFS ARC size and hit ratio, datasets, SMART |
+| TrueNAS | Alerts by level, replication, snapshot and cloud sync tasks with their last run |
+| Services and containers | Failed services, services that restart, Docker containers and those with a newer image, container and Proxmox guest CPU |
+| Probes | State over time, latency, certificate expiry, availability of each probe over 7 days |
+| Power and Tempo | Power per plug, Tempo days left, today's and tomorrow's colour |
+
+Panels with no data stay empty: the TrueNAS section on a fleet without TrueNAS, for one.
 
 ### Grafana on another machine
 
@@ -205,9 +219,11 @@ pick one with `{job="nyx"}` or `{job="nyx-agents"}`.
 `nyx_host_network_transmit_bytes_per_second`, `nyx_host_temperature_celsius`,
 `nyx_host_reboot_required`, `nyx_disk_used_bytes`, `nyx_disk_total_bytes`,
 `nyx_smart_health`, `nyx_smart_life_left_percent`, `nyx_smart_temperature_celsius`,
-`nyx_smart_power_on_hours`, `nyx_smart_bad_sectors`, `nyx_container_running`,
-`nyx_container_cpu_usage_percent` and `nyx_container_memory_used_bytes`, with the labels
-of the [table below](#metrics). Probes, pipelines, alerts and integrations live in the
+`nyx_smart_power_on_hours`, `nyx_smart_power_cycles`, `nyx_smart_written_bytes`,
+`nyx_smart_capacity_bytes`, `nyx_smart_bad_sectors`, `nyx_pool_health`, the UPS and GPU
+families, `nyx_container_running`, `nyx_container_cpu_usage_percent` and
+`nyx_container_memory_used_bytes`, and the families of load, interfaces, disk activity,
+pools, ZFS and TrueNAS of the [table below](#metrics), with the same labels. Probes, pipelines, alerts and integrations live in the
 monitor only.
 
 When the agent stops, its endpoint goes with it: alert on `up{job="nyx-agents"} == 0` in
@@ -262,15 +278,33 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | `nyx_host_temperature_celsius` | | Hottest sensor |
 | `nyx_host_updates_pending`, `nyx_host_security_updates_pending` | | Packages with an update |
 | `nyx_host_logs_buffered` | | Log lines held in memory |
+| `nyx_host_cpus`, `nyx_host_load1`, `nyx_host_load5`, `nyx_host_load15` | | CPUs the host may use, and its load average. `nyx_host_load1 / nyx_host_cpus` above 1 means work waits |
+| `nyx_host_memory_usage_percent` | | Memory in use, as a share |
+| `nyx_host_agent_outdated` | | 1 when the agent runs another version than the one wanted |
+| `nyx_host_availability_7d_percent` | | Share of the last 7 days the host reported, against what the monitor heard |
+| `nyx_network_receive_bytes_per_second`, `nyx_network_transmit_bytes_per_second` | `iface` | Traffic of each interface |
 | `nyx_disk_used_bytes`, `nyx_disk_total_bytes` | `mount`, `fs`, `device` | Filesystems |
 | `nyx_host_disk_full_days` | | Days until the fullest disk is full, at the pace of the last week. Absent without a trend |
+| `nyx_disk_usage_percent` | `mount`, `fs`, `device` | Filesystem space in use, as `df` shows it |
+| `nyx_disk_read_bytes_per_second`, `nyx_disk_write_bytes_per_second`, `nyx_disk_busy_percent` | `device` | Activity of each whole disk |
 | `nyx_pool_health` | `pool`, `type` | ZFS, RAID or Btrfs pool: 0, 1 or 2 |
+| `nyx_pool_size_bytes`, `nyx_pool_allocated_bytes`, `nyx_pool_usage_percent`, `nyx_pool_fragmentation_percent` | same | ZFS pool space; fragmentation of its free space |
+| `nyx_pool_errors` | same | Most read, write and checksum errors of one of its disks |
+| `nyx_zfs_arc_size_bytes`, `nyx_zfs_arc_max_bytes`, `nyx_zfs_arc_hit_ratio` | | ZFS cache, and the share of reads it answered since boot |
+| `nyx_zfs_arc_hits_total`, `nyx_zfs_arc_misses_total` | | Counters since boot: `rate()` gives the recent hit ratio |
+| `nyx_dataset_used_bytes`, `nyx_dataset_available_bytes`, `nyx_dataset_referenced_bytes`, `nyx_dataset_compression_ratio`, `nyx_dataset_quota_bytes` | `dataset`, `type`, `mount` | ZFS file systems and volumes |
+| `nyx_truenas_info` | `version` | Always 1 on a TrueNAS host |
+| `nyx_truenas_alerts` | `level` | TrueNAS alerts not dismissed, per level |
+| `nyx_truenas_task_status`, `nyx_truenas_task_enabled`, `nyx_truenas_task_last_run_timestamp_seconds` | `task`, `type` | Replication, snapshot and cloud sync tasks: -1 not run, 0 ok, 1 running, 2 failed |
+| `nyx_service_active`, `nyx_service_failed`, `nyx_service_restarts` | `service`, `state`, `sub` | systemd services |
+| `nyx_service_cpu_usage_percent`, `nyx_service_memory_used_bytes` | same | Running services |
 | `nyx_ups_on_battery`, `nyx_ups_battery_percent`, `nyx_ups_runtime_seconds`, `nyx_ups_load_percent` | `ups`, `model` | UPS. `host` and `host_id` are empty for one [of the network](integrations.md#ups-eaton-apc-and-others), and the series stops while it does not answer |
 | `nyx_gpu_usage_percent`, `nyx_gpu_temperature_celsius`, `nyx_gpu_power_watts`, `nyx_gpu_memory_used_bytes`, `nyx_gpu_memory_total_bytes` | `gpu`, `model` | Graphics cards |
 | `nyx_smart_health` | `device`, `model`, `serial`, `type` | SMART verdict |
 | `nyx_smart_life_left_percent`, `nyx_smart_temperature_celsius`, `nyx_smart_power_on_hours`, `nyx_smart_power_cycles`, `nyx_smart_written_bytes`, `nyx_smart_capacity_bytes`, `nyx_smart_bad_sectors` | same | SMART details, when the drive reports them |
 | `nyx_container_running` | `container`, `image`, `state` | Docker containers |
 | `nyx_container_cpu_usage_percent`, `nyx_container_memory_used_bytes`, `nyx_container_memory_limit_bytes` | same | Container usage |
+| `nyx_container_update_available` | same | 1 when a newer image was published under its tag |
 | `nyx_guest_running` | `vmid`, `guest`, `type`, `node`, `status` | Proxmox VMs and containers, seen from the node |
 | `nyx_guest_uptime_seconds`, `nyx_guest_cpu_usage_percent`, `nyx_guest_memory_used_bytes`, `nyx_guest_memory_total_bytes`, `nyx_guest_disk_used_bytes`, `nyx_guest_disk_total_bytes`, `nyx_guest_network_receive_bytes_per_second`, `nyx_guest_network_transmit_bytes_per_second` | same | Guest usage |
 | `nyx_guest_network_receive_bytes_total`, `nyx_guest_network_transmit_bytes_total` | same | Counters since the guest started |
@@ -279,6 +313,7 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | `nyx_listening_ports` | | Ports the host listens on |
 | `nyx_probe_up`, `nyx_probe_latency_seconds`, `nyx_probe_success_ratio` | `probe`, `probe_id`, `type`, `target` (no host) | Every probe |
 | `nyx_probe_certificate_expiry_days` | same | Days until the certificate expires |
+| `nyx_probe_availability_7d_percent` | same | Share of the checks of the last 7 days that passed |
 | `nyx_probe_value`, `nyx_probe_value_status` | `probe`, `probe_id`, `label`, `unit` | SNMP readings |
 | `nyx_probes_availability_7d_percent` | | All probes over 7 days |
 | `nyx_pipeline_status`, `nyx_pipeline_error` | `pipeline`, `provider`, `repo`, `branch` (no host) | CI/CD pipelines |

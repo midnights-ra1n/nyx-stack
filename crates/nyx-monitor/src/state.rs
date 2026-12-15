@@ -261,6 +261,8 @@ pub struct Live {
     pub pools: Vec<nyx_proto::Pool>,
     pub ups: Vec<nyx_proto::Ups>,
     pub gpus: Vec<nyx_proto::Gpu>,
+    pub zfs: Option<nyx_proto::Zfs>,
+    pub truenas: Option<nyx_proto::TrueNas>,
     pub logs: VecDeque<String>,
     pub series: VecDeque<Point>,
     /// The CVEs and severity of each package update seen, kept after it is installed until the
@@ -574,6 +576,22 @@ pub fn host_issues(h: &Host, th: &Thresholds) -> Vec<(&'static str, String)> {
     for s in live.services.iter().filter(|s| s.active == "failed" && !h.alerting.ignores(&s.name)) {
         add("warn", format!("Service {} failed", s.name));
     }
+    for (l, _, what) in live.truenas.iter().flat_map(truenas_problems) {
+        add(l, what);
+    }
+    out
+}
+
+/// TrueNAS's own warnings and errors, and its tasks whose last run failed, as `(level, key,
+/// message)`: the key stays while the text moves, such as a pool filling up. Notices stay in TrueNAS.
+pub fn truenas_problems(t: &nyx_proto::TrueNas) -> Vec<(&'static str, String, String)> {
+    let mut out: Vec<(&'static str, String, String)> = t.alerts.iter().filter_map(|a| {
+        let l = match a.level.as_str() { "WARNING" => "warn", "ERROR" | "CRITICAL" | "ALERT" | "EMERGENCY" => "crit", _ => return None };
+        // One class can raise several alerts, one per pool or disk: the text without its figures tells them apart.
+        let key = format!("{}:{}", a.klass, a.text.chars().filter(|c| !c.is_ascii_digit()).collect::<String>());
+        Some((l, key, format!("TrueNAS: {}", a.text)))
+    }).collect();
+    out.extend(t.tasks.iter().filter(|k| k.enabled && matches!(k.state.as_str(), "ERROR" | "FAILED")).map(|k| ("warn", format!("{}:{}", k.kind, k.name), format!("TrueNAS {} task {} failed", k.kind, k.name))));
     out
 }
 
@@ -1137,6 +1155,8 @@ impl State {
         if let Some(p) = r.pools.take() { live.pools = p; }
         if let Some(u) = r.ups.take() { live.ups = u; }
         if let Some(g) = r.gpus.take() { live.gpus = g; }
+        if let Some(z) = r.zfs.take() { live.zfs = Some(z); }
+        if let Some(t) = r.truenas.take() { live.truenas = Some(t); }
         if let Some(mut g) = r.guests.take() {
             if !r.ct_autoinstall { g.retain(|g| g.kind != "lxc"); } // Older agents always list them.
             live.guests = g;
@@ -1339,6 +1359,9 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
     }
     for s in live.services.iter().filter(|s| a.on("services") && s.active == "failed" && !a.ignores(&s.name)) {
         push(format!("svc:{}", s.name), "state", "warn", format!("{}: service {} failed ({})", h.name, s.name, s.result), format!("Its logs: journalctl -u {}", s.name));
+    }
+    for (severity, key, what) in live.truenas.iter().flat_map(truenas_problems) {
+        push(format!("truenas:{key}"), "state", severity, format!("{}: {what}", h.name), "Details in the TrueNAS web interface, under Alerts or Data Protection.".into());
     }
     out
 }
@@ -1544,6 +1567,16 @@ mod tests {
         st.hosts.insert("vm".into(), Host { last_seen: 500, ..Host::from_record(&json!({"id": "vm", "parent": "pve"})) });
         st.alerts.insert("offline:vm".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: String::new(), opened: String::new(), calm_since: Default::default() });
         assert!(st.silent_hosts(5000).iter().all(|(_, w)| w.is_some()));
+    }
+
+    #[test]
+    fn truenas_warnings_errors_and_failed_tasks_are_problems() {
+        use nyx_proto::{NasAlert, NasTask, TrueNas};
+        let alert = |level: &str| NasAlert { level: level.into(), klass: "K".into(), text: level.to_lowercase() };
+        let task = |state: &str, enabled| NasTask { kind: "replication".into(), name: "r".into(), enabled, state: state.into(), ..NasTask::default() };
+        let t = TrueNas { version: "25.04".into(), alerts: vec![alert("INFO"), alert("WARNING"), alert("CRITICAL")], tasks: vec![task("ERROR", true), task("ERROR", false), task("SUCCESS", true)] };
+        let got: Vec<_> = truenas_problems(&t).into_iter().map(|(l, _, _)| l).collect();
+        assert_eq!(got, ["warn", "crit", "warn"]);
     }
 
     #[test]

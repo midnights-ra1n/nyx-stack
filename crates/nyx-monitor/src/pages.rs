@@ -132,8 +132,17 @@ impl Uptime {
 
     /// Share of successful checks across `ids` over the last `days` days.
     pub fn availability<'a>(&self, ids: impl Iterator<Item = &'a String>, today: NaiveDate, days: i64) -> Option<f64> {
+        self.share(ids, today, days, false)
+    }
+
+    /// Share of the last `days` days a host reported, against what the monitor heard meanwhile.
+    pub fn host_availability(&self, id: &String, today: NaiveDate, days: i64) -> Option<f64> {
+        self.share(std::iter::once(id), today, days, true)
+    }
+
+    fn share<'a>(&self, ids: impl Iterator<Item = &'a String>, today: NaiveDate, days: i64, host: bool) -> Option<f64> {
         let (up, total) = ids
-            .flat_map(|id| (0..days).filter_map(|back| self.day(id, today - Duration::days(back), false)))
+            .flat_map(|id| (0..days).filter_map(move |back| self.day(id, today - Duration::days(back), host)))
             .fold((0u64, 0u64), |a, d| (a.0 + d.0 as u64, a.1 + d.1 as u64));
         (total > 0).then(|| up as f64 * 100.0 / total as f64)
     }

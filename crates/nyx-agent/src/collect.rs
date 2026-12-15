@@ -59,6 +59,12 @@ pub struct Collector {
     cgroup_cpu: Option<(u64, Instant)>,
     /// Busy and idle jiffies of `/proc/stat` at the last report.
     host_cpu: Option<(u64, u64)>,
+    /// `/proc/diskstats` of each whole disk at the last report, and when.
+    disk_io: (HashMap<String, [u64; 3]>, Instant),
+    zfs: Option<nyx_proto::Zfs>,
+    /// The TrueNAS version, read once; `None` elsewhere.
+    truenas_version: Option<String>,
+    truenas: Option<nyx_proto::TrueNas>,
     containers: Option<Vec<Container>>,
     /// CPU counters of each container at the last report: its own, then the whole system's.
     container_cpu: HashMap<String, (u64, u64)>,
@@ -100,6 +106,10 @@ impl Collector {
             detected: detected_kind(),
             cgroup_cpu: None,
             host_cpu: None,
+            disk_io: (HashMap::new(), Instant::now()),
+            zfs: None,
+            truenas_version: crate::truenas::version(),
+            truenas: None,
             containers: None,
             container_cpu: HashMap::new(),
             digests: Digests::new(),
@@ -131,7 +141,7 @@ impl Collector {
     /// Prometheus text for the optional local endpoint: this report plus the slow
     /// readings it may not carry, as last measured.
     pub fn metrics(&self, r: &Report) -> String {
-        let r = &Report { pools: self.pools.clone(), ups: self.ups.clone(), gpus: self.gpus.clone(), ..r.clone() };
+        let r = &Report { pools: self.pools.clone(), ups: self.ups.clone(), gpus: self.gpus.clone(), zfs: self.zfs.clone(), truenas: self.truenas.clone(), ..r.clone() };
         crate::metrics::render(r, self.containers.as_deref().unwrap_or_default(), self.smart.as_deref().unwrap_or_default())
     }
 
@@ -150,7 +160,7 @@ impl Collector {
         self.firewall_every.reset();
         self.repos = None;
         self.repos_every.reset();
-        (self.pools, self.ups, self.gpus) = (None, None, None);
+        (self.pools, self.ups, self.gpus, self.zfs, self.truenas) = (None, None, None, None, None);
         self.pools_every.reset();
         self.updates_dirty = self.updates.is_some();
         self.slow.reset();
@@ -166,7 +176,7 @@ impl Collector {
         logs.drain(..excess);
         self.pending_logs = logs;
         self.pending_results.splice(0..0, failed.results);
-        if failed.containers.is_some() || failed.services.is_some() || failed.guests.is_some() || failed.smart.is_some() || failed.updates.is_some() || failed.firewall.is_some() || failed.repos.is_some() || failed.pools.is_some() || failed.ups.is_some() || failed.gpus.is_some() {
+        if failed.containers.is_some() || failed.services.is_some() || failed.guests.is_some() || failed.smart.is_some() || failed.updates.is_some() || failed.firewall.is_some() || failed.repos.is_some() || failed.pools.is_some() || failed.ups.is_some() || failed.gpus.is_some() || failed.zfs.is_some() || failed.truenas.is_some() {
             self.resync();
         }
     }
@@ -182,6 +192,9 @@ impl Collector {
         let real = || self.nets.iter().filter(|(n, d)| is_lan_nic(&n.to_string_lossy(), d));
         let rx: u64 = real().map(|(_, d)| d.received()).sum();
         let tx: u64 = real().map(|(_, d)| d.transmitted()).sum();
+        let mut nics: Vec<Nic> = real().map(|(n, d)| Nic { name: n.to_string_lossy().into(), rx_bps: (d.received() as f64 / secs) as u64, tx_bps: (d.transmitted() as f64 / secs) as u64 }).collect();
+        nics.sort_by(|a, b| a.name.cmp(&b.name));
+        let load = System::load_average();
 
         let kind = effective_kind(cfg.kind, self.detected);
         let in_ct = self.detected == Some(HostKind::Lxc);
@@ -191,7 +204,8 @@ impl Collector {
         let mut r = Report {
             agent_version: env!("CARGO_PKG_VERSION").into(),
             hostname: System::host_name().unwrap_or_default(),
-            os: System::long_os_version().unwrap_or_default(),
+            // TrueNAS keeps Debian's os-release: its own name tells more.
+            os: self.truenas_version.as_ref().map_or_else(|| System::long_os_version().unwrap_or_default(), |v| format!("TrueNAS {v}")),
             kernel: System::kernel_version().unwrap_or_default(),
             arch: std::env::consts::ARCH.into(),
             ip: primary_ip(&self.nets),
@@ -213,6 +227,11 @@ impl Collector {
             logs: std::mem::take(&mut self.pending_logs),
             results: std::mem::take(&mut self.pending_results),
             progress: self.progress.clone(),
+            load: load.map_or([0.0; 3], |l| [l.one as f32, l.five as f32, l.fifteen as f32]),
+            cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
+            nics,
+            // A container sees its host's disks, which reports them itself.
+            disk_io: if in_ct { vec![] } else { self.disk_io() },
             ..Report::default()
         };
         (r.reboot_required, r.reboot_for) = packages::reboot_required(&r.kernel);
@@ -249,6 +268,10 @@ impl Collector {
         }
         if !in_ct && self.pools_every.due() {
             r.pools = changed(&mut self.pools, Some(hardware::pools()));
+            r.zfs = changed(&mut self.zfs, hardware::zfs_stats());
+            if let Some(v) = &self.truenas_version {
+                r.truenas = changed(&mut self.truenas, crate::truenas::scan(v));
+            }
         }
         if self.firewall_every.due() {
             r.firewall = changed(&mut self.firewall, crate::firewall::scan());
@@ -261,6 +284,16 @@ impl Collector {
             r.updates = self.updates.clone();
         }
         r
+    }
+
+    /// Bytes read and written per second by each whole disk since the last report, and how busy it was.
+    fn disk_io(&mut self) -> Vec<DiskIo> {
+        let Ok(text) = std::fs::read_to_string("/proc/diskstats") else { return vec![] };
+        let now = diskstats(&text);
+        let secs = self.disk_io.1.elapsed().as_secs_f64();
+        let out = disk_rates(&self.disk_io.0, &now, secs);
+        self.disk_io = (now, Instant::now());
+        out
     }
 
     /// Busy share of the time the CPUs were given since the last report. sysinfo counts the
@@ -286,6 +319,33 @@ impl Collector {
         self.cgroup_cpu = Some((used, now));
         Some(pct)
     }
+}
+
+/// Whole disks only: partitions, device-mapper, loop devices and ZFS volumes would count twice.
+fn whole_disk(name: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let plain = ["sd", "vd", "xvd", "hd"].iter().any(|p| name.strip_prefix(p).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase())));
+    let nvme = name.strip_prefix("nvme").and_then(|r| r.split_once('n')).is_some_and(|(c, n)| digits(c) && digits(n));
+    plain || nvme || name.strip_prefix("mmcblk").is_some_and(digits)
+}
+
+/// `name → [sectors read, sectors written, ms busy]` of each whole disk.
+fn diskstats(text: &str) -> HashMap<String, [u64; 3]> {
+    text.lines().filter_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let n = |i: usize| f.get(i)?.parse::<u64>().ok();
+        Some((f.get(2).filter(|d| whole_disk(d))?.to_string(), [n(5)?, n(9)?, n(12)?]))
+    }).collect()
+}
+
+fn disk_rates(before: &HashMap<String, [u64; 3]>, now: &HashMap<String, [u64; 3]>, secs: f64) -> Vec<DiskIo> {
+    let mut out: Vec<DiskIo> = now.iter().filter_map(|(name, n)| {
+        let b = before.get(name).filter(|_| secs > 0.0)?;
+        let per_s = |i: usize| (n[i].saturating_sub(b[i]) as f64 / secs) as u64;
+        Some(DiskIo { device: name.clone(), read_bps: per_s(0) * 512, write_bps: per_s(1) * 512, busy_pct: (n[2].saturating_sub(b[2]) as f64 / (secs * 10.0)).min(100.0) as f32 })
+    }).collect();
+    out.sort_by(|a, b| a.device.cmp(&b.device));
+    out
 }
 
 /// `(busy, idle)` jiffies from the `cpu` line of `/proc/stat`: user (guests included), nice,
@@ -645,6 +705,18 @@ mod tests {
         assert_eq!(super::arc_from(arc), 4000);
         assert_eq!(super::arc_from("size 4 500\nc_min 4 1000\n"), 0);
         assert_eq!(super::cgroup_used(900, "anon 300\ninactive_file 400\nactive_file 200\n", 1000), (500, 1000));
+    }
+
+    #[test]
+    fn disk_rates_come_from_whole_disks() {
+        for (d, whole) in [("sda", true), ("sda1", false), ("nvme0n1", true), ("nvme0n1p2", false), ("dm-0", false), ("loop3", false), ("zd16", false), ("mmcblk0", true), ("mmcblk0p1", false), ("vdb", true)] {
+            assert_eq!(super::whole_disk(d), whole, "{d}");
+        }
+        let before = super::diskstats("   8       0 sda 10 0 100 0 20 0 200 0 0 1000 0\n   8       1 sda1 1 0 1 0 1 0 1 0 0 1 0\n");
+        let now = super::diskstats("   8       0 sda 10 0 300 0 20 0 1200 0 0 1500 0\n");
+        let r = super::disk_rates(&before, &now, 10.0);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].read_bps, r[0].write_bps, r[0].busy_pct), (20 * 512, 100 * 512, 5.0));
     }
 
     #[test]

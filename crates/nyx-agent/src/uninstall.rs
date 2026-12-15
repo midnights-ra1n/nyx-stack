@@ -61,6 +61,16 @@ fn remove_from_containers() {
     }
 }
 
+/// TrueNAS: the Post Init script that puts the service back after each upgrade.
+fn remove_truenas_hook() {
+    let query = r#"[["comment", "=", "Nyx agent"]]"#;
+    let Ok(out) = Command::new("midclt").args(["call", "initshutdownscript.query", query]).output() else { return };
+    let list: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    for id in list.as_array().into_iter().flatten().filter_map(|s| s["id"].as_i64()) {
+        let _ = Command::new("midclt").args(["call", "initshutdownscript.delete", &id.to_string()]).status();
+    }
+}
+
 pub fn run(config: &str) -> anyhow::Result<()> {
     let id = Command::new("id").arg("-u").output().context("cannot read the user id")?;
     if id.stdout.trim_ascii() != b"0" {
@@ -70,7 +80,13 @@ pub fn run(config: &str) -> anyhow::Result<()> {
     remove_from_containers();
     systemctl(&["disable", "nyx-agent"]);
     remove_config(Path::new(config))?;
-    if exe.starts_with(PACKAGE_BIN_DIR) {
+    // On TrueNAS the agent, its settings and its start script share one folder of a data pool.
+    let truenas = exe.parent().filter(|d| d.join("start.sh").exists() && crate::truenas::version().is_some());
+    if let Some(dir) = truenas {
+        remove_truenas_hook();
+        remove_file(Path::new(UNIT))?;
+        fs::remove_dir_all(dir).with_context(|| format!("cannot remove {}", dir.display()))?;
+    } else if exe.starts_with(PACKAGE_BIN_DIR) {
         remove_package()?;
     } else {
         remove_file(Path::new(UNIT))?;

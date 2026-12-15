@@ -16,6 +16,13 @@ const OUTPUT_TAIL: usize = 4000;
 pub fn run(cfg: &Config, http: &ureq::Agent, cmd: Command, tx: &Sender<Msg>) {
     let mut restart = false;
     let outcome = match cmd.action {
+        Action::CheckUpdates if crate::truenas::version().is_some() => {
+            let list = crate::truenas::update();
+            let n = list.len();
+            let _ = tx.send(Msg::Updates(list));
+            Ok(format!("{n} TrueNAS update available"))
+        }
+        Action::UpdateSystem | Action::CleanSystem if crate::truenas::version().is_some() => Err(anyhow::anyhow!(crate::truenas::HANDS_OFF)),
         Action::CheckUpdates => match packages::check() {
             Some(list) => {
                 let n = list.len();

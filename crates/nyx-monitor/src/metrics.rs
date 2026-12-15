@@ -97,8 +97,16 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
         o.gauge("nyx_threshold_critical", "Critical threshold set in the monitor.", &[("metric", key)], crit as f64);
     }
 
+    let target = st.agent_target();
+    let today = Local::now().date_naive();
     for h in st.hosts.values() {
         let base = [("host", h.name.as_str()), ("host_id", h.id.as_str())];
+        if !h.agent_version.is_empty() {
+            o.gauge("nyx_host_agent_outdated", "1 when the agent runs another version than the one wanted.", &base, b(h.agent_version != target));
+        }
+        if let Some(a) = st.uptime.host_availability(&h.id, today, 7) {
+            o.gauge("nyx_host_availability_7d_percent", "Share of the last 7 days the host reported.", &base, a);
+        }
         o.gauge("nyx_host_info", "Host details, always 1.", &with(&base, &[("kind", &h.kind), ("parent", &h.parent), ("hostname", &h.hostname), ("ip", &h.ip),
             ("os", &h.os), ("kernel", &h.kernel), ("arch", &h.arch), ("agent_version", &h.agent_version), ("pve_node", &h.pve_node)]), 1.0);
         o.gauge("nyx_host_up", "1 while the agent reports, 0 once it is silent.", &base, b(h.online(now)));
@@ -146,6 +154,17 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
                 if let Some(v) = v { o.gauge(name, help, &dl, v); }
             }
         }
+        nyx_proto::prom::host_extras(&mut |n, help, l, v| o.gauge(n, help, l, v), &base, r, &live.pools, live.zfs.as_ref(), live.truenas.as_ref());
+        for s in &live.services {
+            let sl = with(&base, &[("service", &s.name), ("state", &s.active), ("sub", &s.sub)]);
+            o.gauge("nyx_service_active", "1 while the systemd service is active.", &sl, b(s.active == "active"));
+            o.gauge("nyx_service_failed", "1 when the systemd service failed.", &sl, b(s.active == "failed"));
+            o.gauge("nyx_service_restarts", "Restarts by systemd since the service was loaded.", &sl, f64::from(s.restarts));
+            if s.active == "active" {
+                o.gauge("nyx_service_cpu_usage_percent", "Service CPU usage, share of one core.", &sl, f64::from(s.cpu_pct));
+                o.gauge("nyx_service_memory_used_bytes", "Service memory in use.", &sl, s.mem as f64);
+            }
+        }
         if let Some(days) = h.full_days {
             o.gauge("nyx_host_disk_full_days", "Days until the fullest disk is full, at the pace of the last week.", &base, f64::from(days));
         }
@@ -172,6 +191,7 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
             o.gauge("nyx_container_cpu_usage_percent", "Container CPU usage.", &cl, c.cpu_pct as f64);
             o.gauge("nyx_container_memory_used_bytes", "Container memory in use.", &cl, c.mem_used as f64);
             o.gauge("nyx_container_memory_limit_bytes", "Container memory limit.", &cl, c.mem_limit as f64);
+            o.gauge("nyx_container_update_available", "1 when a newer image was published under its tag.", &cl, b(st.images.outdated(c)));
         }
         for g in &live.guests {
             let vmid = g.vmid.to_string();
@@ -213,6 +233,9 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
         if !p.history.is_empty() {
             o.gauge("nyx_probe_success_ratio", "Share of the recent checks that passed.", &pl, p.history.iter().filter(|u| **u).count() as f64 / p.history.len() as f64);
         }
+        if let Some(a) = st.uptime.availability(std::iter::once(&d.id), today, 7) {
+            o.gauge("nyx_probe_availability_7d_percent", "Share of the checks of the last 7 days that passed.", &pl, a);
+        }
         if let Some(days) = p.cert_days {
             o.gauge("nyx_probe_certificate_expiry_days", "Days until the TLS certificate expires.", &pl, days as f64);
         }
@@ -223,7 +246,7 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
             o.gauge("nyx_probe_value_status", "SNMP reading against its thresholds: 0 ok, 1 warning, 2 critical.", &rl, code(r.level));
         }
     }
-    if let Some(a) = st.uptime.availability(st.probes.keys(), Local::now().date_naive(), 7) {
+    if let Some(a) = st.uptime.availability(st.probes.keys(), today, 7) {
         o.gauge("nyx_probes_availability_7d_percent", "Availability of every probe over the last 7 days.", &[], a);
     }
 

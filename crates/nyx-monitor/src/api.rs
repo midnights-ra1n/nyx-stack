@@ -136,6 +136,12 @@ pub fn host_json(app: &App, id: &str) -> Option<Value> {
         v["pools"] = json!(l.pools);
         v["ups"] = json!(l.ups);
         v["gpus"] = json!(l.gpus);
+        v["zfs"] = json!(l.zfs);
+        v["truenas"] = json!(l.truenas);
+        v["load"] = json!(l.report.load);
+        v["cpus"] = json!(l.report.cpus);
+        v["nics"] = json!(l.report.nics);
+        v["disk_io"] = json!(l.report.disk_io);
         v["containers"] = l.containers.iter().map(|c| { let mut j = json!(c); j["outdated"] = json!(st.images.outdated(c)); j }).collect();
     }
     v["results"] = st.results.iter().filter(|r| r["host"] == id).cloned().collect();

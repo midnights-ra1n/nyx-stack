@@ -15,6 +15,7 @@ mod repos;
 mod services;
 mod smart;
 mod transport;
+mod truenas;
 mod uninstall;
 
 use config::Config;

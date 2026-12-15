@@ -2,7 +2,7 @@
   "title": "Nyx",
   "uid": "nyx-overview",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "1m",
   "time": {
     "from": "now-24h",
@@ -46,17 +46,17 @@
   },
   "panels": [
     {
-      "id": 1,
       "type": "row",
       "title": "Fleet",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
         "y": 0,
         "w": 24,
         "h": 1
       },
-      "panels": []
+      "id": 1
     },
     {
       "id": 2,
@@ -65,12 +65,6 @@
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 1,
-        "w": 4,
-        "h": 4
       },
       "targets": [
         {
@@ -83,7 +77,13 @@
         "defaults": {},
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
     },
     {
       "id": 3,
@@ -92,12 +92,6 @@
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 4,
-        "y": 1,
-        "w": 4,
-        "h": 4
       },
       "targets": [
         {
@@ -110,7 +104,13 @@
         "defaults": {},
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
     },
     {
       "id": 4,
@@ -119,12 +119,6 @@
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 1,
-        "w": 4,
-        "h": 4
       },
       "targets": [
         {
@@ -137,7 +131,13 @@
         "defaults": {},
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
     },
     {
       "id": 5,
@@ -146,12 +146,6 @@
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 1,
-        "w": 4,
-        "h": 4
       },
       "targets": [
         {
@@ -166,7 +160,13 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
     },
     {
       "id": 6,
@@ -175,12 +175,6 @@
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 1,
-        "w": 4,
-        "h": 4
       },
       "targets": [
         {
@@ -195,7 +189,13 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
     },
     {
       "id": 7,
@@ -204,12 +204,6 @@
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 20,
-        "y": 1,
-        "w": 4,
-        "h": 4
       },
       "targets": [
         {
@@ -222,21 +216,183 @@
         "defaults": {},
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
     },
     {
-      "id": 8,
+      "type": "stat",
+      "title": "Outdated agents",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "sum(nyx_host_agent_outdated)",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "id": 8
+    },
+    {
+      "type": "stat",
+      "title": "Failed services",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "sum(nyx_service_failed{host=~\"$host\"})",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 4,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "id": 9
+    },
+    {
+      "type": "stat",
+      "title": "TrueNAS alerts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "sum(nyx_truenas_alerts{host=~\"$host\",level=~\"warning|error|critical\"})",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 8,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "id": 10
+    },
+    {
+      "type": "stat",
+      "title": "Container updates",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "sum(nyx_container_update_available{host=~\"$host\"})",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "id": 11
+    },
+    {
+      "type": "stat",
+      "title": "Pool errors",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "sum(nyx_pool_errors{host=~\"$host\"})",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 16,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "id": 12
+    },
+    {
+      "type": "stat",
+      "title": "Restarts needed",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "sum(nyx_host_reboot_required{host=~\"$host\"})",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 20,
+        "y": 5,
+        "w": 4,
+        "h": 4
+      },
+      "id": 13
+    },
+    {
+      "id": 14,
       "type": "table",
       "title": "Hosts",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 5,
-        "w": 24,
-        "h": 8
       },
       "targets": [
         {
@@ -275,34 +431,34 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 8
+      }
     },
     {
-      "id": 9,
       "type": "row",
       "title": "Hosts",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 17,
         "w": 24,
         "h": 1
       },
-      "panels": []
+      "id": 15
     },
     {
-      "id": 10,
+      "id": 16,
       "type": "timeseries",
       "title": "CPU",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 14,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -317,21 +473,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 11,
+      "id": 17,
       "type": "timeseries",
       "title": "Memory",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 14,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -346,21 +502,84 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 12,
+      "type": "timeseries",
+      "title": "Load per CPU (1 min)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_host_load1{host=~\"$host\"} / nyx_host_cpus",
+          "legendFormat": "{{host}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "id": 18
+    },
+    {
+      "type": "bargauge",
+      "title": "Host availability (7 d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_host_availability_7d_percent{host=~\"$host\"}",
+          "legendFormat": "{{host}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "id": 19
+    },
+    {
+      "id": 20,
       "type": "timeseries",
       "title": "Network in",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 22,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -375,21 +594,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 13,
+      "id": 21,
       "type": "timeseries",
       "title": "Network out",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 22,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -404,21 +623,55 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 14,
+      "type": "timeseries",
+      "title": "Traffic by interface",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_network_receive_bytes_per_second{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{iface}} in",
+          "refId": "A"
+        },
+        {
+          "expr": "-nyx_network_transmit_bytes_per_second{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{iface}} out",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 8
+      },
+      "id": 22
+    },
+    {
+      "id": 23,
       "type": "timeseries",
       "title": "Temperature",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 30,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -433,21 +686,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 15,
+      "id": 24,
       "type": "bargauge",
       "title": "Disk usage",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 30,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -465,34 +718,382 @@
       "options": {
         "displayMode": "gradient",
         "orientation": "horizontal"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 8
       }
     },
     {
-      "id": 16,
       "type": "row",
-      "title": "Disks and containers",
+      "title": "Storage",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 58,
         "w": 24,
         "h": 1
       },
-      "panels": []
+      "id": 25
     },
     {
-      "id": 17,
+      "type": "bargauge",
+      "title": "Pool usage",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_pool_usage_percent{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{pool}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 12,
+        "h": 8
+      },
+      "id": 26
+    },
+    {
+      "type": "table",
+      "title": "Pools",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_pool_health{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "expr": "nyx_pool_usage_percent{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "B"
+        },
+        {
+          "expr": "nyx_pool_fragmentation_percent{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "C"
+        },
+        {
+          "expr": "nyx_pool_errors{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {},
+      "transformations": [
+        {
+          "id": "merge"
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "host_id": true
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 59,
+        "w": 12,
+        "h": 8
+      },
+      "id": 27
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk reads",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_disk_read_bytes_per_second{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{device}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 12,
+        "h": 8
+      },
+      "id": 28
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk writes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_disk_write_bytes_per_second{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{device}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 67,
+        "w": 12,
+        "h": 8
+      },
+      "id": 29
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk busy",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_disk_busy_percent{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{device}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 75,
+        "w": 12,
+        "h": 8
+      },
+      "id": 30
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk temperature",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_smart_temperature_celsius{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{device}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 75,
+        "w": 12,
+        "h": 8
+      },
+      "id": 31
+    },
+    {
+      "type": "timeseries",
+      "title": "ZFS ARC size",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_zfs_arc_size_bytes{host=~\"$host\"}",
+          "legendFormat": "{{host}} size",
+          "refId": "A"
+        },
+        {
+          "expr": "nyx_zfs_arc_max_bytes{host=~\"$host\"}",
+          "legendFormat": "{{host}} max",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 12,
+        "h": 8
+      },
+      "id": 32
+    },
+    {
+      "type": "timeseries",
+      "title": "ZFS ARC hit ratio",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "sum by (host) (rate(nyx_zfs_arc_hits_total{host=~\"$host\"}[15m])) / (sum by (host) (rate(nyx_zfs_arc_hits_total{host=~\"$host\"}[15m])) + sum by (host) (rate(nyx_zfs_arc_misses_total{host=~\"$host\"}[15m])))",
+          "legendFormat": "{{host}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 83,
+        "w": 12,
+        "h": 8
+      },
+      "id": 33
+    },
+    {
+      "type": "table",
+      "title": "ZFS datasets",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_dataset_used_bytes{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "expr": "nyx_dataset_available_bytes{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "B"
+        },
+        {
+          "expr": "nyx_dataset_compression_ratio{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {},
+      "transformations": [
+        {
+          "id": "merge"
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "host_id": true
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 91,
+        "w": 12,
+        "h": 8
+      },
+      "id": 34
+    },
+    {
+      "id": 35,
       "type": "table",
       "title": "SMART",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 39,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -526,21 +1127,237 @@
         {
           "id": "merge"
         }
-      ]
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 91,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 18,
+      "type": "row",
+      "title": "TrueNAS",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 99,
+        "w": 24,
+        "h": 1
+      },
+      "id": 36
+    },
+    {
+      "type": "bargauge",
+      "title": "TrueNAS alerts by level",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_truenas_alerts{host=~\"$host\"}",
+          "legendFormat": "{{host}} {{level}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 100,
+        "w": 12,
+        "h": 8
+      },
+      "id": 37
+    },
+    {
+      "type": "table",
+      "title": "TrueNAS tasks",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_truenas_task_status{host=~\"$host\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "expr": "nyx_truenas_task_last_run_timestamp_seconds{host=~\"$host\"} * 1000",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "Not run",
+                  "color": "text"
+                },
+                "0": {
+                  "text": "OK",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "Running",
+                  "color": "blue"
+                },
+                "2": {
+                  "text": "Failed",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {},
+      "transformations": [
+        {
+          "id": "merge"
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "host_id": true
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 100,
+        "w": 12,
+        "h": 8
+      },
+      "id": 38
+    },
+    {
+      "type": "row",
+      "title": "Services and containers",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 108,
+        "w": 24,
+        "h": 1
+      },
+      "id": 39
+    },
+    {
+      "type": "table",
+      "title": "Failed services",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_service_failed{host=~\"$host\"} == 1",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {},
+      "transformations": [
+        {
+          "id": "merge"
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "host_id": true,
+              "Value": true
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "id": 40
+    },
+    {
+      "type": "bargauge",
+      "title": "Service restarts (top 15)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "topk(15, nyx_service_restarts{host=~\"$host\"} > 0)",
+          "legendFormat": "{{host}} {{service}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "id": 41
+    },
+    {
+      "id": 42,
       "type": "table",
       "title": "Docker containers",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 39,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -555,21 +1372,70 @@
         "defaults": {},
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 19,
+      "type": "table",
+      "title": "Container updates available",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_container_update_available{host=~\"$host\"} == 1",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {},
+      "transformations": [
+        {
+          "id": "merge"
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "host_id": true,
+              "Value": true
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
+      "id": 43
+    },
+    {
+      "id": 44,
       "type": "timeseries",
       "title": "Container CPU",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 47,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -584,21 +1450,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 20,
+      "id": 45,
       "type": "timeseries",
       "title": "Proxmox guest CPU",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 47,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -613,34 +1479,34 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 21,
       "type": "row",
       "title": "Probes",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 55,
+        "y": 133,
         "w": 24,
         "h": 1
       },
-      "panels": []
+      "id": 46
     },
     {
-      "id": 22,
+      "id": 47,
       "type": "state-timeline",
       "title": "Probe state",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 56,
-        "w": 24,
-        "h": 6
       },
       "targets": [
         {
@@ -669,21 +1535,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 134,
+        "w": 24,
+        "h": 6
+      }
     },
     {
-      "id": 23,
+      "id": 48,
       "type": "timeseries",
       "title": "Probe latency",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 62,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -698,21 +1564,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 140,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 24,
+      "id": 49,
       "type": "bargauge",
       "title": "Certificate expiry",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 62,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -730,34 +1596,68 @@
       "options": {
         "displayMode": "basic",
         "orientation": "horizontal"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 140,
+        "w": 12,
+        "h": 8
       }
     },
     {
-      "id": 25,
+      "type": "bargauge",
+      "title": "Probe availability (7 d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "expr": "nyx_probe_availability_7d_percent",
+          "legendFormat": "{{probe}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 148,
+        "w": 12,
+        "h": 8
+      },
+      "id": 50
+    },
+    {
       "type": "row",
       "title": "Power and Tempo",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 70,
+        "y": 156,
         "w": 24,
         "h": 1
       },
-      "panels": []
+      "id": 51
     },
     {
-      "id": 26,
+      "id": 52,
       "type": "timeseries",
       "title": "Power by plug",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 71,
-        "w": 12,
-        "h": 8
       },
       "targets": [
         {
@@ -772,21 +1672,21 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 157,
+        "w": 12,
+        "h": 8
+      }
     },
     {
-      "id": 27,
+      "id": 53,
       "type": "stat",
       "title": "Tempo days left",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 71,
-        "w": 6,
-        "h": 8
       },
       "targets": [
         {
@@ -799,21 +1699,21 @@
         "defaults": {},
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 157,
+        "w": 6,
+        "h": 8
+      }
     },
     {
-      "id": 28,
+      "id": 54,
       "type": "stat",
       "title": "Tempo today / tomorrow",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 71,
-        "w": 6,
-        "h": 8
       },
       "targets": [
         {
@@ -833,6 +1733,12 @@
       },
       "options": {
         "textMode": "name"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 157,
+        "w": 6,
+        "h": 8
       }
     }
   ]

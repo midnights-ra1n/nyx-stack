@@ -759,11 +759,17 @@ The agent also reads, where there is one:
 
 | What | How | Alerts |
 | --- | --- | --- |
-| **Pools**: ZFS, Linux RAID (mdadm), Btrfs | `zpool status`, `/proc/mdstat`, `/sys/fs/btrfs`, every 5 minutes | Critical when a pool is degraded or worse, warning on errors it repaired or counted. With **Disk health**, as `smart` |
+| **Pools**: ZFS, Linux RAID (mdadm), Btrfs | `zpool status` and `zpool list` (size, space in use, fragmentation, disk errors), `/proc/mdstat`, `/sys/fs/btrfs`, every 5 minutes | Critical when a pool is degraded or worse, warning on errors it repaired or counted. With **Disk health**, as `smart` |
 | **UPS** | The [NUT](https://networkupstools.org) server or the apcupsd daemon of the host itself, on ports 3493 and 3551, every minute | On battery or battery to replace: warning. Battery low: critical. With **UPS** |
 | **Graphics cards**: NVIDIA and AMD | `nvidia-smi`, or sysfs, every minute | None |
+| **ZFS**: ARC and datasets | `/proc/spl/kstat/zfs/arcstats` and `zfs list`, every 5 minutes | None |
+| **TrueNAS SCALE**: alerts and data protection tasks | Its middleware, every 5 minutes. See [TrueNAS SCALE](agent.md#truenas-scale) | Its warnings and errors, and a failed run of an enabled task |
 
-They show on the host page, and pools on **Storage** too. Nothing is to configure: for a
+They show on the host page, and pools on **Storage** too. The host page has a **Storage**
+tab for ZFS (ARC, then each dataset with its space and compression) and the activity of
+each disk, a **TrueNAS** panel on its overview, and the traffic of each interface under
+**Network**. Its details give the load average over 1, 5 and 15 minutes, amber past one
+per CPU and red past two. Nothing is to configure: for a
 UPS, install NUT (with its server on, `upsd`) or apcupsd on the machine it is plugged into. One
 without an agent beside it, on a NAS or with its own network card, is
 [added in the settings](integrations.md#ups-eaton-apc-and-others). Intel graphics cards are not read. An

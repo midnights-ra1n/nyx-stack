@@ -125,6 +125,9 @@ pub fn render(r: &Report, containers: &[Container], smart: &[SmartDisk]) -> Stri
         if let Some(v) = d.temp_c { o.gauge("nyx_smart_temperature_celsius", "Drive temperature", &l, f64::from(v)); }
         if let Some(v) = d.power_on_hours { o.gauge("nyx_smart_power_on_hours", "Hours powered on", &l, v as f64); }
         o.gauge("nyx_smart_bad_sectors", "Reallocated and pending sectors", &l, d.bad_sectors as f64);
+        if let Some(v) = d.power_cycles { o.gauge("nyx_smart_power_cycles", "Power cycles", &l, v as f64); }
+        if let Some(v) = d.written_bytes { o.gauge("nyx_smart_written_bytes", "Bytes written over the drive's life", &l, v as f64); }
+        if let Some(v) = d.capacity { o.gauge("nyx_smart_capacity_bytes", "Drive capacity", &l, v as f64); }
     }
     for p in r.pools.iter().flatten() {
         let health = match p.health { Health::Ok => 0.0, Health::Warn => 1.0, Health::Crit => 2.0 };
@@ -155,6 +158,7 @@ pub fn render(r: &Report, containers: &[Container], smart: &[SmartDisk]) -> Stri
             o.gauge("nyx_container_memory_used_bytes", "Memory used", &l, c.mem_used as f64);
         }
     }
+    nyx_proto::prom::host_extras(&mut |n, help, l, v| o.gauge(n, help, l, v), &h, r, r.pools.as_deref().unwrap_or_default(), r.zfs.as_ref(), r.truenas.as_ref());
     let mut s = String::new();
     for (name, help, body) in o.0 {
         let _ = write!(s, "# HELP {name} {help}\n# TYPE {name} gauge\n{body}");

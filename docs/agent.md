@@ -126,6 +126,40 @@ Copy the [minimal agent compose file](deployment.md#minimal-compose-files), or u
 network, and privileges for SMART. It cannot apply system updates, and the
 self-update is lost when the container is recreated, so prefer systemd where you can.
 
+### TrueNAS SCALE
+
+Use the same **Add host** command, as root in **System, Shell** or over SSH, with the type
+**Physical server** (or **VM** for a virtualised TrueNAS). The installer sees TrueNAS and
+adapts, as its system is read-only and replaced by each upgrade:
+
+- The binary and its settings go to `.nyx-agent` on the first data pool, such as
+  `/mnt/tank/.nyx-agent`. Add `--dir /mnt/POOL/some/dataset` to choose.
+- A **Post Init** script, *Nyx agent*, appears under **System, Advanced, Init/Shutdown
+  Scripts**: it puts the service back at each boot, so the agent survives upgrades.
+- smartmontools is already there; nothing is installed with apt, which TrueNAS turns off.
+
+With Ansible, set `nyx_agent_dir` for the same choice.
+
+On top of what any host sends, a TrueNAS host reports:
+
+| Data | From | Shown |
+| --- | --- | --- |
+| Version | `/etc/version` | As the system, `TrueNAS 25.04.2` |
+| Alerts not dismissed | `midclt call alert.list` | On the host page; warnings and errors also open alerts in Nyx |
+| Replication, periodic snapshot and cloud sync tasks, with their last run | `midclt call replication.query`, `pool.snapshottask.query`, `cloudsync.query` | On the host page; a failed run of an enabled task opens an alert |
+| A TrueNAS release on offer | `midclt call update.check_available` | As the one pending update of the host |
+
+The middleware is asked every 5 minutes, four calls in all. Pools, datasets, the ARC, disk
+activity and SMART come from `zpool`, `zfs`, `/proc` and `smartctl`, as on any Linux host,
+which cost far less. Apps run on Docker since TrueNAS 24.10, and show as containers.
+
+**Update system** and **Clean up** are refused on TrueNAS: it updates as a whole, from its
+web interface under **System, Update**. The agent updates itself as anywhere else, in its
+folder on the data pool.
+
+To remove it: `sudo /mnt/POOL/.nyx-agent/nyx-agent uninstall` removes the service, the
+Post Init script and the folder.
+
 ## Host types
 
 | Type | SMART | Proxmox guests | Notes |
@@ -272,12 +306,16 @@ Caddy and Traefik pass WebSockets on as they are. Agent binary downloads still u
 | Data | Frequency | Notes |
 | --- | --- | --- |
 | Uptime, CPU, RAM, swap, network, disk usage | Each report | In an LXC container, CPU comes from its own cgroup, as a share of the cores it may use: `/proc/stat` there is the host's |
+| Load average, CPUs, traffic per interface | Each report | `/proc/loadavg`, and the interfaces the network totals count |
+| Disk activity | Each report | Bytes read and written per second, and busy time, of each whole disk, from `/proc/diskstats`. None in an LXC container |
 | Temperature | Each report | Highest sensor. None in an LXC container, which would only see its host's |
 | Docker containers | When changed | Through `/var/run/docker.sock`, skipped if absent. With the digest of each image, to tell when it has a newer version |
 | systemd services | Once a minute, when changed | Every loaded service: state, since when, main PID, memory, CPU share, restarts, start at boot, type, last result and unit file. Two `systemctl` calls, at most 400 services. Skipped without systemd |
 | VPN tunnels | Each report | Interface, type, address and traffic |
 | Pending system updates | Daily | At the hour set in the monitor. With the CVEs each fixes and its severity: `dnf updateinfo`, or the Debian and Ubuntu changelogs of security updates (up to 40 per check). See [CVEs](monitoring.md#cves) |
-| Pools (ZFS, mdadm, Btrfs) | Every 5 min, when changed | State, and what is wrong. See [Pools, UPS and graphics cards](monitoring.md#pools-ups-and-graphics-cards) |
+| Pools (ZFS, mdadm, Btrfs) | Every 5 min, when changed | State, and what is wrong; for ZFS also size, space in use, fragmentation and the error counts of its disks. See [Pools, UPS and graphics cards](monitoring.md#pools-ups-and-graphics-cards) |
+| ZFS cache and datasets | Every 5 min, when changed | ARC size, its limit, hits and misses from `/proc/spl/kstat/zfs/arcstats`; each file system and volume with `zfs list`: used, available, data alone, compression ratio, quota. The 300 biggest at most |
+| TrueNAS | Every 5 min, when changed | Alerts and tasks from its middleware. See [TrueNAS SCALE](#truenas-scale) |
 | UPS | Once a minute, when changed | From the NUT server of the host, `127.0.0.1:3493`, and its apcupsd daemon, `127.0.0.1:3551`. Nothing is started where there is none |
 | Graphics cards | Once a minute, when changed | NVIDIA through `nvidia-smi`, AMD through sysfs: load, memory, temperature, power |
 | SMART health and remaining life | Periodically | Physical hosts. Summarised as a simple state |
@@ -432,7 +470,7 @@ first.
 | Path | Purpose |
 | --- | --- |
 | `/usr/local/bin/nyx-agent` | Binary (`/usr/bin` when installed from a package) |
-| `/etc/nyx/agent.conf` | Configuration, mode 0600 |
+| `/etc/nyx/agent.conf` | Configuration, mode 0600. On TrueNAS, a link to `agent.conf` in the agent's folder on the data pool |
 | `/run/nyx-agent/` | tmpfs: journal cursors |
 
 ## Removing
