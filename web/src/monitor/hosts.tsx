@@ -811,13 +811,45 @@ function HostFacts({ h }: { h: any }) {
 }
 
 /** The host page's tabs with their panels in default columns. A tab with none of its panels on a host is left out. */
+/** A Proxmox container made from an OCI image: which image it follows, and making it again from a newer one. */
+function OciImage({ h, edit, reload, send }: { h: any; edit?: any; reload: () => void; send: (body: any, msg: string) => Promise<string | undefined> }) {
+  const [image, setImage] = useState(h.oci_image ?? "")
+  const [error, setError] = useState("")
+  const [queued, setQueued] = useState("")
+  const results = useApi<any[]>(queued ? "/api/results" : null, { poll: true, every: 5000 })
+  const done = results.data?.find((r) => r.id === queued)
+  const save = async () => {
+    setError("")
+    try { await api(`/api/hosts/${h.id}`, { method: "PATCH", body: { oci_image: image.trim() } }); reload() } catch (e) { setError((e as Error).message) }
+  }
+  const update = async () => {
+    if (!(await ask(t("Make this container again from the latest {image}? It stops for the time of the pull. Its settings and mount points stay; what it wrote elsewhere stays on its old disk, kept as an unused volume.", { image: h.oci_image }), { action: "Update image" }))) return
+    setQueued((await send({ action: "update_oci" }, "Image update requested.")) ?? "")
+  }
+  const [level, label]: [Level, string] = !h.oci_image ? ["off", "No image set"] : !h.oci_known ? ["off", "Not checked yet"] : h.oci_outdated ? ["info", "Newer image available"] : ["ok", "Up to date"]
+  return (
+    <Panel title={t("Image")} edit={edit} help="Proxmox keeps no trace of the image a container came from: name it here. Nyx then compares it with the registry every day, once it has made the container from it a first time.">
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3"><Mono>{h.oci_image || "—"}</Mono><Status level={level} label={label} /></div>
+        <form className="flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); save() }}>
+          <div className="flex-1"><Input label="Image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/library/nginx:latest" /></div>
+          <Button type="submit" disabled={image.trim() === (h.oci_image ?? "")}>{t("Save")}</Button>
+        </form>
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <div><Button variant="primary" disabled={!h.oci_image || (!!queued && !done)} onClick={update}><ArrowPathIcon className="size-5" aria-hidden />{t(queued && !done ? "Updating…" : "Update image")}</Button></div>
+        {done && <p className={`font-mono text-[13px] whitespace-pre-wrap ${done.ok ? "text-fg2" : "text-crit"}`}>{done.output}</p>}
+      </div>
+    </Panel>
+  )
+}
+
 const HOST_TABS = [
   { id: "overview", label: "Overview", cols: [["details", "truenas", "usage", "cpu", "disk", "temperature"], ["disks", "pools", "smart", "ups", "gpus", "memory", "bandwidth"]] },
   { id: "storage", label: "Storage", cols: [["zfs"], ["io"]] },
   { id: "services", label: "Services", cols: [["services", "containers"]] },
   { id: "logs", label: "Logs", cols: [["logs"]] },
   { id: "network", label: "Network", cols: [["nics", "vpn", "firewall"]] },
-  { id: "maintenance", label: "Maintenance", cols: [["updates", "repos"], ["agent"]] },
+  { id: "maintenance", label: "Maintenance", cols: [["image", "updates", "repos"], ["agent"]] },
 ]
 
 export function HostDetail({ id }: { id: string }) {
@@ -952,6 +984,7 @@ export function HostDetail({ id }: { id: string }) {
     { id: "firewall", title: "Firewall", absent: watched || !h.firewall, render: (edit: any) => (
       <Panel title={t("Firewall")} flush edit={edit}><FirewallPanel id={id} fw={h.firewall} name={h.name} onSent={reload} /></Panel>
     ) },
+    { id: "image", title: "Image", absent: !h.oci, render: (edit: any) => <OciImage h={h} edit={edit} reload={reload} send={send} /> },
     { id: "updates", title: "Updates", absent: watched, render: (edit: any) => (
       <Panel title={t("Updates")} edit={edit}>
         {updating && (

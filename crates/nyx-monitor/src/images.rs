@@ -27,6 +27,25 @@ impl Images {
     pub fn outdated(&self, c: &Container) -> bool {
         !c.digest.is_empty() && self.latest.get(&c.image).is_some_and(|l| *l != c.digest)
     }
+
+    /// Whether the image a Proxmox OCI container follows moved on since Nyx last made it from it.
+    pub fn oci_outdated(&self, h: &crate::state::Host) -> bool {
+        !h.oci_digest.is_empty() && self.latest.get(&h.oci_image).is_some_and(|l| *l != h.oci_digest)
+    }
+}
+
+/// After the container was made again from its image: the digest it runs now. Read right
+/// after the pull, so it is the one the registry gave Proxmox.
+pub async fn made_again(app: &App, ct: &str) -> anyhow::Result<()> {
+    let image = app.lock().hosts.get(ct).map(|h| h.oci_image.clone()).unwrap_or_default();
+    let digest = latest(&app.http, &image).await?;
+    {
+        let mut st = app.lock();
+        if let Some(h) = st.hosts.get_mut(ct) { h.oci_digest = digest.clone(); }
+        st.images.latest.insert(image, digest.clone());
+    }
+    app.core.pb.update("hosts", ct, &serde_json::json!({"oci_digest": digest})).await?;
+    Ok(())
 }
 
 /// `(registry, repository, tag)`. `None` for an image pinned by digest or known by its ID only.
@@ -86,7 +105,8 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
             return Ok(());
         }
         let daily = now.hour() == st.maintenance.check_hour && st.images.day != day;
-        let images: HashSet<String> = st.hosts.values().filter_map(|h| h.live.as_ref()).flat_map(|l| &l.containers).filter(|c| !c.digest.is_empty()).map(|c| c.image.clone()).collect();
+        let mut images: HashSet<String> = st.hosts.values().filter_map(|h| h.live.as_ref()).flat_map(|l| &l.containers).filter(|c| !c.digest.is_empty()).map(|c| c.image.clone()).collect();
+        images.extend(st.hosts.values().filter(|h| !h.oci_digest.is_empty()).map(|h| h.oci_image.clone()));
         if images.is_empty() || (st.images.ran && !daily) {
             return Ok(());
         }
@@ -119,6 +139,13 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
                 }
                 if !names.is_empty() {
                     news.push((h.name.clone(), names));
+                }
+            }
+            // Proxmox OCI containers report through their host, and may have no agent of their own.
+            let images = &mut st.images;
+            for h in st.hosts.values().filter(|h| !h.muted && h.alerting.on("updates")) {
+                if images.oci_outdated(h) && images.told.insert((h.id.clone(), images.latest[&h.oci_image].clone())) {
+                    news.push((h.name.clone(), vec![h.oci_image.clone()]));
                 }
             }
         }

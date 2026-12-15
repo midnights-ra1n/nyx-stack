@@ -372,6 +372,9 @@ pub struct Host {
     pub back_at: i64,
     /// Days until the fullest disk is full at the pace of the last week, see [`crate::forecast`].
     pub full_days: Option<f32>,
+    /// OCI application container: the image it follows, and its digest when Nyx last made it from it.
+    pub oci_image: String,
+    pub oci_digest: String,
 }
 
 impl Host {
@@ -494,6 +497,8 @@ impl Host {
             ct_install_at: 0,
             back_at: 0,
             full_days: None,
+            oci_image: s("oci_image"),
+            oci_digest: s("oci_digest"),
         }
     }
 }
@@ -638,7 +643,7 @@ pub fn lasted(secs: i64) -> String {
 }
 
 /// A time of day, with the date when it is not today: in the server's time zone.
-fn local_time(ts: i64) -> String {
+pub fn local_time(ts: i64) -> String {
     use chrono::TimeZone;
     let Some(t) = chrono::Local.timestamp_opt(ts, 0).single() else { return String::new() };
     if t.date_naive() == chrono::Local::now().date_naive() { t.format("%H:%M").to_string() } else { t.format("%Y-%m-%d %H:%M").to_string() }
@@ -688,6 +693,10 @@ pub struct State {
     /// What the registries last said about the images running here.
     pub images: crate::images::Images,
     pub results: VecDeque<Value>,
+    /// Image updates sent to a Proxmox host, by command: the container each one is for.
+    pub oci_pending: HashMap<String, String>,
+    /// Containers whose image update succeeded, for their new digest to be saved.
+    pub oci_done: Vec<String>,
     pub thresholds: Thresholds,
     pub maintenance: Maintenance,
     pub last_check_day: i64,
@@ -720,6 +729,7 @@ pub struct State {
     pub history_day: Option<NaiveDate>,
     /// Until when someone is using the monitor, see [`VIEW_S`].
     pub viewed_until: i64,
+    pub cluster: crate::cluster::Cluster,
 }
 
 pub struct App {
@@ -1043,7 +1053,8 @@ impl State {
             .map(|h| {
                 let key = format!("offline:{}", h.id);
                 // An alert already open stays, whatever its server does next: closing it would say the guest is back.
-                let explained = || !self.alerts.contains_key(&key) && self.hosts.get(&h.parent).is_some_and(|p| explained_by(p, now));
+                // So does a host whose site is cut off, as its cluster node tells.
+                let explained = || !self.alerts.contains_key(&key) && (self.hosts.get(&h.parent).is_some_and(|p| explained_by(p, now)) || self.cluster.explains(&h.tags, now));
                 let wanted = (h.down_for_alerts(now) && !explained()).then(|| {
                     let mut guests: Vec<&str> = self.hosts.values().filter(|g| g.parent == h.id).map(|g| g.name.as_str()).collect();
                     guests.sort_unstable();
@@ -1179,6 +1190,7 @@ impl State {
         }
         for res in r.results.drain(..) {
             if let Some(u) = &mut h.update { u.finish(&res); }
+            if let Some(ct) = self.oci_pending.remove(&res.id).filter(|_| res.ok) { self.oci_done.push(ct); }
             if self.results.len() == 200 { self.results.pop_front(); }
             self.results.push_back(json!({"id": res.id, "host": h.id, "ok": res.ok, "output": res.output, "t": now}));
         }

@@ -46,6 +46,10 @@ pub fn run(cfg: &Config, http: &ureq::Agent, cmd: Command, tx: &Sender<Msg>) {
             let _ = tx.send(Msg::ReposChanged);
             done
         }
+        Action::UpdateOci { vmid, image } => {
+            let host = sysinfo::System::host_name().unwrap_or_default();
+            crate::oci::update(host.split('.').next().unwrap_or_default(), vmid, &image)
+        }
         Action::InstallInCt { vmid, token, key } => install_in_ct(cfg, http, vmid, &token, &key),
         Action::SetKind { .. } | Action::SetDns { .. } | Action::PowerOff => Ok(String::new()), // handled by the main loop
         Action::Unsupported => Err(anyhow::anyhow!("this agent ({}) is older than the monitor and cannot do this: update the agent", env!("CARGO_PKG_VERSION"))),

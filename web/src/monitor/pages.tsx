@@ -317,6 +317,11 @@ function ProbeView({ def, probe, onEdit, onToggle, onDelete }: { def: any; probe
         </div>
       </div>
       {def.type === "push" && <HeartbeatHelp def={def} last={probe?.last_push} />}
+      {probe?.nodes?.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {probe.nodes.map((n: any) => <span key={n.name} title={n.message || undefined} className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-xs"><span className="text-fg2">{t("Seen from {name}", { name: n.name })}</span><Status level={n.up ? "ok" : "crit"} label={n.up ? "Up" : "Down"} /></span>)}
+        </div>
+      )}
       <div className="flex flex-col gap-1">
         <Heartbeats values={probe?.history} count={60} tall />
         <div className="flex justify-between gap-4 text-xs text-fg3"><span className="shrink-0">{probe?.interval_s ? t("Every {n} s", { n: probe.interval_s }) : ""}</span><span className="min-w-0 text-right break-words">{def.enabled && probe?.message}</span></div>

@@ -31,6 +31,7 @@ fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
         "issues": host_issues(h, th).into_iter().map(|(level, message)| json!({"level": level, "message": message})).collect::<Vec<_>>(),
         "installed": h.last_seen > 0,
         "oci": parent.is_some_and(|p| p.guests.iter().any(|g| g.vmid == h.vmid && g.oci)),
+        "oci_image": h.oci_image, "oci_outdated": st.images.oci_outdated(h), "oci_known": !h.oci_digest.is_empty(),
         "cpu": r.map(|r| r.cpu_pct), "mem": r.map(|r| pct(r.mem_used, r.mem_total)),
         "swap": r.map(|r| pct(r.swap_used, r.swap_total)), "uptime_s": r.map(|r| r.uptime_s), "temp": r.and_then(|r| r.temp_c),
         "rx": r.map(|r| r.net_rx_bps), "tx": r.map(|r| r.net_tx_bps),
@@ -268,6 +269,8 @@ struct HostPatch {
     name: Option<String>,
     /// The physical server it runs on, empty for the top level: where it sits in the tree.
     parent: Option<String>,
+    /// Proxmox OCI container: the image it follows, empty for none.
+    oci_image: Option<String>,
 }
 
 /// Renames a host, sets its tags and what it alerts on, keeps it out of alerts and
@@ -280,6 +283,10 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
     let mut rec = serde_json::Map::new();
     if name == Some("") {
         return Err(ApiError::bad_request("name is required"));
+    }
+    let oci_image = b.oci_image.as_deref().map(str::trim);
+    if oci_image.is_some_and(|i| !i.is_empty() && !nyx_proto::oci_image_ok(i)) {
+        return Err(ApiError::bad_request("not an image reference, such as docker.io/library/nginx:latest"));
     }
     {
         let mut st = app.lock();
@@ -325,6 +332,12 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
         }
         if let Some(t) = &tags {
             h.tags = t.clone();
+        }
+        // Another image: what it runs is unknown until Nyx makes it from that one.
+        if let Some(i) = oci_image.filter(|i| *i != h.oci_image) {
+            (h.oci_image, h.oci_digest) = (i.into(), String::new());
+            rec.insert("oci_image".into(), i.into());
+            rec.insert("oci_digest".into(), "".into());
         }
     }
     if let Some(n) = name {
@@ -411,6 +424,22 @@ async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>
                 return Err(ApiError::bad_request("unknown operation or invalid service name"));
             }
             Action::Service { op, name }
+        }
+        "update_oci" => {
+            let (parent, vmid, image) = {
+                let st = app.lock();
+                let h = st.hosts.get(&id).ok_or_else(ApiError::not_found)?;
+                (h.parent.clone(), h.vmid, h.oci_image.clone())
+            };
+            if parent.is_empty() || vmid == 0 {
+                return Err(ApiError::bad_request("only a container of a Proxmox host can follow an image"));
+            }
+            if image.is_empty() {
+                return Err(ApiError::bad_request("set the image it follows first"));
+            }
+            let cmd = app.enqueue(&parent, Action::UpdateOci { vmid, image }).ok_or_else(ApiError::not_found)?;
+            app.lock().oci_pending.insert(cmd.clone(), id);
+            return Ok(Json(json!({"id": cmd})));
         }
         _ => return Err(ApiError::bad_request("unknown action")),
     };

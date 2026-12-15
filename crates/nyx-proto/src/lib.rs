@@ -533,6 +533,12 @@ pub fn container_name_ok(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
 }
 
+/// An image reference as registries take it, `registry/repo:tag` or `repo@sha256:…`: never an
+/// option or anything a shell would read.
+pub fn oci_image_ok(image: &str) -> bool {
+    image.len() <= 255 && image.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && image.chars().all(|c| c.is_ascii_alphanumeric() || "._-/:@".contains(c))
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Health {
@@ -679,6 +685,9 @@ pub enum Action {
     /// Proxmox host only: install the agent inside one of its containers with `pct`, so that
     /// the container reports for itself. The container reaches the monitor at the host's address.
     InstallInCt { vmid: u32, token: String, key: String },
+    /// Proxmox host only: make one of its OCI application containers again from a newer
+    /// pull of `image`, keeping its settings and mount points.
+    UpdateOci { vmid: u32, image: String },
     /// `start`, `stop`, `restart` or `logs` of a Docker container.
     Container { op: String, name: String },
     /// `start`, `stop`, `restart`, `logs`, `status` or `cat` (its unit file) of a systemd service.

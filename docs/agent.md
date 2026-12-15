@@ -241,6 +241,42 @@ An agent started by hand in an OCI container does report CPU, memory, disks and 
 The host page then warns that logs, updates and Docker state stay empty when the image
 has no journald, package manager or Docker.
 
+#### Updating the image
+
+Proxmox has no command to move an OCI container to a newer image, and does not record
+which image a container came from. Nyx does both, from the **Image** panel of the
+container's **Maintenance** tab:
+
+1. Name the image it follows, such as `docker.io/library/nginx:latest`.
+2. **Update image** asks the agent of its Proxmox host to:
+   - pull the image into the first storage that holds container templates (`local` when it
+     does), through `pvesh create /nodes/<node>/storage/<storage>/oci-registry-pull`;
+   - stop the container, then make it again under the same VMID from the new template, with a
+     new system disk of the same size, on the same storage, privileged or not as before;
+   - put back its settings: name, CPU, memory, network with its MAC address, mount points,
+     options, notes and environment. What it runs (`entrypoint`, `lxc.init.*`), its system
+     and architecture come from the new image;
+   - keep the old system disk as an `unusedN` volume, named in the notes, and start the
+     container again if it was running.
+3. If it does not start, the old settings and disk come back, it starts on its old image,
+   and the new disk is deleted. The answer under the button says which happened.
+
+Nothing on a mount point is touched: keep the data of an application there, as with Docker
+volumes. What it wrote on its system disk stays on the old disk until the next update, which
+deletes it once the container has started on the newer image. Until then, it can be
+attached again by hand.
+
+Refused: a container with snapshots (they would point at a disk it no longer uses), locked
+by a task, or with its own `lxc.idmap`. The agent keeps a copy of the settings in
+`/var/lib/nyx-agent/ct<vmid>.conf` while it works, should it stop halfway.
+
+Once Nyx has made a container from its image, it compares the image with its registry each
+day, with **Look for newer container images**, and the panel says **Newer image available**.
+The daily notification of container updates names it too.
+
+Application containers are a technology preview of Proxmox VE: try an update on a container
+you can lose first.
+
 ## Report pace
 
 The monitor sets the pace in each answer:

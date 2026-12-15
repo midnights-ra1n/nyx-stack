@@ -523,6 +523,39 @@ the website check itself fails.
 An alert opens after two failures in a row, so a single lost packet stays quiet. A missed
 heartbeat alerts at once, as it already had its delay.
 
+### Cluster (beta)
+
+A probe run from one place says nothing about the place itself. With the monitor on a VPS and
+the lab at home, a cut of the home internet turns every probe of the lab red and sends one
+alert per service. A **node** fixes that: another Nyx monitor, at home, that runs the
+probes of the VPS and says what it sees.
+
+1. On the primary (the VPS), **Settings, Cluster (beta)**, **Create node token**.
+2. On the node (a monitor at home, Docker or package as usual), same page, **Node of
+   another monitor**: the primary's address, the token, and a name such as `home`.
+3. On the primary, tag the hosts of that site with the node's name, `home`.
+
+The node calls the primary every 30 seconds with its results, and the answer brings the
+probes to run: every enabled probe but heartbeats, which jobs call on the primary. Nothing
+needs to reach the node, which can stay behind NAT. On the primary:
+
+| The node | A probe that fails here | A host tagged with its name that goes silent |
+| --- | --- | --- |
+| Calls, and sees the probe up | Does not alert: only the way from the VPS fails | Alerts as usual |
+| Calls, and sees it down too | Alerts as usual | Alerts as usual |
+| Has not called for 90 s | Does not alert if the node last saw it up | Does not alert |
+
+A silent node raises one critical alert, *Cluster node home is not calling*, and it closes when
+the node calls again. The probes and hosts it held back then alert on their own if they are
+still down. Each probe's page shows what every node sees.
+
+What the beta does not do yet: nodes keep no history for the primary, so the time of a cut
+stays a gap in the primary's charts; the node runs the probes for itself too, without alerting,
+and its own pages do not list them; agents keep reporting to the primary only. Nodes are known
+from their first call after the primary starts: a node silent since before a restart raises no
+alert until it calls once. **Forget** takes a node out; a new token shuts out the nodes that
+use the old one.
+
 ### Heartbeats
 
 The other probes ask; a heartbeat waits. It is for what nobody can query: a backup, a cron

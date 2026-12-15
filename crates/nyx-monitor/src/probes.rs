@@ -259,7 +259,7 @@ pub async fn reload(app: &App) -> anyhow::Result<()> {
     let live: Vec<String> = defs.iter().map(|d| d.id.clone()).collect();
     {
         let mut st = app.lock();
-        st.probes.retain(|id, _| defs.iter().any(|d| d.id == *id));
+        st.probes.retain(|id, _| id.starts_with(crate::cluster::PREFIX) || defs.iter().any(|d| d.id == *id));
         for d in defs {
             match st.probes.get_mut(&d.id) {
                 Some(p) => p.def = d,
@@ -328,23 +328,30 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
 
 async fn conclude(app: &App, def: &ProbeDef, result: anyhow::Result<Outcome>) -> anyhow::Result<()> {
     let wanted = {
-        let mut st = app.lock();
+        let mut guard = app.lock();
+        let st = &mut *guard;
         let Some(p) = st.probes.get_mut(&def.id) else { return Ok(()) };
         p.running = false;
         p.record(result);
-        alerts_for(p)
+        // Run for a primary, which alerts on what this node sees.
+        if def.id.starts_with(crate::cluster::PREFIX) {
+            return Ok(());
+        }
+        alerts_for(p, &st.cluster, Utc::now().timestamp())
     };
     app.reconcile(&format!("probe:{}", def.id), wanted).await
 }
 
-fn alerts_for(p: &ProbeLive) -> Vec<Wanted> {
+fn alerts_for(p: &ProbeLive, cluster: &crate::cluster::Cluster, now: i64) -> Vec<Wanted> {
     let d = &p.def;
     let mut out = vec![];
     if d.muted {
         return out;
     }
+    // Another site of the cluster sees it up, or saw it up before its own site went silent.
+    let held = cluster.up_elsewhere(&d.id, now).or_else(|| cluster.waits_for(&d.id, now)).is_some();
     // A missed heartbeat already had its delay: no lost packet to rule out.
-    if p.fails >= if d.kind == "push" { 1 } else { FAILS_TO_ALERT } {
+    if !held && p.fails >= if d.kind == "push" { 1 } else { FAILS_TO_ALERT } {
         out.push(Wanted { key: format!("probe:{}", d.id), kind: "state", severity: "crit", message: format!("{} is down: {}", d.name, p.message), detail: if d.kind == "push" { String::new() } else { format!("Target: {}", d.target) }, host: if d.kind == "push" { d.name.clone() } else { d.target.clone() } });
     }
     if let (Some(days), true) = (p.cert_days, p.up == Some(true)) {
@@ -538,6 +545,11 @@ pub fn snapshot(app: &App) -> Vec<Value> {
         j["uptime_90d"] = json!(st.uptime.overall(&p.def.id, today, false));
         j["days"] = json!(st.uptime.series(&p.def.id, today, false));
         j["interval_s"] = json!(p.def.interval_s);
+        j["nodes"] = json!(st.cluster.nodes.iter().filter_map(|(name, n)| {
+            let s = n.results.get(&p.def.id)?;
+            Some(json!({"name": name, "up": s.up, "latency_ms": s.latency_ms, "message": s.message, "last_seen": n.last_seen}))
+        }).collect::<Vec<_>>());
+        j["cluster"] = json!(p.def.id.starts_with(crate::cluster::PREFIX));
         j
     }).collect()
 }
@@ -574,7 +586,7 @@ mod tests {
         assert!(heartbeat(100, true, day, 101).is_err(), "the job failed");
         let mut p = ProbeLive::new(parse_def(&json!({"id": "p", "name": "backup", "type": "push"})));
         p.record(Err(anyhow::anyhow!("no call for 2 days")));
-        assert_eq!((alerts_for(&p)[0].severity, alerts_for(&p)[0].host.as_str()), ("crit", "backup"), "at the first miss");
+        assert_eq!((alerts_for(&p, &Default::default(), 0)[0].severity, alerts_for(&p, &Default::default(), 0)[0].host.as_str()), ("crit", "backup"), "at the first miss");
     }
 
     #[test]
@@ -606,11 +618,25 @@ mod tests {
     fn single_failure_stays_quiet_two_alert_recovery_clears() {
         let mut p = probe(21);
         p.record(Err(anyhow::anyhow!("x")));
-        assert!(alerts_for(&p).is_empty());
+        assert!(alerts_for(&p, &Default::default(), 0).is_empty());
         p.record(Err(anyhow::anyhow!("x")));
-        assert_eq!(alerts_for(&p)[0].severity, "crit");
+        assert_eq!(alerts_for(&p, &Default::default(), 0)[0].severity, "crit");
         p.record(ok(None));
-        assert!(alerts_for(&p).is_empty());
+        assert!(alerts_for(&p, &Default::default(), 0).is_empty());
+    }
+
+    #[test]
+    fn a_node_that_sees_it_up_holds_the_alert_back() {
+        let mut p = probe(21);
+        p.record(Err(anyhow::anyhow!("x")));
+        p.record(Err(anyhow::anyhow!("x")));
+        let mut c = crate::cluster::Cluster::default();
+        let seen = crate::cluster::Seen { up: true, ..Default::default() };
+        c.nodes.insert("home".into(), crate::cluster::Node { last_seen: 1000, version: String::new(), results: [(p.def.id.clone(), seen)].into() });
+        assert!(alerts_for(&p, &c, 1010).is_empty(), "up from home");
+        assert!(alerts_for(&p, &c, 5000).is_empty(), "home went silent while it saw it up");
+        c.nodes.get_mut("home").unwrap().results.clear();
+        assert_eq!(alerts_for(&p, &c, 1010).len(), 1, "home does not run it");
     }
 
     #[test]
@@ -619,18 +645,18 @@ mod tests {
         p.record(Err(anyhow::anyhow!("x")));
         p.record(Err(anyhow::anyhow!("x")));
         assert_eq!((p.up, p.fails), (Some(false), 2));
-        assert!(alerts_for(&p).is_empty());
+        assert!(alerts_for(&p, &Default::default(), 0).is_empty());
     }
 
     #[test]
     fn certificate_severity_follows_days_left() {
         let mut p = probe(21);
         p.record(ok(Some(30)));
-        assert!(alerts_for(&p).is_empty());
+        assert!(alerts_for(&p, &Default::default(), 0).is_empty());
         p.record(ok(Some(20)));
-        assert_eq!(alerts_for(&p)[0].severity, "warn");
+        assert_eq!(alerts_for(&p, &Default::default(), 0)[0].severity, "warn");
         p.record(ok(Some(3)));
-        assert_eq!(alerts_for(&p)[0].severity, "crit");
+        assert_eq!(alerts_for(&p, &Default::default(), 0)[0].severity, "crit");
     }
 
     #[test]
@@ -657,11 +683,11 @@ mod tests {
         let mut p = probe(21);
         p.def.snmp = Some(Arc::new(snmp::Config { items, ..snmp::Config::default() }));
         p.record(Ok(Outcome { snmp: vec![snmp::Val::Num(12.0)], ..Outcome::default() }));
-        let a = alerts_for(&p);
+        let a = alerts_for(&p, &Default::default(), 0);
         assert_eq!((a[0].severity, a[0].message.as_str()), ("crit", "site: Battery is 12.0 %"));
         assert_eq!(p.take_rollup().3["Battery"], 12.0);
         p.record(Err(anyhow::anyhow!("x")));
-        assert!(alerts_for(&p).is_empty(), "one failed poll is silent and hides stale values");
+        assert!(alerts_for(&p, &Default::default(), 0).is_empty(), "one failed poll is silent and hides stale values");
     }
 
     #[test]

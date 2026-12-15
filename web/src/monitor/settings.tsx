@@ -1,9 +1,9 @@
-import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, ChartBarIcon, Cog6ToothIcon, PuzzlePieceIcon, ShieldCheckIcon } from "@heroicons/react/24/outline"
+import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, ChartBarIcon, Cog6ToothIcon, PuzzlePieceIcon, ServerStackIcon, ShieldCheckIcon } from "@heroicons/react/24/outline"
 import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
 import { TrashIcon } from "@heroicons/react/24/outline"
 import { Button, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
-import { api, useApi } from "../ui/lib"
+import { api, fmt, useApi } from "../ui/lib"
 import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { SnmpAccess } from "./pages"
 import { upsState } from "./hardware"
@@ -231,6 +231,61 @@ function ManagerLink() {
   )
 }
 
+/** This monitor as the primary of a cluster, or as a node of another one. */
+function Cluster() {
+  const { data, reload } = useApi("/api/cluster", { poll: true, every: 15000 })
+  const [token, setToken] = useState("")
+  const [form, setForm] = useState({ primary: "", token: "", name: "" })
+  const [error, setError] = useState("")
+  const join = async (body: typeof form) => {
+    setError("")
+    try { await api("/api/cluster", { method: "PUT", body }); setForm({ primary: "", token: "", name: "" }); reload() } catch (e) { setError((e as Error).message) }
+  }
+  const forget = async (name: string) => { await api(`/api/cluster/nodes/${encodeURIComponent(name)}`, { method: "DELETE" }); reload() }
+  const j = data?.join
+  return (
+    <>
+      <Panel title={t("Nodes of this monitor")}>
+        <div className="flex flex-col gap-3">
+          <p className="text-fg2">{t("Another Nyx monitor, at another site, runs the probes of this one and says what it sees. A probe it sees up does not alert here. When it goes silent, one alert says so, and the probes it last saw up and the hosts tagged with its name wait for it instead of alerting: with this monitor on a VPS and a node at home, a cut of the home internet sends one message, not one per service.")}</p>
+          {data?.nodes?.length > 0 && (
+            <ul className="divide-y divide-line rounded-box border border-line">
+              {data.nodes.map((n: any) => (
+                <li key={n.name} className="flex items-center gap-3 px-4 py-2.5">
+                  <div className="min-w-0 flex-1"><p className="font-medium">{n.name}</p><p className="text-xs text-fg3">{t("{up} up, {down} down", { up: n.up, down: n.down })} · {fmt.ago(n.last_seen)}{n.version && ` · ${n.version}`}</p></div>
+                  <Status level={n.online ? "ok" : "crit"} label={n.online ? "Calling" : "Silent"} />
+                  <IconButton label={t("Forget {name}", { name: n.name })} icon={TrashIcon} onClick={() => forget(n.name)} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <div><Button onClick={async () => { setToken((await api("/api/cluster/token", { method: "POST" })).token); reload() }}>{t(data?.token ? "Replace node token" : "Create node token")}</Button></div>
+          {token && <><p className="text-fg2">{t("Copy this token now, it will not be shown again. Enter it on the node with this address:")}</p><Copy text={window.location.origin} /><Copy text={token} /></>}
+        </div>
+      </Panel>
+      <Panel title={t("Node of another monitor")}>
+        {j ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3"><p className="min-w-0 truncate">{t("{name}, node of", { name: j.name })} <Mono>{j.primary}</Mono></p><Status level={j.error ? "crit" : j.synced ? "ok" : "off"} label={j.error ? "Not reaching it" : j.synced ? "In touch" : "Waiting"} /></div>
+            <p className="text-[13px] text-fg2">{j.synced ? t("Last answer {ago}, {n} probes to run.", { ago: fmt.ago(j.synced), n: j.probes }) : t("No answer yet.")}</p>
+            {j.error && <ErrorNote>{j.error}</ErrorNote>}
+            <div><Button variant="ghost" onClick={() => join({ primary: "", token: "", name: "" })}>{t("Leave the cluster")}</Button></div>
+          </div>
+        ) : (
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); join(form) }}>
+            <p className="text-fg2">{t("Makes this monitor run the probes of a primary and send it what it sees, every 30 seconds. It calls the primary: nothing needs to reach it.")}</p>
+            <Input label="Primary address" value={form.primary} onChange={(e) => setForm({ ...form, primary: e.target.value })} placeholder="https://monitor.example.com" />
+            <Input label="Node token" type="password" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
+            <Input label="Node name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="home" hint="Tag the hosts of this site with it on the primary." />
+            {error && <ErrorNote>{error}</ErrorNote>}
+            <div><Button type="submit" variant="primary">{t("Join")}</Button></div>
+          </form>
+        )}
+      </Panel>
+    </>
+  )
+}
+
 function Grafana() {
   const { data, reload } = useApi("/api/metrics", { poll: false })
   const [token, setToken] = useState("")
@@ -296,6 +351,7 @@ export function Settings() {
         <Meross />
         <HomeAssistant />
       </> },
+      { id: "cluster", label: "Cluster (beta)", icon: ServerStackIcon, description: "Other monitors that check from other sites.", body: <Cluster /> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <Notifications /> },
       { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><PeopleSettings /><McpSettings /><ApiTokenSettings /><AuditLog /></> },
       { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <BackupSettings /> },

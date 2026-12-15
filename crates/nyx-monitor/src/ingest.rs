@@ -98,6 +98,12 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
     if let Some(patch) = &applied.patch {
         app.core.pb.update("hosts", id, patch).await?;
     }
+    let made_again = std::mem::take(&mut app.lock().oci_done);
+    for ct in made_again {
+        if let Err(e) = crate::images::made_again(app, &ct).await {
+            eprintln!("image digest of {ct}: {e:#}");
+        }
+    }
     app.reconcile(&format!("offline:{id}"), vec![]).await?;
     app.reconcile(&format!("host:{id}:"), wanted).await?;
     if let (true, true, Some((n, security))) = (applied.new_updates, tell_updates, pending_updates) {

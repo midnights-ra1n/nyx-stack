@@ -5,6 +5,7 @@
 #![recursion_limit = "256"] // the host summary is one large json! literal
 
 mod api;
+mod cluster;
 mod compact;
 mod cve;
 mod forecast;
@@ -70,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(api::router(app.clone()))
         .merge(ingest::router(app.clone()))
         .merge(link::router(app.clone()))
+        .merge(cluster::router(app.clone()))
         .merge(metrics::router(app.clone()))
         .merge(integrations::router(app.clone()))
         .merge(power::router(app.clone()))
@@ -111,6 +113,7 @@ fn spawn_loops(app: Arc<App>) {
     // Often, so the page follows the plugs live and the energy between two readings tracks the draw.
     task!(5, "meross", |a: Arc<App>| async move { integrations::poll_power(&a).await });
     task!(ups::EVERY_S, "ups", |a: Arc<App>| async move { ups::tick(&a).await });
+    task!(cluster::SYNC_S, "cluster", |a: Arc<App>| async move { cluster::tick(&a).await });
     task!(3600, "beta agents", |a: Arc<App>| async move { ingest::refresh_beta_agents(&a).await });
     task!(300, "nextdns", |a: Arc<App>| async move { pages::refresh_nextdns(&a).await });
     task!(3600, "tempo", |a: Arc<App>| async move { integrations::tempo_tick(&a).await });
