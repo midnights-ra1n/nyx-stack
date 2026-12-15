@@ -1,7 +1,7 @@
 # Agent
 
 A single static binary, run by systemd as root. It opens no port: it calls the
-monitor every 15 seconds while someone uses the monitor, every 60 seconds otherwise. Measured on a release build: 1.4 MB on disk, about 13 MB of
+monitor every 15 seconds (every 60 while nobody uses the monitor, with the eco pace on). Measured on a release build: 1.4 MB on disk, about 13 MB of
 RSS, and 0.16 s of CPU over 45 s, on macOS. Figures on Linux may differ.
 
 ## Installing
@@ -283,11 +283,12 @@ The monitor sets the pace in each answer:
 
 | When | Every | Reports per host per day |
 | --- | --- | --- |
-| Nobody used the monitor's web interface in the last 2 minutes | 60 s | 1,440 |
-| Someone uses it, or watches live logs | 15 s | 5,760 at most |
+| By default | 15 s | 5,760 |
+| With **Slow agents down while nobody looks** on (Settings, Monitoring), nobody used the web interface in the last 2 minutes | 60 s | 1,440 |
 | A system or agent update runs | 5 s | while it lasts |
 
-When you open the interface, each agent speeds up after its next report, so within a
+Live is the default so that Grafana and the pages always show the last 15 seconds. With
+the eco pace on, when you open the interface, each agent speeds up after its next report, so within a
 minute. Commands such as a deploy or an update also start at that next report. Wall
 displays, status pages and MCP calls do not speed agents up. A host goes offline after
 two missed reports at its pace, plus 30 seconds: 1 minute at full pace, 2.5 minutes idle.

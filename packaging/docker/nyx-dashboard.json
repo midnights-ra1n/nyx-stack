@@ -3,7 +3,7 @@
   "uid": "nyx-overview",
   "schemaVersion": 39,
   "version": 2,
-  "refresh": "1m",
+  "refresh": "15s",
   "time": {
     "from": "now-24h",
     "to": "now"
@@ -590,7 +590,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps"
+          "unit": "binBps"
         },
         "overrides": []
       },
@@ -619,7 +619,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps"
+          "unit": "binBps"
         },
         "overrides": []
       },
@@ -652,7 +652,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps"
+          "unit": "binBps"
         },
         "overrides": []
       },
@@ -858,7 +858,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps"
+          "unit": "binBps"
         },
         "overrides": []
       },
@@ -887,7 +887,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps"
+          "unit": "binBps"
         },
         "overrides": []
       },

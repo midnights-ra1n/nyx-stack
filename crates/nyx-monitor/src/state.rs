@@ -17,7 +17,7 @@ pub const RAM_POINTS: usize = 240;
 /// Logs are kept in RAM only, so collecting them costs the server no disk I/O.
 pub const LOG_LINES: usize = 500;
 pub const REPORT_INTERVAL_S: u64 = 15;
-/// Report pace while nobody looks at the monitor: 4 times fewer requests.
+/// Report pace while nobody looks at the monitor, with the eco pace on: 4 times fewer requests.
 pub const IDLE_INTERVAL_S: u64 = 60;
 /// How long a request to the monitor's API keeps agents at [`REPORT_INTERVAL_S`].
 pub const VIEW_S: i64 = 120;
@@ -180,13 +180,16 @@ pub struct Maintenance {
     /// Once a day, ask the registries whether the images of the running containers have a
     /// newer version. Off by default: it names these images to Docker Hub and the others.
     pub image_updates: bool,
+    /// Agents slow down to [`IDLE_INTERVAL_S`] while nobody uses the monitor. Off by default:
+    /// metrics stay live, as Grafana and other scrapers expect.
+    pub eco_pace: bool,
 }
 
 fn default_check_frequency() -> String { "daily".into() }
 
 impl Default for Maintenance {
     fn default() -> Self {
-        Self { check_hour: 4, check_frequency: "daily".into(), check_days: String::new(), auto_install: false, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS, cve_lookup: false, image_updates: false }
+        Self { check_hour: 4, check_frequency: "daily".into(), check_days: String::new(), auto_install: false, agent_auto_update: true, agent_beta: false, retention_days: MIN_RETENTION_DAYS, cve_lookup: false, image_updates: false, eco_pace: false }
     }
 }
 

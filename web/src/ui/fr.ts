@@ -2011,6 +2011,8 @@ export const fr: Record<string, string> = {
   "Usage per host": "Utilisation par hôte",
   "Use a passkey": "Utiliser une clé d'accès",
   "Use beta agents": "Utiliser les agents bêta",
+  "Slow agents down while nobody looks": "Ralentir les agents quand personne ne regarde",
+  "Off, agents report every 15 seconds, so Grafana and the pages stay live. On, they report every minute until someone opens the monitor: four times fewer requests, but graphs scraped meanwhile move in steps.": "Désactivé, les agents envoient leurs mesures toutes les 15 secondes : Grafana et les pages restent en direct. Activé, ils passent à une fois par minute tant que personne n'ouvre le monitoring : quatre fois moins de requêtes, mais les graphiques relevés entre-temps avancent par paliers.",
   "Use theme colour": "Utiliser la couleur du thème",
   "Used": "Utilisé",
   "Used addresses": "Adresses utilisées",

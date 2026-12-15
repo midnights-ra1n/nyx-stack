@@ -68,12 +68,13 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) ->
     let mut st = app.lock();
     let st_viewed = st.viewed_until;
     let on_battery = st.on_battery;
+    let eco = st.maintenance.eco_pace;
     let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
     let live_logs = h.watched_until > now;
     if !live_logs { h.tail.clear(); }
     let interval_s = if h.updating(now) {
         UPDATE_INTERVAL_S
-    } else if live_logs || st_viewed > now || on_battery {
+    } else if !eco || live_logs || st_viewed > now || on_battery {
         REPORT_INTERVAL_S
     } else {
         IDLE_INTERVAL_S

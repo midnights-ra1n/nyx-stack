@@ -26,6 +26,8 @@ pub struct Plug {
     /// Wh used since the last flush, and whether any reading pair measured it.
     pub wh: f64,
     pub measured: bool,
+    /// Wh used since the monitor started, never reset: a counter Grafana takes `increase()` of.
+    pub total_wh: f64,
     /// The plug's own kWh counter as last read, when it has one.
     counter: Option<f64>,
 }
@@ -54,6 +56,7 @@ impl Plug {
 
     fn add(&mut self, wh: f64) {
         self.wh += wh;
+        self.total_wh += wh;
         self.measured = true;
     }
 

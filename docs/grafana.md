@@ -7,7 +7,7 @@ Grafana.
 
 ```
 Nyx monitor  ──/metrics──▶  VictoriaMetrics  ──▶  Grafana
- (RAM only)    every 60 s    (stores history)     (dashboard, port 3000)
+ (RAM only)    every 15 s    (stores history)     (dashboard, port 3000)
 ```
 
 ## How the metrics travel
@@ -231,8 +231,14 @@ Prometheus.
 
 ## Good to know
 
-- **Scrape interval:** while nobody has the monitor's web UI open, agents report
-  every 60 s instead of 15 s. Scraping more often than every 60 s adds nothing.
+- **Scrape interval:** agents report every 15 s and Meross plugs are read every 5 s, so
+  the bundled setup scrapes every 15 s. With **Slow agents down while nobody looks**
+  (Settings, Monitoring) agents report every 60 s while the web UI is closed: scraping
+  faster than that then adds nothing.
+- **Units:** sizes and disk or network rates are in binary units (GiB, MiB/s), as `df -h`
+  and the Nyx pages count them. A dashboard of your own should use Grafana's
+  `bytes(IEC)` and `bytes/sec(IEC)` units, not the SI ones, or its figures read about 7 %
+  higher than Nyx's.
 - **Plain HTTP:** it works, but the token then crosses the network in clear. Prefer
   HTTPS when Grafana runs on another network than the monitor.
 - **New token:** creating one replaces the old one at once: update `.env` and run
@@ -318,7 +324,8 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | `nyx_probes_availability_7d_percent` | | All probes over 7 days |
 | `nyx_pipeline_status`, `nyx_pipeline_error` | `pipeline`, `provider`, `repo`, `branch` (no host) | CI/CD pipelines |
 | `nyx_alerts_open` | `severity` | Open alerts |
-| `nyx_power_watts`, `nyx_power_volts`, `nyx_power_amps`, `nyx_power_plug_error` | `plug` | Plugs, from Meross or Home Assistant |
+| `nyx_power_watts`, `nyx_power_volts`, `nyx_power_amps`, `nyx_power_plug_error` | `plug` | Plugs, from Meross or Home Assistant. Meross plugs are read every 5 s |
+| `nyx_power_energy_wh_total` | `plug` | Counter of the energy used since the monitor started, in Wh: `increase(nyx_power_energy_wh_total[1h])` is the Wh of the last hour, exact between scrapes |
 | `nyx_tempo_days_remaining` | `colour` | EDF Tempo days left |
 | `nyx_tempo_today`, `nyx_tempo_tomorrow` | `colour` | Colour of the day, always 1 |
 

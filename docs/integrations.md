@@ -122,7 +122,7 @@ physical plug or account.
 
 ### How precise the readings are
 
-Nyx reads each plug every 15 seconds and keeps the energy used between two readings, from
+Nyx reads each plug every 5 seconds and keeps the energy used between two readings, from
 the change in draw. The history stores, every five minutes, the mean draw over those five
 minutes: what was used, not a draw seen at that moment. Each plug's voltage and current are
 read too, and shown in the **Power plugs** dataset and in [Grafana](grafana.md).

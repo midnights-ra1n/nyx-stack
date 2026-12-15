@@ -132,8 +132,8 @@ configs:
     content: |
       scrape_configs:
         - job_name: nyx
-          # Agents report every 60 s while nobody has the monitor open: faster adds nothing.
-          scrape_interval: 60s
+          # Agents report every 15 s (60 s only with the eco pace on), plugs every 5 s.
+          scrape_interval: 15s
           scheme: ${NYX_METRICS_SCHEME:-http}
           metrics_path: /metrics
           authorization:
@@ -142,7 +142,7 @@ configs:
             - targets: ["${NYX_METRICS_HOST:-monitor:8081}"]
         # Agents serving their own /metrics (NYX_METRICS_LISTEN). Empty list: nothing scraped.
         - job_name: nyx-agents
-          scrape_interval: 60s
+          scrape_interval: 15s
           authorization:
             credentials: "${NYX_AGENT_METRICS_TOKEN:-}"
           static_configs:
@@ -157,6 +157,8 @@ configs:
           access: proxy
           url: http://victoriametrics:8428
           isDefault: true
+          jsonData:
+            timeInterval: 15s
   grafana-dashboards:
     content: |
       apiVersion: 1

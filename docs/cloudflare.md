@@ -236,8 +236,8 @@ request:
 
 | | Worker requests a day | Durable Object requests a day |
 | --- | --- | --- |
-| A host at the idle pace of one report a minute (see [report pace](agent.md#report-pace)) | about 1 | 144 |
-| A host while someone has the interface open (every 15 s) | about 1 | 576 |
+| A host at the default pace of one report every 15 s (see [report pace](agent.md#report-pace)) | about 1 | 576 |
+| A host at the eco pace of one report a minute, while nobody has the interface open | about 1 | 144 |
 | A visible browser tab, for each API call its page refreshes every 15 s | about 1 | 576 |
 | A visitor of a public status page, refreshing every 30 s | 2,880 | 2,880 |
 | The manager's link to a monitor behind its relay | about 300 | about 300 |

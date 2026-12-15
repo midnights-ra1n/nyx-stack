@@ -824,7 +824,7 @@ kept in **Settings, Monitoring**, from 30 to 365 days. The default is 30.
 
 | Age | Detail |
 | --- | --- |
-| Last hour | One point per report, in RAM: every 15 seconds while the monitor is used, every 60 otherwise |
+| Last hour | One point per report, in RAM: every 15 seconds (every 60 while the monitor is unused, with the eco pace on) |
 | Up to 7 days | One point every 5 minutes |
 | Beyond | One point per hour |
 

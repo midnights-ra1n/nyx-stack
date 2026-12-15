@@ -269,6 +269,7 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
     let now = crate::power::now();
     for (plug, p) in st.power.iter().filter(|(_, p)| p.live(now)) {
         o.gauge("nyx_power_watts", "Plug power draw.", &[("plug", plug)], p.watts);
+        o.put("nyx_power_energy_wh_total", "counter", "Energy used since the monitor started, in Wh.", &[("plug", plug)], p.total_wh);
         if let Some(v) = p.volts {
             o.gauge("nyx_power_volts", "Plug voltage.", &[("plug", plug)], v);
         }
