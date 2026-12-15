@@ -1579,7 +1579,7 @@
           "Monitor"
         ],
         "summary": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case",
-        "description": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case. {\"muted\": true} keeps the host out of alerts and notifications and closes its open alerts quietly, false brings it back; with \"muted_until\": 1796900000 (epoch seconds), it comes back by itself then. {\"tags\": [\"lab\", \"prod\"]} replaces its tags. {\"mcp_hidden\": true} leaves it out of the MCP server's answers. {\"parent\": \"ID\"} files it under that physical or Proxmox host, \"\" at the top level; a container cannot move. {\"alerting\": {\"checks\": [\"offline\", \"cpu\", \"disk\"], \"warn\": 85, \"crit\": 95, \"temp_warn\": 0, \"temp_crit\": 0, \"offline_min\": 10, \"ignore\": [\"/boot/efi\"]}} sets what it alerts on: checks among offline, cpu, mem, swap, disk, temp, smart (disks and pools), ups, services, containers, vpn, updates and reboot (left out, the defaults: all but cpu, swap and reboot), thresholds at 0 keep the global ones, offline_min delays the offline alert and ignore names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out\n\nAccess: Session.",
+        "description": "{\"name\": \"NAS\"} renames the host in Nyx, not on the machine; names are unique, ignoring case. {\"muted\": true} keeps the host out of alerts and notifications and closes its open alerts quietly, false brings it back; with \"muted_until\": 1796900000 (epoch seconds), it comes back by itself then. {\"tags\": [\"lab\", \"prod\"]} replaces its tags. {\"mcp_hidden\": true} leaves it out of the MCP server's answers. {\"parent\": \"ID\"} files it under that physical or Proxmox host, \"\" at the top level; a container cannot move. {\"oci_image\": \"docker.io/library/nginx:latest\"} names the image a Proxmox OCI container follows, \"\" none. {\"alerting\": {\"checks\": [\"offline\", \"cpu\", \"disk\"], \"warn\": 85, \"crit\": 95, \"temp_warn\": 0, \"temp_crit\": 0, \"offline_min\": 10, \"ignore\": [\"/boot/efi\"]}} sets what it alerts on: checks among offline, cpu, mem, swap, disk, temp, smart (disks and pools), ups, services, containers, vpn, updates and reboot (left out, the defaults: all but cpu, swap and reboot), thresholds at 0 keep the global ones, offline_min delays the offline alert and ignore names mount points, disks, services, containers or VPN interfaces never alerted on. Alerts it no longer wants close quietly. Any field can be left out\n\nAccess: Session.",
         "parameters": [
           {
             "name": "id",
@@ -3176,6 +3176,164 @@
         }
       }
     },
+    "/api/cluster": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Cluster",
+        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, up, down), and join, this monitor's own primary. PUT {\"primary\", \"token\", \"name\"} joins one, {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Cluster",
+        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, up, down), and join, this monitor's own primary. PUT {\"primary\", \"token\", \"name\"} joins one, {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/cluster/token": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Create the node token, replacing the old one",
+        "description": "Create the node token, replacing the old one\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/cluster/nodes/{name}": {
+      "delete": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Forget a node and close its alert quietly",
+        "description": "Forget a node and close its alert quietly\n\nAccess: Browser.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/cluster/report": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "A node's {\"name\", \"version\", \"results\": {probe id",
+        "description": "A node's {\"name\", \"version\", \"results\": {probe id: {\"up\", \"latency_ms\", \"message\"}}}; answers {\"probes\": [...]}, the probes it is to run\n\nAccess: Node token.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/link/hosts": {
       "get": {
         "tags": [
@@ -3333,6 +3491,41 @@
         ],
         "summary": "Plugs' kWh per Tempo day over the last year",
         "description": "Plugs' kWh per Tempo day over the last year: [{\"day\", \"hp\", \"hc\"}], off-peak from 22:00 to 06:00 Paris time\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/link/power_series/{range}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The plugs' draw over a range such as 24h or 7d, in watts",
+        "description": "The plugs' draw over a range such as 24h or 7d, in watts: {\"total\": [{\"t\", \"v\"}], \"plugs\": {name: [...]}}\n\nAccess: Link.",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "linkToken": []
@@ -4067,6 +4260,44 @@
         }
       }
     },
+    "/api/monitor/power_series/{range}": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "The plugs' draw over a range from the linked monitor, null without a link",
+        "description": "The plugs' draw over a range from the linked monitor, null without a link\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/map/export/{format}": {
       "get": {
         "tags": [
@@ -4148,8 +4379,8 @@
         "tags": [
           "Manager"
         ],
-        "summary": "Read the regulated prices from the CRE's open data now, for the option and power in the costs setting, and return the se",
-        "description": "Read the regulated prices from the CRE's open data now, for the option and power in the costs setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off\n\nAccess: Session.",
+        "summary": "Monitor and manager",
+        "description": "Monitor and manager: read the regulated prices from the CRE's open data now, for the option and power in the costs setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off\n\nAccess: Session.",
         "security": [
           {
             "session": []
