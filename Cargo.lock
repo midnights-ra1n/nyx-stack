@@ -2481,7 +2481,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-agent"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "libc",
@@ -2497,7 +2497,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-agent-win"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "serde",
@@ -2508,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-db"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "libc",
@@ -2518,7 +2518,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-manager"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-mcp"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "nyx-proto",
@@ -2549,7 +2549,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-monitor"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2574,7 +2574,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-proto"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "hmac 0.13.0",
  "ring",
@@ -2585,7 +2585,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-srv"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "axum",

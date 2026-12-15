@@ -3,6 +3,38 @@
 What users notice in each stable release. Files and betas are on the
 [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
+## 1.5.2 (2026-12-15)
+
+### Added
+
+- **Grafana**: many more metrics (load, interfaces, disk activity, pools, ZFS, TrueNAS,
+  services, container updates, 7-day availability) and a fuller bundled dashboard. A
+  `nyx_power_energy_wh_total` counter per plug gives exact energy with `increase()`.
+- **TrueNAS SCALE**: the agent installs there and reports its alerts, replication,
+  snapshot and cloud sync tasks, and TrueNAS updates.
+- **Proxmox OCI containers** (Proxmox VE 9.1+) can be updated to a newer image from the
+  host page, keeping their settings, network and mount points.
+- **Monitoring cluster (beta)**: other monitors, at other sites, run the probes too, so a
+  probe down from one site only does not alert.
+- One **power page** for the monitor and the manager: live draw, kWh and cost per period,
+  Tempo, hour and day bars, daily history.
+
+### Changed
+
+- Metrics are live by default: agents report every 15 s and the bundled Grafana scrapes
+  every 15 s. The 60 s pace while nobody looks is an option (Settings, Monitoring).
+- SNMP passwords and communities are stored encrypted, with a key kept out of the
+  database (`secret.key` in the data folder: keep it with your backups). The SNMP form
+  asks only for a user and passwords; the algorithm is found automatically.
+- RAM and disk space read as `free` and `df` count them: ZFS ARC is free memory, and the
+  blocks reserved for root no longer count as used.
+- The Grafana dashboard shows rates in binary units (MiB/s), as Nyx and `df -h` do.
+
+### Fixed
+
+- Idle VMs no longer show 2 to 3 % CPU: hypervisor steal is left out.
+- The update bar no longer flickers, and the cost history keeps counting on a page left open.
+
 ## 1.5.1 (2026-12-12)
 
 ### Changed

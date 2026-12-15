@@ -59,7 +59,7 @@ servers, waits until they answer, and ends with the address to open:
 
 ```
 ------------------------------------------------------------------
- Nyx 1.5.1 is running. Open it in a browser:
+ Nyx 1.5.2 is running. Open it in a browser:
 
    Monitor   http://192.168.1.10:8081
    Manager   http://192.168.1.10:8082

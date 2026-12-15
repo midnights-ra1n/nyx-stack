@@ -2665,7 +2665,7 @@ dependencies = [
 
 [[package]]
 name = "nyx-desktop"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "gtk",
  "keyring",
