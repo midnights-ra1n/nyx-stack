@@ -186,6 +186,8 @@ impl Collector {
         let kind = effective_kind(cfg.kind, self.detected);
         let in_ct = self.detected == Some(HostKind::Lxc);
         let cpu_pct = if in_ct { self.cgroup_cpu_pct() } else { None }.or_else(|| self.host_cpu_pct()).unwrap_or(0.0);
+        let (mem_used, mem_total) = if in_ct { cgroup_memory(self.sys.total_memory()) } else { None }
+            .unwrap_or_else(|| (self.sys.used_memory().saturating_sub(arc_shrinkable()), self.sys.total_memory()));
         let mut r = Report {
             agent_version: env!("CARGO_PKG_VERSION").into(),
             hostname: System::host_name().unwrap_or_default(),
@@ -198,8 +200,8 @@ impl Collector {
             dns: cfg.dns.iter().map(ToString::to_string).collect(),
             uptime_s: System::uptime().unwrap_or(0),
             cpu_pct,
-            mem_used: self.sys.used_memory(),
-            mem_total: self.sys.total_memory(),
+            mem_used,
+            mem_total,
             swap_used: self.sys.used_swap(),
             swap_total: self.sys.total_swap(),
             net_rx_bps: (rx as f64 / secs) as u64,
@@ -415,14 +417,61 @@ fn real_disks(disks: &Disks) -> Vec<Disk> {
                 && !["tmpfs", "overlay", "squashfs", "devtmpfs", "ramfs", "nsfs"].contains(&fs.as_ref())
                 && seen.insert(d.name().to_owned()) // bind mounts repeat a device
         })
-        .map(|d| Disk {
+        .map(|d| {
+            let (used, total) = df(d.mount_point()).unwrap_or((d.total_space() - d.available_space(), d.total_space()));
+            Disk {
             mount: d.mount_point().to_string_lossy().into(),
-            used: d.total_space() - d.available_space(),
-            total: d.total_space(),
+            used,
+            total,
             fs: d.file_system().to_string_lossy().into(),
             device: d.name().to_string_lossy().into(),
-        })
+        }})
         .collect()
+}
+
+/// `(used, size)` as `df` counts them: the blocks reserved for root are neither used nor
+/// usable, so an empty disk reads 0 % and a full one 100 %, as `df` shows.
+fn df(mount: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(mount.as_os_str().as_bytes()).ok()?;
+    let mut st = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: a valid C string and a buffer statvfs fills on success.
+    if unsafe { libc::statvfs(path.as_ptr(), st.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: filled, statvfs returned 0.
+    let st = unsafe { st.assume_init() };
+    Some(df_space(u64::from(st.f_blocks), u64::from(st.f_bfree), u64::from(st.f_bavail), u64::from(st.f_frsize)))
+}
+
+fn df_space(blocks: u64, free: u64, avail: u64, frsize: u64) -> (u64, u64) {
+    let used = blocks.saturating_sub(free) * frsize;
+    (used, used + avail * frsize)
+}
+
+/// What the ZFS ARC would give back under pressure: the kernel counts it as used, though it
+/// is a cache like the page cache. Proxmox hosts on ZFS read far fuller than they are without it.
+fn arc_shrinkable() -> u64 {
+    std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats").map_or(0, |s| arc_from(&s))
+}
+
+fn arc_from(arcstats: &str) -> u64 {
+    let get = |name: &str| arcstats.lines().find_map(|l| { let f: Vec<&str> = l.split_whitespace().collect(); (f.first() == Some(&name)).then(|| f.get(2)?.parse::<u64>().ok()).flatten() }).unwrap_or(0);
+    get("size").saturating_sub(get("c_min"))
+}
+
+/// In a container, its cgroup's memory without the file cache it can drop, as Proxmox and
+/// `docker stats` count it, out of its limit. `None` without cgroup v2.
+fn cgroup_memory(host_total: u64) -> Option<(u64, u64)> {
+    let current: u64 = std::fs::read_to_string("/sys/fs/cgroup/memory.current").ok()?.trim().parse().ok()?;
+    let stat = std::fs::read_to_string("/sys/fs/cgroup/memory.stat").unwrap_or_default();
+    let limit = std::fs::read_to_string("/sys/fs/cgroup/memory.max").ok().and_then(|m| m.trim().parse::<u64>().ok());
+    Some(cgroup_used(current, &stat, limit.map_or(host_total, |l| l.min(host_total))))
+}
+
+fn cgroup_used(current: u64, stat: &str, total: u64) -> (u64, u64) {
+    let inactive = stat.lines().find_map(|l| l.strip_prefix("inactive_file ")).and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
+    (current.saturating_sub(inactive).min(total), total)
 }
 
 /// More than this many running containers are listed without figures: each costs one request.
@@ -588,6 +637,16 @@ fn log_line(entry: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn space_ram_and_arc_are_counted_like_df_and_free() {
+        // 100 blocks, 30 free of which 25 usable by anyone: 70 used out of 95 usable.
+        assert_eq!(super::df_space(100, 30, 25, 4096), (70 * 4096, 95 * 4096));
+        let arc = "name type data\nc_min 4 1000\nsize 4 5000\nc 4 8000\n";
+        assert_eq!(super::arc_from(arc), 4000);
+        assert_eq!(super::arc_from("size 4 500\nc_min 4 1000\n"), 0);
+        assert_eq!(super::cgroup_used(900, "anon 300\ninactive_file 400\nactive_file 200\n", 1000), (500, 1000));
+    }
+
     #[test]
     fn steal_is_not_counted_as_cpu_use() {
         // user nice system idle iowait irq softirq steal guest guest_nice

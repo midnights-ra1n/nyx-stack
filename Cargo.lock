@@ -2484,6 +2484,7 @@ name = "nyx-agent"
 version = "1.5.1"
 dependencies = [
  "anyhow",
+ "libc",
  "nyx-proto",
  "rustls",
  "rustls-platform-verifier",

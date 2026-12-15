@@ -165,6 +165,17 @@ services, pending updates (red when they hold security fixes, a click opens
 [Updates](#updates)) and a needed restart. Click a row to open the host. Agent-less
 Proxmox guests show what Proxmox knows of them, and only while no filter is set.
 
+The agent counts as `top`, `free` and `df` do, so its figures match what you read on the
+host:
+
+- **CPU** is the busy share of the time the CPUs were given. On a VM, the time the
+  hypervisor kept for others (*steal*) is left out, so an idle VM reads near 0 %.
+- **Memory** is what programs hold: the page cache and the part of the ZFS ARC the kernel
+  can take back are left out, as they are given back on demand. In an LXC container, it is
+  the container's own cgroup without its file cache, out of its limit, as Proxmox counts it.
+- **Disks** are counted as `df` counts them: the blocks reserved for root are neither used
+  nor free, so the percentage is the one `df -h` shows.
+
 The pencil beside a name, on the list or on the host's page, renames the host in Nyx
 only: the machine's hostname, its agent and its history stay as they are. Enter or
 leaving the field saves, Escape cancels. A name can only be used once.

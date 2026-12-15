@@ -11,6 +11,8 @@ serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 sysinfo = "0.40"
+# statvfs, for the space `df` counts: sysinfo leaves out the blocks reserved for root.
+libc = "0.2"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "json"] }
 # The kept-open socket to the monitor, on the same TLS stack and trust store as ureq.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
