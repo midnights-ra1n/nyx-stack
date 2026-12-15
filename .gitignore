@@ -20,3 +20,4 @@ desktop/ui/home/
 # nyx-mcp for the desktop app, built by the release workflow
 desktop/src-tauri/bin/
 snmp-walk-*.txt
+nyx-data/
