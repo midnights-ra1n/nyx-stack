@@ -18,7 +18,7 @@ them, and they can run side by side:
 | | Through the monitor (recommended) | Straight from the agents |
 | --- | --- | --- |
 | Scraped | One address: the monitor's `/metrics` | Every host, on the port you choose |
-| Holds | Hosts, load, interfaces, disks and their activity, pools, ZFS, TrueNAS, SMART, services, containers, Proxmox guests, VPN, probes, availability, pipelines, alerts, Meross, Tempo | That host's CPU, load, memory, swap, network per interface, temperature, disks and their activity, pools, ZFS, TrueNAS, SMART and containers |
+| Holds | Hosts, load, interfaces, disks and their activity, pools, ZFS, TrueNAS, SMART, services, containers, Proxmox guests, VPN, probes, availability, pipelines, alerts, Meross, Tempo, NextDNS, [apps](integrations.md#apps) and the exporters they relay | That host's CPU, load, memory, swap, network per interface, temperature, disks and their activity, pools, ZFS, TrueNAS, SMART and containers |
 | Needs on the hosts | Nothing more | One open port per host, and its firewall rule |
 | Works without the monitor | No | Yes |
 | Set up in | Monitor settings | `/etc/nyx/agent.conf` or Ansible |
@@ -77,7 +77,7 @@ Open `http://your-server:3000` and sign in as `admin`. The **Nyx** dashboard is 
 home page. Data appears after the first minute. Use the **Host** filter at the top
 to focus on some hosts.
 
-The dashboard has seven sections:
+The dashboard has eight sections:
 
 | Section | Panels |
 | --- | --- |
@@ -88,6 +88,7 @@ The dashboard has seven sections:
 | Services and containers | Failed services, services that restart, Docker containers and those with a newer image, container and Proxmox guest CPU |
 | Probes | State over time, latency, certificate expiry, availability of each probe over 7 days |
 | Power and Tempo | Power per plug, Tempo days left, today's and tomorrow's colour |
+| DNS and apps | DNS queries and blocked share of NextDNS, AdGuard, Pi-hole and Technitium, the most blocked domains, apps answering, media playing, download queues, backup storage, checks down, and a table of every app figure |
 
 Panels with no data stay empty: the TrueNAS section on a fleet without TrueNAS, for one.
 

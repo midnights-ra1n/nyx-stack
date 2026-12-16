@@ -688,6 +688,8 @@ pub struct FleetPoint {
 pub struct State {
     /// Latest EDF Tempo summary, and when RTE gave it.
     pub tempo: Option<(std::time::Instant, Value)>,
+    /// Apps read through their API, by name, see [`crate::apps`].
+    pub apps: std::collections::BTreeMap<String, crate::apps::Live>,
     pub hosts: HashMap<String, Host>,
     pub by_token: HashMap<String, String>,
     pub alerts: HashMap<String, OpenAlert>,

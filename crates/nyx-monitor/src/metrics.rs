@@ -294,7 +294,27 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
             }
         }
     }
-    o.render()
+    if let Some(n) = nyx_srv::nextdns::latest(1).filter(|n| n["configured"] == true) {
+        o.gauge("nyx_nextdns_queries_24h", "NextDNS queries of the last 24 hours.", &[], n["total"].as_f64().unwrap_or(0.0));
+        o.gauge("nyx_nextdns_blocked_24h", "NextDNS blocked queries of the last 24 hours.", &[], n["blocked"].as_f64().unwrap_or(0.0));
+        for d in n["top_blocked"].as_array().into_iter().flatten() {
+            o.gauge("nyx_nextdns_blocked_domain_24h", "Queries to one of the most blocked domains over the last 24 hours.", &[("domain", d["domain"].as_str().unwrap_or_default())], d["queries"].as_f64().unwrap_or(0.0));
+        }
+    }
+
+    for (name, a) in &st.apps {
+        let base = [("app", name.as_str()), ("kind", a.kind.as_str())];
+        o.gauge("nyx_app_up", "1 when the app answered its last read.", &base, b(a.error.is_empty()));
+        o.gauge("nyx_app_read_milliseconds", "Time the last read took.", &base, a.ms);
+        for s in &a.samples {
+            let l: Vec<(&str, &str)> = base.iter().copied().chain(s.labels.iter().map(|(k, v)| (*k, v.as_str()))).collect();
+            o.gauge(s.name, s.help, &l, s.value);
+        }
+    }
+    let mut out = o.render();
+    // Exporters relayed as they are, with their own families.
+    st.apps.values().for_each(|a| out.push_str(&a.text));
+    out
 }
 
 async fn scrape(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {

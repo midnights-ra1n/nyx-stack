@@ -763,6 +763,7 @@ fn nextdns_shown(v: &Value, wall: bool) -> Value {
 /// Keeps the NextDNS answers of every panel warm, for pages read without a session.
 pub async fn refresh_nextdns(app: &App) -> anyhow::Result<()> {
     let mut days: Vec<u32> = app.pages.lock().unwrap().list.iter().flat_map(|p| &p.config.panels).filter(|p| p.kind == "nextdns").map(nextdns_days).collect();
+    days.push(1); // what /metrics serves to Grafana
     days.sort_unstable();
     days.dedup();
     for d in days {

@@ -8,6 +8,7 @@ import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, Appearan
 import { SnmpAccess } from "./pages"
 import { upsState } from "./hardware"
 import { NextDnsSettings } from "../ui/nextdns"
+import { Apps } from "./apps"
 import { t } from "../ui/i18n"
 
 /** Host names come from the monitor, for the host filter of rules. */
@@ -296,7 +297,7 @@ function Grafana() {
   return (
     <Panel title={t("Grafana (Prometheus metrics)")}>
       <div className="flex flex-col gap-3">
-        <p className="text-fg2">{t("Exposes every host, disk, SMART, container, guest, probe, pipeline, alert, power and Tempo figure at")} <Mono>{data?.url ?? "/metrics"}</Mono> {t("in the Prometheus format. The")} <Mono>{"grafana"}</Mono> {t("profile of the Docker setup runs Grafana with its dashboard: see the Grafana guide in the docs. Creating a token replaces the previous one.")}</p>
+        <p className="text-fg2">{t("Exposes every host, disk, SMART, container, guest, probe, pipeline, alert, power, Tempo, NextDNS and app figure at")} <Mono>{data?.url ?? "/metrics"}</Mono> {t("in the Prometheus format. The")} <Mono>{"grafana"}</Mono> {t("profile of the Docker setup runs Grafana with its dashboard: see the Grafana guide in the docs. Creating a token replaces the previous one.")}</p>
         <div className="flex gap-3">
           <Button onClick={create}>{data?.enabled ? "Replace token" : "Create token"}</Button>
           {data?.enabled && <Button variant="ghost" onClick={disable}>{t("Turn off")}</Button>}
@@ -335,6 +336,7 @@ export function Settings() {
       { id: "integrations", label: "Integrations", icon: PuzzlePieceIcon, description: "Optional links to the services around the monitor.", body: <>
         <ManagerLink />
         <Grafana />
+        <Apps />
         <SettingForm title={t("EDF Tempo (RTE)")} setting="tempo" needs={["client_id", "client_secret"]} fields={[{ key: "client_id", label: "Client ID" }, { key: "client_secret", label: "Client secret", type: "password" }]}>
           <p className="text-fg2">{t("Your application on data.rte-france.com must be subscribed to the Tempo Like Supply Contract API. The calls come from this server, so it works over plain HTTP too.")}</p>
         </SettingForm>

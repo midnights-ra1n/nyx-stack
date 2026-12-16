@@ -2597,6 +2597,34 @@
         }
       }
     },
+    "/api/integrations/apps": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "What the last read of each app gave",
+        "description": "What the last read of each app gave: [{\"name\", \"kind\", \"error\", \"ms\", \"series\", \"values\": [{\"metric\", \"labels\", \"value\"}]}]. series counts the lines an exporter relays. The apps themselves are the apps setting, {\"list\": [{\"name\", \"kind\", \"url\", \"token\", \"user\", \"password\", \"insecure\", \"fields\"}]}, whose secrets read as ********\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/integrations/meross/login": {
       "post": {
         "tags": [

@@ -260,6 +260,51 @@ Both the manager and the monitor can show the DNS queries of a [NextDNS](https:/
 
 Each server keeps its own key, so the manager works without a monitor. The calls go from the server to `api.nextdns.io`, never from your browser. The panel follows the refresh of the page, and the server keeps each answer in memory for 5 minutes, so NextDNS sees at most two calls per period every 5 minutes, however many screens are open. Nothing is written to disk.
 
+Once the monitor has the key, its `/metrics` also serves the last 24 hours to [Grafana](grafana.md): `nyx_nextdns_queries_24h`, `nyx_nextdns_blocked_24h` and `nyx_nextdns_blocked_domain_24h{domain}` for the ten most blocked domains.
+
+## Apps
+
+The monitor reads the apps of your lab through their own API, once a minute, and serves
+what it reads at `/metrics`, so that [Grafana](grafana.md) shows them beside the hosts.
+In **Settings → Integrations → Apps**, click **Add an app**, pick its kind, give its
+address and its key, and save. The panel then shows what Nyx read, or why it could not.
+
+| Kind | What you give | Figures |
+| --- | --- | --- |
+| AdGuard Home | Address, user, password | `nyx_app_dns_queries`, `nyx_app_dns_blocked`, `nyx_app_dns_processing_seconds` |
+| Pi-hole 6 | Address, web or app password | `nyx_app_dns_queries`, `_blocked`, `_cached`, `_clients`, `_blocklist_domains` |
+| Technitium DNS | Address, API token | `nyx_app_dns_queries`, `_blocked`, `_cached`, `_clients` |
+| Sonarr, Radarr, Lidarr | Address, API key | `nyx_app_queue_items`, `nyx_app_missing_items`, `nyx_app_health_issues` |
+| Prowlarr | Address, API key | `nyx_app_indexers`, `nyx_app_health_issues` |
+| Jellyfin | Address, API key | `nyx_app_streams`, `nyx_app_sessions`, `nyx_app_library_items{type}` |
+| Plex | Address, X-Plex-Token | `nyx_app_streams`, `nyx_app_libraries` |
+| Immich | Address, administrator's API key | `nyx_app_library_items{type}`, `nyx_app_storage_used_bytes` |
+| Nextcloud | Address, administrator, app password | `nyx_app_users`, `nyx_app_active_users{period}`, `nyx_app_files`, `nyx_app_shares`, `nyx_app_storage_free_bytes` |
+| Paperless-ngx | Address, API token | `nyx_app_documents`, `nyx_app_documents_inbox` |
+| Proxmox Backup Server | Address, API token `user@pbs!name:secret` (Audit role) | `nyx_app_storage_used_bytes{store}`, `nyx_app_storage_total_bytes{store}` |
+| Healthchecks | Address (empty for healthchecks.io), read-only API key | `nyx_app_checks`, `nyx_app_checks_down` |
+| Tailscale | API access token | `nyx_app_devices`, `nyx_app_devices_update_available` |
+| Any Prometheus exporter | Address of its `/metrics`, a token or a user and password if it wants one | Every series of the exporter, with an `nyx_app` label |
+| Any JSON API | Address, a token or a user and password, and lines `name = /json/pointer` | `nyx_app_value{field}` |
+
+Every app also gives `nyx_app_up` (1 when it answered) and `nyx_app_read_milliseconds`,
+and every figure carries `app` (the name you gave) and `kind` labels. Figures are named by
+what they count, not by app: the DNS queries of AdGuard, Pi-hole and Technitium are all
+`nyx_app_dns_queries`, so one panel shows them together.
+
+**Any Prometheus exporter** brings in the many apps that already speak Prometheus:
+Uptime Kuma (`/metrics`, user empty and an API key as password), Traefik, Caddy, CrowdSec,
+Home Assistant (`/api/prometheus` with a long-lived token), Gitea and Forgejo, Authentik,
+node_exporter, cAdvisor, Netdata (`/api/v1/allmetrics?format=prometheus`)... Nyx drops
+their comments so that two exporters of the same kind cannot clash, and caps a page at 4 MB.
+
+Good to know:
+
+- Tokens and passwords are encrypted in the database and never sent back to the browser.
+- An app on a self-signed certificate, such as Proxmox Backup Server, needs **Accept a self-signed certificate**.
+- Figures an older version of an app does not give are left out, without an error.
+- Reads stay in memory until the next one: nothing is written to disk, and Grafana keeps the history.
+
 ## Grafana
 
 The monitor exposes all its metrics in the Prometheus format, and a ready-made kit

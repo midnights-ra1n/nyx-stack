@@ -1740,6 +1740,309 @@
         "w": 6,
         "h": 8
       }
+    },
+    {
+      "id": 55,
+      "type": "row",
+      "title": "DNS and apps",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 165,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 56,
+      "type": "timeseries",
+      "title": "DNS queries (24 h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nyx_nextdns_queries_24h",
+          "legendFormat": "NextDNS"
+        },
+        {
+          "refId": "B",
+          "expr": "nyx_app_dns_queries",
+          "legendFormat": "{{app}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 166,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 57,
+      "type": "timeseries",
+      "title": "DNS blocked (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * nyx_nextdns_blocked_24h / nyx_nextdns_queries_24h",
+          "legendFormat": "NextDNS"
+        },
+        {
+          "refId": "B",
+          "expr": "100 * nyx_app_dns_blocked / nyx_app_dns_queries",
+          "legendFormat": "{{app}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 166,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 58,
+      "type": "bargauge",
+      "title": "Most blocked domains on NextDNS (24 h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(10, nyx_nextdns_blocked_domain_24h)",
+          "legendFormat": "{{domain}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 174,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 59,
+      "type": "state-timeline",
+      "title": "Apps answering",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nyx_app_up",
+          "legendFormat": "{{app}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 174,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 60,
+      "type": "timeseries",
+      "title": "Media playing",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nyx_app_streams",
+          "legendFormat": "{{app}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 182,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "id": 61,
+      "type": "stat",
+      "title": "Downloads queued, missing and problems",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nyx_app_queue_items",
+          "legendFormat": "{{app}} queue"
+        },
+        {
+          "refId": "B",
+          "expr": "nyx_app_missing_items",
+          "legendFormat": "{{app}} missing"
+        },
+        {
+          "refId": "C",
+          "expr": "nyx_app_health_issues",
+          "legendFormat": "{{app}} problems"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 8,
+        "y": 182,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "id": 62,
+      "type": "bargauge",
+      "title": "Backup and app storage",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nyx_app_storage_used_bytes / nyx_app_storage_total_bytes * 100",
+          "legendFormat": "{{app}} {{store}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 182,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "id": 63,
+      "type": "stat",
+      "title": "Checks down, devices to update",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nyx_app_checks_down",
+          "legendFormat": "{{app}} checks down"
+        },
+        {
+          "refId": "B",
+          "expr": "nyx_app_devices_update_available",
+          "legendFormat": "{{app}} devices to update"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 0,
+        "y": 190,
+        "w": 12,
+        "h": 6
+      }
+    },
+    {
+      "id": 64,
+      "type": "table",
+      "title": "Every app figure",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"nyx_app_.+\", __name__!~\"nyx_app_(up|read_milliseconds)\"}",
+          "legendFormat": "",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "gridPos": {
+        "x": 12,
+        "y": 190,
+        "w": 12,
+        "h": 6
+      }
     }
   ]
 }

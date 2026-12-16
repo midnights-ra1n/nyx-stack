@@ -5,6 +5,17 @@ What users notice in each stable release. Files and betas are on the
 
 ## Unreleased
 
+### Added
+
+- **Apps**: the monitor reads AdGuard Home, Pi-hole 6, Technitium DNS, Sonarr, Radarr,
+  Lidarr, Prowlarr, Jellyfin, Plex, Immich, Nextcloud, Paperless-ngx, Proxmox Backup
+  Server, Healthchecks and Tailscale through their API, plus any Prometheus exporter
+  (Uptime Kuma, Traefik, Caddy, CrowdSec, Home Assistant...) and any JSON API. Set up in
+  Settings → Integrations → Apps, served at `/metrics` with a new **DNS and apps** section
+  of the Grafana dashboard.
+- **NextDNS in Grafana**: queries, blocked queries and the most blocked domains of the
+  last 24 hours.
+
 ### Security
 
 - The monitor, manager and database **Docker images no longer contain BusyBox** (they

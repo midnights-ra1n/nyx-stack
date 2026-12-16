@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 16] = ["costs", "thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
+const SETTINGS: [&str; 17] = ["apps", "costs", "thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
 const MAX_POINTS: usize = 400;
 
 fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
@@ -678,6 +678,10 @@ async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
             crate::ups::mask(&mut v);
             v
         }
+        (Some(mut v), "apps") => {
+            crate::apps::mask(&mut v);
+            v
+        }
         (Some(v), _) => v,
         (None, "thresholds") => json!(crate::state::Thresholds::default()),
         (None, "maintenance") => json!(crate::state::Maintenance::default()),
@@ -697,6 +701,12 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
         crate::ups::check(&v).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
         crate::ups::seal(&mut v, &app.core.pb.setting("ups").await?.unwrap_or_default());
         crate::ups::save(&app, &v).await?;
+    } else if key == "apps" {
+        crate::apps::check(&v).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+        crate::apps::seal(&mut v, &app.core.pb.setting("apps").await?.unwrap_or_default());
+        app.core.pb.set_setting(&key, &v).await?;
+        // Read them now, so the settings show at once whether each one works.
+        crate::apps::tick(&app).await?;
     } else {
         app.core.pb.set_setting(&key, &v).await?;
     }
