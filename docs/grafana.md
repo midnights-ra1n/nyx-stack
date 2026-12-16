@@ -1,266 +1,167 @@
 # Grafana
 
-Show Nyx in Grafana in about five minutes. Nyx gives the metrics; the `grafana`
-profile of the [Docker setup](deployment.md#docker) stores them and runs Grafana,
-with the data source and the dashboard already set up. Nothing to click through in
-Grafana.
+The monitor serves everything it knows at `/metrics`, in the Prometheus format. Something
+has to store it for Grafana: [VictoriaMetrics](https://victoriametrics.com) is a single
+small binary that does it with little memory. The monitor itself writes nothing more to disk.
 
 ```
-Nyx monitor  ──/metrics──▶  VictoriaMetrics  ──▶  Grafana
- (RAM only)    every 15 s    (stores history)     (dashboard, port 3000)
+Nyx monitor ──/metrics──▶ VictoriaMetrics ──▶ Grafana
 ```
-
-## How the metrics travel
-
-The agents measure, the monitor gathers, Grafana draws. There are two ways to connect
-them, and they can run side by side:
-
-| | Through the monitor (recommended) | Straight from the agents |
-| --- | --- | --- |
-| Scraped | One address: the monitor's `/metrics` | Every host, on the port you choose |
-| Holds | Hosts, load, interfaces, disks and their activity, pools, ZFS, TrueNAS, SMART, services, containers, Proxmox guests, VPN, probes, availability, pipelines, alerts, Meross, Tempo, NextDNS, [apps](integrations.md#apps) and the exporters they relay | That host's CPU, load, memory, swap, network per interface, temperature, disks and their activity, pools, ZFS, TrueNAS, SMART and containers |
-| Needs on the hosts | Nothing more | One open port per host, and its firewall rule |
-| Works without the monitor | No | Yes |
-| Set up in | Monitor settings | `/etc/nyx/agent.conf` or Ansible |
-
-```
-                         ┌───────────── report every 15-60 s ─────────────┐
-agent (each host) ───────┤                                                ▼
-   │                     │                                   Nyx monitor ──/metrics──┐
-   └── :9101/metrics ────┼── optional, direct ──┐                                    │
-                         │                      ▼                                    ▼
-                         │              VictoriaMetrics or Prometheus  ◀─────────────┘
-                         │                      │
-                         │                      ▼
-                         └──────────────────  Grafana
-```
-
-Through the monitor is the usual way: nothing changes on the hosts and the dashboard gets
-everything. Scrape the agents directly when you already run Prometheus and want host
-figures even with no Nyx monitor, or at the pace of your own scrape.
-
-Grafana does not store metrics itself, so something has to sit in between. The
-profile uses [VictoriaMetrics](https://victoriametrics.com): a single small binary
-that speaks the Prometheus language and needs a fraction of Prometheus' memory and
-disk. Your Nyx monitor writes nothing more to disk: each scrape is read from memory.
 
 ## 1. Create a token
 
-In the monitor, open **Settings → Integrations → Grafana** and click
-**Create token**. The panel shows the lines to put in `.env`, token filled in. Copy
-them now: the token is shown only once.
+In the monitor, open **Settings → Integrations → Grafana** and click **Create token**.
+Copy it now: it is shown only once. A new token replaces the old one at once.
 
-## 2. Add the dashboard and the token
+## 2. Store and show the metrics
 
-In the folder of your `compose.yaml` (see [Docker](deployment.md#docker)):
+Pick one of the two ways.
+
+### With the Nyx Docker setup
+
+The `grafana` profile of the [Docker setup](deployment.md#docker) runs VictoriaMetrics and
+Grafana with the data source and the dashboard already in place. Next to `compose.yaml`:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/midnights-ra1n/nyx-stack/stable/packaging/docker/nyx-dashboard.json
 ```
 
-Then, in `.env`:
+In `.env`:
 
 ```sh
 NYX_METRICS_TOKEN=the-token
 NYX_GRAFANA_PASSWORD=a-long-password
 ```
 
-## 3. Start it
+Then `docker compose --profile monitor --profile grafana up -d`, open
+`http://your-server:3000` and sign in as `admin`. The **Nyx** dashboard is the home page;
+data appears after a minute.
 
-Add the `grafana` profile to the ones you use:
+Optional `.env` settings: `NYX_METRICS_RETENTION` (default `90d`), and when Grafana runs on
+another machine than the monitor, `NYX_METRICS_HOST=monitor.example.com` with
+`NYX_METRICS_SCHEME=https`.
 
-```sh
-docker compose --profile monitor --profile grafana up -d
-```
+### With your own Grafana and VictoriaMetrics
 
-Open `http://your-server:3000` and sign in as `admin`. The **Nyx** dashboard is the
-home page. Data appears after the first minute. Use the **Host** filter at the top
-to focus on some hosts.
-
-The dashboard has eight sections:
-
-| Section | Panels |
-| --- | --- |
-| Fleet | Hosts online, critical alerts, probe availability, power, pending updates, outdated agents, failed services, TrueNAS alerts, container updates, pool errors, restarts needed, and the table of hosts |
-| Hosts | CPU, memory, load per CPU, availability over 7 days, traffic in and out and per interface, temperature, disk usage |
-| Storage | Pool usage and state (fragmentation, errors), disk reads, writes and busy time, disk temperatures, ZFS ARC size and hit ratio, datasets, SMART |
-| TrueNAS | Alerts by level, replication, snapshot and cloud sync tasks with their last run |
-| Services and containers | Failed services, services that restart, Docker containers and those with a newer image, container and Proxmox guest CPU |
-| Probes | State over time, latency, certificate expiry, availability of each probe over 7 days |
-| Power and Tempo | Power per plug, Tempo days left, today's and tomorrow's colour |
-| DNS and apps | DNS queries and blocked share of NextDNS, AdGuard, Pi-hole and Technitium, the most blocked domains, apps answering, media playing, download queues, backup storage, checks down, and a table of every app figure |
-
-Panels with no data stay empty: the TrueNAS section on a fleet without TrueNAS, for one.
-
-### Grafana on another machine
-
-The `grafana` profile runs on its own too. Get `compose.yaml`, `.env` and the
-dashboard there, then tell it where the monitor is:
-
-```sh
-NYX_METRICS_HOST=monitor.example.com
-NYX_METRICS_SCHEME=https
-```
-
-```sh
-docker compose --profile grafana up -d
-```
-
-## Settings
-
-| In `.env` | Default | Meaning |
-| --- | --- | --- |
-| `NYX_METRICS_TOKEN` | | Token from the monitor |
-| `NYX_GRAFANA_PASSWORD` | `admin`, to change at first sign-in | Password of the Grafana `admin` user, used at its first start only |
-| `NYX_METRICS_RETENTION` | `90d` | How long metrics are kept: `30d`, `1y`... |
-| `NYX_METRICS_HOST` | `monitor:8081`, the monitor of the same compose | Address of the monitor with its port if any, without `https://` |
-| `NYX_METRICS_SCHEME` | `http` | `https` for a monitor behind TLS |
-| `NYX_AGENT_METRICS_TARGETS` | empty | Agents to scrape directly, as `'"host:port", "host:port"'`. See [Scraping the agents directly](#scraping-the-agents-directly) |
-| `NYX_AGENT_METRICS_TOKEN` | | Their `NYX_METRICS_TOKEN` |
-
-After editing `.env`, run the `up -d` command again.
-
-Grafana is set not to contact grafana.com: no usage reports, no update or news
-checks. To keep port 3000 off the network, put Grafana behind your reverse proxy as
-described in [HTTPS behind a proxy](deployment.md#https-behind-a-proxy-on-the-same-machine).
-
-## Already have Prometheus or Grafana?
-
-Skip the kit and add this job to `prometheus.yml`:
+A compose file of its own is enough. Here the monitor's container is reached on a shared
+Docker network, `nyx-metrics`: create it once with `docker network create nyx-metrics` and
+add it to the monitor's service. Put the token in `.env` as `NYX_METRICS_TOKEN`.
 
 ```yaml
-scrape_configs:
-  - job_name: nyx
-    scrape_interval: 60s
-    scheme: https
-    metrics_path: /metrics
-    authorization:
-      credentials: TOKEN
-    static_configs:
-      - targets: ["monitor.example.com"]
+services:
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:latest
+    restart: unless-stopped
+    command:
+      - -promscrape.config=/etc/vm/scrape.yml
+      - -retentionPeriod=90d
+    environment:
+      NYX_METRICS_TOKEN: ${NYX_METRICS_TOKEN}
+    configs:
+      - source: scrape
+        target: /etc/vm/scrape.yml
+    volumes:
+      - vm-data:/victoria-metrics-data
+    networks: [nyx-metrics]
+
+  grafana:
+    image: grafana/grafana-oss:latest
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks: [nyx-metrics]
+
+configs:
+  scrape:
+    content: |
+      scrape_configs:
+        - job_name: nyx
+          scrape_interval: 60s
+          metrics_path: /metrics
+          bearer_token: "%{NYX_METRICS_TOKEN}"
+          static_configs:
+            - targets: ["monitor:8081"]
+
+volumes:
+  vm-data:
+  grafana-data:
+
+networks:
+  nyx-metrics:
+    external: true
 ```
 
-Then, in Grafana, **Dashboards → New → Import** and upload
-[`nyx-dashboard.json`](../packaging/docker/nyx-dashboard.json), choosing your
-Prometheus data source.
+`%{NYX_METRICS_TOKEN}` is read by VictoriaMetrics from its environment. For a monitor on
+another machine, use its address as the target and add `scheme: https`. The same job
+works in `prometheus.yml`.
+
+Then, in Grafana:
+
+1. **Connections → Data sources → Add → Prometheus**, URL `http://victoriametrics:8428`, **Save & test**.
+2. **Dashboards → New → Import**, upload [`nyx-dashboard.json`](../packaging/docker/nyx-dashboard.json) and pick that data source.
 
 ## Scraping the agents directly
 
-Each agent can serve its own `/metrics`. It is off until you give it an address. The
-figures are those of its last report, kept in memory: a scrape measures nothing, reads
-no file and writes nothing. Metric names and the `host` label match the monitor's, so
-the host panels of the Nyx dashboard read both; fleet totals, probes and alerts stay
-empty without the monitor. Here `host` is the machine's host name, which can differ from
-the name given in Nyx, and there is no `host_id`.
+Optional, for host figures without a monitor or at the pace of your own scrape. Each agent
+can serve its own `/metrics`, from memory, with the same names and `host` label as the
+monitor's (here the machine's host name, without `host_id`). Probes, pipelines, alerts and
+integrations stay in the monitor.
 
-### 1. Turn it on
-
-In `/etc/nyx/agent.conf` on the host:
+In `/etc/nyx/agent.conf`, then `sudo systemctl restart nyx-agent`:
 
 ```sh
 NYX_METRICS_LISTEN=0.0.0.0:9101
-NYX_METRICS_TOKEN=a-random-string-of-16-characters-or-more
+NYX_METRICS_TOKEN=output-of-openssl-rand-hex-24
 ```
 
-Make a token with `openssl rand -hex 24`. Then `sudo systemctl restart nyx-agent`. The
-agent refuses to start with a non-loopback address and no token, or a shorter one, rather
-than serve the host's figures to anyone. With `127.0.0.1:9101`, for a collector on the
-same host, the token is optional.
+With Ansible: `nyx_agent_metrics_listen` and `nyx_agent_metrics_token`. The agent refuses
+to start on a non-loopback address without a token of 16 characters or more. Open port
+`9101` to your collector only (host page, **Firewall → Add a rule**), and check with
+`curl -H "Authorization: Bearer TOKEN" http://HOST:9101/metrics`.
 
-With Ansible, set the same two values for every host at once, the token in Ansible Vault:
+Add a job, the same token on every host:
 
 ```yaml
-nyx_agent_metrics_listen: "0.0.0.0:9101"
-nyx_agent_metrics_token: "{{ vault_nyx_metrics_token }}"
+        - job_name: nyx-agents
+          scrape_interval: 60s
+          bearer_token: "%{NYX_AGENT_METRICS_TOKEN}"
+          static_configs:
+            - targets: ["pve-01.lan:9101", "nas.lan:9101"]
 ```
 
-Open the port to your Prometheus only. From the host page, **Firewall → Add a rule**:
-allow, TCP, port `9101`, from the Prometheus address.
-
-### 2. Check it
-
-```sh
-curl -H "Authorization: Bearer TOKEN" http://HOST:9101/metrics
-```
-
-Values appear after the agent's first report, 15 seconds at most. SMART and container
-figures come with the next reading of each, up to 30 minutes for SMART.
-
-### 3. Scrape it
-
-```yaml
-scrape_configs:
-  - job_name: nyx-agents
-    scrape_interval: 60s
-    authorization:
-      credentials: TOKEN
-    static_configs:
-      - targets: ["pve-01.lan:9101", "web-01.lan:9101", "nas.lan:9101"]
-```
-
-The same token on every host keeps this to one job.
-
-With the `grafana` Docker profile, the job is already there. List the agents in `.env`,
-each in double quotes, the whole list in single quotes, then run
-`docker compose --profile grafana up -d`:
-
-```sh
-NYX_AGENT_METRICS_TARGETS='"pve-01.lan:9101", "web-01.lan:9101", "nas.lan:9101"'
-NYX_AGENT_METRICS_TOKEN=the-agents-token
-```
-
-When the monitor is scraped too, every host appears twice, once per job. In Grafana,
-pick one with `{job="nyx"}` or `{job="nyx-agents"}`.
-
-### What the agent serves
-
-`nyx_host_info`, `nyx_host_up`, `nyx_host_uptime_seconds`, `nyx_host_cpu_usage_percent`,
-`nyx_host_memory_used_bytes`, `nyx_host_memory_total_bytes`, `nyx_host_swap_used_bytes`,
-`nyx_host_swap_total_bytes`, `nyx_host_network_receive_bytes_per_second`,
-`nyx_host_network_transmit_bytes_per_second`, `nyx_host_temperature_celsius`,
-`nyx_host_reboot_required`, `nyx_disk_used_bytes`, `nyx_disk_total_bytes`,
-`nyx_smart_health`, `nyx_smart_life_left_percent`, `nyx_smart_temperature_celsius`,
-`nyx_smart_power_on_hours`, `nyx_smart_power_cycles`, `nyx_smart_written_bytes`,
-`nyx_smart_capacity_bytes`, `nyx_smart_bad_sectors`, `nyx_pool_health`, the UPS and GPU
-families, `nyx_container_running`, `nyx_container_cpu_usage_percent` and
-`nyx_container_memory_used_bytes`, and the families of load, interfaces, disk activity,
-pools, ZFS and TrueNAS of the [table below](#metrics), with the same labels. Probes, pipelines, alerts and integrations live in the
-monitor only.
-
-When the agent stops, its endpoint goes with it: alert on `up{job="nyx-agents"} == 0` in
-Prometheus.
+With the `grafana` profile, set instead `NYX_AGENT_METRICS_TARGETS='"pve-01.lan:9101", "nas.lan:9101"'`
+and `NYX_AGENT_METRICS_TOKEN` in `.env`. A host scraped both ways appears twice: pick one
+with `{job="nyx"}` or `{job="nyx-agents"}`.
 
 ## Good to know
 
-- **Scrape interval:** agents report every 15 s and Meross plugs are read every 5 s, so
-  the bundled setup scrapes every 15 s. With **Slow agents down while nobody looks**
-  (Settings, Monitoring) agents report every 60 s while the web UI is closed: scraping
-  faster than that then adds nothing.
-- **Units:** sizes and disk or network rates are in binary units (GiB, MiB/s), as `df -h`
-  and the Nyx pages count them. A dashboard of your own should use Grafana's
-  `bytes(IEC)` and `bytes/sec(IEC)` units, not the SI ones, or its figures read about 7 %
-  higher than Nyx's.
-- **Plain HTTP:** it works, but the token then crosses the network in clear. Prefer
-  HTTPS when Grafana runs on another network than the monitor.
-- **New token:** creating one replaces the old one at once: update `.env` and run
-  `docker compose up -d` again. **Turn off** in the monitor makes `/metrics` answer 404.
-- **Offline hosts** keep their last known values, as in the web UI. Filter them
-  with `nyx_host_up`, for example
+- **Scrape interval:** agents report every 15 s (60 s while nobody looks, with **Slow
+  agents down while nobody looks**), Meross plugs every 5 s, apps every minute. 60 s suits
+  most dashboards; 15 s follows the hosts live.
+- **Units:** sizes and rates are binary (GiB, MiB/s), as in Nyx: use Grafana's
+  `bytes(IEC)` and `bytes/sec(IEC)` units.
+- **Offline hosts** keep their last values. Filter with `nyx_host_up`, for example
   `nyx_host_cpu_usage_percent and on(host_id) nyx_host_up == 1`.
+- **Plain HTTP** sends the token in clear: prefer HTTPS across networks.
+- **Privacy:** the bundled Grafana never contacts grafana.com. For your own, set
+  `GF_ANALYTICS_REPORTING_ENABLED`, `GF_ANALYTICS_CHECK_FOR_UPDATES` and
+  `GF_NEWS_NEWS_FEED_ENABLED` to `false`.
 
 ## Troubleshooting
 
-| Symptom | Fix |
+Look at `docker compose logs victoriametrics`, or open the list of targets at
+`http://victoriametrics:8428/targets`.
+
+| In the log | Fix |
 | --- | --- |
-| Dashboard empty after 2 minutes | Run `docker compose logs victoriametrics` and look for the scrape error |
-| Grafana shows "Dashboard not found" | `nyx-dashboard.json` is missing next to `compose.yaml`: download it, then `docker compose up -d --force-recreate grafana` |
-| `401` in the logs | Wrong token: create a new one and update `.env` |
-| `404` in the logs | Metrics are turned off in the monitor: create a token |
-| `connection refused` or timeout | `NYX_METRICS_HOST` is wrong or the machine cannot reach the monitor |
-| Certificate error | The monitor's certificate is not trusted: use a trusted one, or `http` on the LAN |
-| Agent: `connection refused` on 9101 | `NYX_METRICS_LISTEN` is unset or `127.0.0.1`, or the agent was not restarted. `journalctl -u nyx-agent` shows `cannot serve metrics` if the port is taken |
-| Agent: timeout on 9101 | The host's firewall drops it: add the rule above |
-| Agent does not start after the change | Its log says the token is missing or too short |
+| `401` | Wrong token: create a new one and update `.env` |
+| `404` | Metrics are off in the monitor: create a token |
+| `no such host` | The monitor is not on the same Docker network, or the target name is wrong |
+| `connection refused` or timeout | Wrong address or port, or a firewall in between |
+| Certificate error | Use a trusted certificate, or `http` on the LAN |
+| Agent, on 9101 | `NYX_METRICS_LISTEN` unset or the agent not restarted; `journalctl -u nyx-agent` says why |
 
 ## Metrics
 
@@ -329,4 +230,7 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | `nyx_power_energy_wh_total` | `plug` | Counter of the energy used since the monitor started, in Wh: `increase(nyx_power_energy_wh_total[1h])` is the Wh of the last hour, exact between scrapes |
 | `nyx_tempo_days_remaining` | `colour` | EDF Tempo days left |
 | `nyx_tempo_today`, `nyx_tempo_tomorrow` | `colour` | Colour of the day, always 1 |
+| `nyx_nextdns_queries_24h`, `nyx_nextdns_blocked_24h` | | [NextDNS](integrations.md#nextdns) queries of the last 24 hours |
+| `nyx_nextdns_blocked_domain_24h` | `domain` | The ten most blocked domains |
+| `nyx_app_up`, `nyx_app_read_milliseconds`, `nyx_app_*` | `app`, `kind` | [Apps](integrations.md#apps) read through their API, and the exporters they relay |
 
