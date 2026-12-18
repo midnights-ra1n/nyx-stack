@@ -20,8 +20,8 @@
 
 | Path | Language | Role |
 | --- | --- | --- |
-| `crates/nyx-proto` | Rust | Types and signatures shared by agent and monitor |
-| `crates/nyx-agent` | Rust | Host agent, synchronous, no async runtime |
+| `crates/nyx-proto` | Rust | Types and signatures of the agent protocol, the monitor's side |
+| `agent` | Go | Host agent, with the same types in `proto.go` |
 | `crates/nyx-srv` | Rust | Shared server code: auth, CRUD, notifications, MCP, updates, database choice |
 | `crates/nyx-db` | Rust | PocketBase embedding, and the optional shared database program |
 | `crates/nyx-monitor` | Rust | Monitoring server |
@@ -40,14 +40,20 @@ uses this library for its local database, on a random loopback port, and the `ny
 program uses it to serve a shared one. A server is therefore one package or image, with
 one systemd unit, at the cost of about 33 MB per binary.
 
-Our own Go is confined to `nyx-notify` because Shoutrrr is a Go library, as is mautrix, which
+Two programs of Nyx are in Go. The agent is, for its D-Bus access to systemd without cgo and to
+share methods with [Beszel](https://github.com/henrygd/beszel)'s. Its JSON and the monitor's Rust
+types are held together by `agent/testdata/report.json`, which the tests of one write and the
+tests of the other read. `nyx-notify` is because Shoutrrr is a Go library, as is mautrix, which
 sends encrypted Matrix messages. The server starts one short-lived process per delivery, so
-nothing Go-related stays in memory. It is built with `-tags goolm`, mautrix's Olm in pure
+nothing of it stays in memory. It is built with `-tags goolm`, mautrix's Olm in pure
 Go, to stay free of cgo.
 
 ## Why it stays light
 
-**Agent.** It has two threads: a collector and a worker for slow commands. Reports
+**Agent.** One goroutine collects and reports, another runs slow commands. It reads the kernel's
+own files (`/proc`, `/sys`, cgroups) rather than starting programs, and asks systemd, from
+which every question costs its only thread, for the details of a service only when that
+service changed. Reports
 carry slow-changing data (Docker, updates, SMART, logs) only when it changed. It opens
 no port. Its systemd unit runs at low CPU and idle I/O priority. The journal cursors
 sit in tmpfs, so the agent does not write to disk during normal operation. Live logs
@@ -99,7 +105,7 @@ servers and of their databases for each commit.
 
 Each host adds about 115 KB to the monitor. Over 11 minutes at ten times the normal
 report rate, memory did not grow once the buffers were full. The manager uses 9 MB when
-idle, and the agent about 13 MB.
+idle. The CI's `install` job measures the agent on Linux, CPU and memory, with the servers.
 
 On disk, 200 hosts and 30 probes take about 150 MB for 30 days of history, and about
 610 MB for 365 days. That is about 3 MB per host and per year. SQLite reuses the space

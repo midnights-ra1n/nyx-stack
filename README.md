@@ -2,7 +2,7 @@
 
 # Nyx
 
-Self-hosted homelab management and monitoring. Written in Rust, light on CPU, RAM
+Self-hosted homelab management and monitoring. Written in Rust and Go, light on CPU, RAM
 and disk, with no third-party requests from the browser.
 
 ![The monitor's overview](docs/images/overview.png)
@@ -13,7 +13,7 @@ Nyx has three parts. Each one works without the others.
 | --- | --- | --- |
 | **Monitor** | Dashboards, hosts, containers, SMART, alerts, logs, status pages, wall displays, and ICMP, HTTP, TCP, DNS, certificate, SNMP and heartbeat probes | 8081 |
 | **Manager** | Hardware and virtual inventory, IPAM (nested subnets, VLANs, VRFs, address map, ping scan, conflict detection), routing simulation, dashboard widgets, network map, cabling, local DNS, licences, backups, costs, QR labels, CSV import, discovery from the agents and Proxmox, relations and impact, files, read-only share links, and the work to do: tasks, repeating interventions, deployments, decisions, runbooks, planning and journal | 8082 |
-| **Agent** | One small Rust binary on each host. It opens no port and only calls the monitor | none |
+| **Agent** | One small static binary on each host. It opens no port and only calls the monitor | none |
 
 Run the manager alone, the monitor with its agents alone, or link them. The manager keeps
 an inventory of its own, typed by you; when linked, its overview also shows the monitor's
@@ -119,7 +119,7 @@ A [release](https://github.com/midnights-ra1n/nyx-stack/releases/latest) holds f
   systemd services (state, uptime, memory, CPU, restarts, logs and unit file),
   system updates (and applying them), and light log collection. SMART health with
   remaining life on physical hosts, ZFS, RAID and Btrfs pools, UPS through NUT, NVIDIA and
-  AMD cards. 1.4 MB binary, about 13 MB of RAM.
+  AMD cards. One static binary of about 8 MB.
 - **Host types:** VM, physical, Proxmox and VPS. Change the type live, without
   reinstalling. On Proxmox, the agent can install itself in new containers.
 - **Install anywhere:** a generated `curl` line, an Ansible role, `.deb` and `.rpm`

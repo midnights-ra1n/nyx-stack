@@ -22,7 +22,7 @@ Le monitoring sera aussi une interface web. Elle reprendra beaucoup Grafana pour
 
 # Stack 3 : l'agent
 
-Il s'agira d'un petit service systemd et un seul binaire écrit en Rust qui va s'exécuter de manière permanente sur l'hôte et de fonctionner de le plus discrètement possible.
+Il s'agira d'un petit service systemd et un seul binaire écrit en Go qui va s'exécuter de manière permanente sur l'hôte et de fonctionner de le plus discrètement possible.
 Il pourra se déployer à la main via un bouton "Ajouter un hôte" et ensuite on va générer un lien curl d'installation avec token, clé, URL de l'instance et type de déploiement.
 Les types de déploiement à prendre en charge et à inclure dans la ligne curl :
 - VM
@@ -63,7 +63,7 @@ J'aimerais que ça reste très personnalisable, une liste d'hôtes en arborescen
 
 # Backend
 
-Je voudrais un backend entièrement écrit en Rust pour avoir un agent et un serveur le plus léger et discret possible en ressources que ce soit sur l'hôte faisant fonctionner le serveur ou l'agent. Côté base de données je voudrais utiliser Pocketbase. Je voudrais très peu d'écriture sur le disque, peu de CPU utilisé ou de latence I/O.
+Je voudrais les serveurs écrits en Rust et l'agent en Go (repris en partie de Beszel) pour avoir un agent et un serveur le plus léger et discret possible en ressources que ce soit sur l'hôte faisant fonctionner le serveur ou l'agent. Côté base de données je voudrais utiliser Pocketbase. Je voudrais très peu d'écriture sur le disque, peu de CPU utilisé ou de latence I/O.
 
 # Intégrations
 

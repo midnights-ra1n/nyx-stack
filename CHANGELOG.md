@@ -5,6 +5,16 @@ What users notice in each stable release. Files and betas are on the
 
 ## Unreleased
 
+### Changed
+
+- **The agent is rewritten in Go** and no longer makes systemd work every minute: it used to
+  ask for the full details of every service, which showed as CPU use of `systemd` and of the
+  agent on hosts with many services. It now asks only about services that changed, and reads
+  CPU and memory from the kernel. Docker containers and watched Proxmox containers are read the
+  same light way, without one request per container or a `pvesh` every 30 seconds. Settings,
+  commands and the monitor stay the same, and agents update by themselves. The binary
+  grows from 1.4 to about 8 MB.
+
 ### Added
 
 - **Apps**: the monitor reads AdGuard Home, Pi-hole 6, Technitium DNS, Sonarr, Radarr,

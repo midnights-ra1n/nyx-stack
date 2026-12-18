@@ -20,12 +20,12 @@ links. The full dependency lists are in `Cargo.lock`, `web/pnpm-lock.yaml` and
 
 ## Every licence in the tree
 
-Checked against all 444 Rust crates in the build, the 15 Go modules of `nyx-notify`
+Checked against the Rust crates in the build, the 3 Go modules of `nyx-agent`, the 15 of `nyx-notify`
 and the web dependencies.
 
 | Licence | Components | With GPL 3 |
 | --- | --- | --- |
-| MIT, BSD, ISC, Zlib, Unlicense | Most of the tree, and all of `nyx-notify` | Compatible |
+| MIT, BSD, ISC, Zlib, Unlicense | Most of the tree, all of `nyx-agent` and all of `nyx-notify` | Compatible |
 | Apache-2.0 | `ring`, `aws-lc-rs`, `aws-lc-sys`, `minijinja`, `flagset`, `sync_wrapper`, `target-lexicon` | Compatible with version 3, not with version 2 alone |
 | MPL-2.0 | `webauthn-rs` and its companion crates, `crypto-glue`, `option-ext` | Compatible, none of them opts out |
 | Unicode-3.0 | ICU and Unicode data crates | Compatible |
@@ -34,6 +34,33 @@ and the web dependencies.
 
 `ring` and `aws-lc` no longer carry the old OpenSSL licence, whose advertising clause
 would conflict with the GPL.
+
+## Beszel
+
+The way `agent/services.go` follows systemd services comes from the agent of
+[Beszel](https://github.com/henrygd/beszel), under the MIT licence:
+
+> MIT License
+>
+> Copyright (c) 2024 henrygd
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 
 ## The Ubuntu font
 

@@ -116,6 +116,11 @@ NYX_PB_BIN=$(command -v pocketbase) cargo run -p nyx-monitor   # data in ./nyx-d
 
 `make pocketbase bins` does this for Linux, with the version set in the `Makefile`.
 
+The agent is a Go module of its own, in `agent/`. `make agent ARCH=amd64` builds it for Linux
+from any system, and `go test ./...` there runs its tests; the ones that read a real kernel and
+systemd run on Linux only. After a change to what it reports, `UPDATE=1 go test -run Contract .`
+rewrites `agent/testdata/report.json`, which the tests of `nyx-proto` read back.
+
 ## Where things are
 
 | Path | Contents |
@@ -190,7 +195,7 @@ half is in `packaging/install-server.sh`, `packaging/update.sh` and
 key and every server needs one update by hand, with the installer.
 
 The `install` job of the CI installs the packages on a real Ubuntu, over those of 1.4.2, runs
-the updater, then removes them (`packaging/install.ci.sh`). The `audit` job looks for known
+the updater and the agent, then removes them (`packaging/install.ci.sh`). The `audit` job looks for known
 vulnerabilities in the Rust, Go and npm dependencies, also every Monday.
 
 `packaging/next-version.sh` computes the version. Stable takes `version` from the root

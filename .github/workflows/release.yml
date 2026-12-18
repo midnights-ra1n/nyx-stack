@@ -44,8 +44,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - uses: actions/setup-go@v7
-        with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: notifier/go.sum }
-      - run: make web notifier pocketbase ARCH=${{ matrix.arch }}
+        with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: '*/go.sum' }
+      - run: make web notifier agent pocketbase ARCH=${{ matrix.arch }}
       # Run by hand in Alpine: JavaScript actions cannot run in Alpine containers on arm64 runners.
       - run: >-
           docker run --rm -v "$PWD:/src" -w /src rust:1-alpine sh -c

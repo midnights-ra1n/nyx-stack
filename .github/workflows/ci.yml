@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
       - uses: actions/setup-go@v7
-        with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: notifier/go.sum }
+        with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: '*/go.sum' }
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - run: make web
@@ -46,11 +46,11 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
       - uses: actions/setup-go@v7
-        with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: notifier/go.sum }
+        with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: '*/go.sum' }
       - uses: dtolnay/rust-toolchain@stable
-      - run: make web notifier pocketbase bins ARCH=amd64
-      # The package carries both agents: the same one twice is enough here.
-      - run: mkdir -p dist/linux-arm64 && cp dist/linux-amd64/nyx-agent dist/linux-arm64/
+      - run: make web notifier agent pocketbase bins ARCH=amd64
+      # The server's package carries both agents.
+      - run: make agent ARCH=arm64
       - run: make packages ARCH=amd64 VERSION=9.9.9
       # Built, not run: these binaries are not the static ones of a release.
       - run: for t in monitor manager db agent; do docker build -f packaging/docker/Dockerfile --target $t . || exit 1; done
@@ -72,6 +72,7 @@ jobs:
         with: { tool: cargo-audit }
       - run: cargo audit
       - run: cd desktop/src-tauri && cargo audit
+      - run: cd agent && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: cd notifier && go run golang.org/x/vuln/cmd/govulncheck@latest -tags goolm ./...
       - run: cd web && pnpm audit --prod
       # Only build tools there, so `--prod` would see nothing.

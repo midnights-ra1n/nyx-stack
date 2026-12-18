@@ -841,6 +841,23 @@ mod tests {
         assert_eq!(sign("key", 1_700_000_000, br#"{"a":1}"#), "7dc68f1fe9aa8c63d99279b53d79e882f2f55678c9409f6ab90045362e15848d");
     }
 
+    /// Both files are written by the Go agent's tests (`agent/agent_test.go`): one report with
+    /// every field, one with none, where a `null` list would make the monitor refuse it.
+    #[test]
+    fn the_report_of_the_go_agent_reads_back() {
+        let full = include_str!("../../../agent/testdata/report.json");
+        let r: Report = serde_json::from_str(full).unwrap();
+        let sent: serde_json::Value = serde_json::from_str(full).unwrap();
+        let read = serde_json::to_value(&r).unwrap();
+        for (k, v) in sent.as_object().unwrap() {
+            assert!(!v.is_null() && read.get(k).is_some_and(|r| !r.is_null()), "{k} did not reach the monitor");
+        }
+        assert_eq!((r.kind, r.smart.unwrap()[0].health, r.pools.unwrap()[0].health), (HostKind::Proxmox, Health::Warn, Health::Crit));
+        assert_eq!(r.services.unwrap()[0].cpu_pct, 0.5);
+        let empty: Report = serde_json::from_str(include_str!("../../../agent/testdata/report-empty.json")).unwrap();
+        assert_eq!((empty.containers.map(|c| c.len()), empty.services.is_none()), (Some(0), true));
+    }
+
     #[test]
     fn signature_round_trip_rejects_tampering() {
         let sig = sign("k", 42, b"body");

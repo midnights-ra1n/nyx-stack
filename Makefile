@@ -8,9 +8,10 @@ LICENSE ?= GPL-3.0-or-later
 RPMARCH = $(if $(filter arm64,$(ARCH)),aarch64,x86_64)
 NFPM := go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0
 
-.PHONY: test web desktop-ui bins notifier pocketbase packages clean
+.PHONY: test web desktop-ui bins agent notifier pocketbase packages clean
 test:
 	cargo test --workspace
+	cd agent && go vet ./... && go test ./...
 	cd notifier && go test -tags goolm ./...
 	cd web && pnpm test
 	cd relay && pnpm install --frozen-lockfile && pnpm test && pnpm run check
@@ -29,9 +30,14 @@ desktop-ui:
 
 # Run `make pocketbase` first: the servers and nyx-db embed it.
 bins:
-	NYX_PB_BIN="$(CURDIR)/dist/pb/$(ARCH)/pocketbase" cargo build --release -p nyx-agent -p nyx-monitor -p nyx-manager -p nyx-db -p nyx-mcp
+	NYX_PB_BIN="$(CURDIR)/dist/pb/$(ARCH)/pocketbase" cargo build --release -p nyx-monitor -p nyx-manager -p nyx-db -p nyx-mcp
 	mkdir -p dist/linux-$(ARCH)
-	cp target/release/nyx-agent target/release/nyx-monitor target/release/nyx-manager target/release/nyx-db target/release/nyx-mcp dist/linux-$(ARCH)/
+	cp target/release/nyx-monitor target/release/nyx-manager target/release/nyx-db target/release/nyx-mcp dist/linux-$(ARCH)/
+
+# `agent/install.sh` is a copy, as Go embeds nothing from outside its module. A test compares them.
+agent:
+	cp packaging/install.sh agent/install.sh
+	cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -ldflags '-s -w -X main.version=$(VERSION)' -o ../dist/linux-$(ARCH)/nyx-agent .
 
 notifier:
 	# goolm: the pure Go Olm of mautrix, for encrypted Matrix without cgo.

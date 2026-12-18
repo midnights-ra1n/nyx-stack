@@ -1,8 +1,9 @@
 # Agent
 
-A single static binary, run by systemd as root. It opens no port: it calls the
-monitor every 15 seconds (every 60 while nobody uses the monitor, with the eco pace on). Measured on a release build: 1.4 MB on disk, about 13 MB of
-RSS, and 0.16 s of CPU over 45 s, on macOS. Figures on Linux may differ.
+A single static binary written in Go, run by systemd as root. It opens no port: it calls the
+monitor every 15 seconds (every 60 while nobody uses the monitor, with the eco pace on). It is
+about 8 MB on disk. The `install` job of the CI gives its CPU time and memory on Linux for each
+commit.
 
 ## Installing
 
@@ -198,7 +199,7 @@ the agent installs itself in the containers:
   It needs no `curl` in the container, only systemd. New containers get it too. A failed
   installation is tried again every hour
 - until the container's own agent reports, the Proxmox agent reads what Proxmox measures,
-  with `pvesh`, so the container shows figures at once. Then the container's agent takes over
+  so the container shows figures at once. Then the container's agent takes over
 - **OCI containers** (created from an image) have no init to run the agent: they are never
   installed, and the Proxmox host measures them for good
 - the container reaches the monitor at the address the Proxmox host uses
@@ -220,8 +221,9 @@ node reads containers only every 5 minutes. A new OCI container gets no host. Tu
 option off removes the hosts of watched containers without an agent, and their history. VMs are always listed under their Proxmox host,
 and need an agent of their own for metrics.
 
-Reading the figures starts `pvesh`, which is heavier than the rest of the agent. It runs
-every 30 s with the option on, every 5 minutes with it off.
+The figures are read every 30 s with the option on, every 5 minutes with it off, from the two
+files Proxmox keeps in memory for its own interface, `/etc/pve/.vmlist` and `/etc/pve/.rrd`. Only
+when these cannot be read does the agent start `pvesh`, which is heavier than the rest of the agent.
 
 An agent installed by hand in a container with the type `lxc` is tied to it by name and used
 the same way. Remove one with `nyx-agent uninstall` inside the container, and the Proxmox
@@ -346,8 +348,8 @@ Caddy and Traefik pass WebSockets on as they are. Agent binary downloads still u
 | Load average, CPUs, traffic per interface | Each report | `/proc/loadavg`, and the interfaces the network totals count |
 | Disk activity | Each report | Bytes read and written per second, and busy time, of each whole disk, from `/proc/diskstats`. None in an LXC container |
 | Temperature | Each report | Highest sensor. None in an LXC container, which would only see its host's |
-| Docker containers | When changed | Through `/var/run/docker.sock`, skipped if absent. With the digest of each image, to tell when it has a newer version |
-| systemd services | Once a minute, when changed | Every loaded service: state, since when, main PID, memory, CPU share, restarts, start at boot, type, last result and unit file. Two `systemctl` calls, at most 400 services. Skipped without systemd |
+| Docker containers | When changed | Through `/var/run/docker.sock`, skipped if absent. CPU and memory come from the containers' cgroups, or from Docker where these cannot be read. With the digest of each image, to tell when it has a newer version |
+| systemd services | Once a minute, when changed | Every loaded service: state, since when, main PID, memory, CPU share, restarts, start at boot, type, last result and unit file. At most 400 services. See [Services](#services). Skipped without systemd |
 | VPN tunnels | Each report | Interface, type, address and traffic |
 | Pending system updates | Daily | At the hour set in the monitor. With the CVEs each fixes and its severity: `dnf updateinfo`, or the Debian and Ubuntu changelogs of security updates (up to 40 per check). See [CVEs](monitoring.md#cves) |
 | Pools (ZFS, mdadm, Btrfs) | Every 5 min, when changed | State, and what is wrong; for ZFS also size, space in use, fragmentation and the error counts of its disks. See [Pools, UPS and graphics cards](monitoring.md#pools-ups-and-graphics-cards) |
@@ -363,6 +365,16 @@ Caddy and Traefik pass WebSockets on as they are. Agent binary downloads still u
 | Firewall | 5 min, and right after a change | Tool, default policy, incoming rules, ports open to the network. See [Firewall](#firewall) |
 
 Package managers supported for updates are apt and dnf.
+
+### Services
+
+systemd answers every question from one thread, and describing a service in full costs it far
+more than it costs the agent. So the agent asks for the list of services once a minute, a
+single D-Bus message, and for the details of a service only when it appears, changes state
+or restarts. The details of the others are read again in turn, all of them in 30 minutes: a
+service enabled or disabled by hand can take that long to show. CPU and memory come from the
+kernel, in the service's cgroup, and cost systemd nothing. The method comes from
+[Beszel](https://github.com/henrygd/beszel)'s agent.
 
 The agent can also serve these figures to Prometheus itself, on a port of your choice,
 for Grafana without the monitor. It is off by default. See

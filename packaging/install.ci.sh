@@ -47,13 +47,28 @@ no systemctl is-active nyx-db
 ls /var/backups/nyx/nyx-monitor-"$OLD"-1-*.tar.gz /var/backups/nyx/nyx-manager-"$OLD"-1-*.tar.gz
 grep NYX_PB_EMAIL /etc/nyx/monitor.env
 
+# The agent, against the monitor above, which does not know its token: refused, so it keeps
+# trying and keeps reading this machine, systemd included.
+apt-get install -y -qq "$PWD/dist/packages/nyx-agent_$V-1_$(dpkg --print-architecture).deb"
+[ "$(nyx-agent version)" = "$V" ]
+nyx-agent configure --url http://127.0.0.1:8081 --token ci-token --key ci-key --kind vm
+[ "$(stat -c %a /etc/nyx/agent.conf)" = 600 ]
+systemctl enable --now nyx-agent
+
 # Memory, for docs/architecture.md.
 sleep 60
+systemctl is-active nyx-agent
+journalctl -u nyx-agent --no-pager | grep -q '401'
+[ "$(systemctl show -P NRestarts nyx-agent)" = 0 ]
 for s in nyx-monitor nyx-manager; do
   for pid in $(systemctl show -P MainPID "$s") $(pgrep -P "$(systemctl show -P MainPID "$s")"); do
     awk -v s="$s" '/^Name|^VmRSS|^RssAnon/ { l = l " " $2 } END { print s ":" l " kB (resident, private)" }' "/proc/$pid/status"
   done
 done | tee "$SITE/memory"
+echo "nyx-agent: $(($(systemctl show -P CPUUsageNSec nyx-agent) / 1000000)) ms of CPU in its first minute, $(($(systemctl show -P MemoryCurrent nyx-agent) / 1024)) kB, $(systemctl list-units --type=service --all --no-legend | wc -l) services" | tee -a "$SITE/memory"
+nyx-agent uninstall
+no systemctl is-active nyx-agent
+[ ! -e /etc/nyx/agent.conf ] && [ -e /etc/nyx/monitor.env ]
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || { echo '```'; cat "$SITE/memory"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
 
 # The Update button: the same version again, through the updater's own checks.
