@@ -110,6 +110,8 @@ mod tests {
         assert_eq!(seal(&s), s, "never sealed twice");
         assert_eq!((seal(""), open("legacy")), (String::new(), "legacy".into()));
         assert_eq!(open("enc:00ff"), "", "another key or a damaged value");
+        // The same value is in server/server_test.go: each server opens what the other sealed.
+        assert_eq!(open("enc:000102030405060708090a0b482e682a2b655775374a3afb1ceeceef2311873b2276bcd7003a31001eec"), "hunter2-secret");
     }
 
     #[test]

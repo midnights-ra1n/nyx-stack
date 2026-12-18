@@ -3,6 +3,9 @@ homelab-management/
 target/
 node_modules/
 web/dist/
+# Copied from web/dist by `make server`
+server/ui/*/*
+!server/ui/*/.keep
 dist/
 pb_data/
 *.local

@@ -182,6 +182,31 @@ A [release](https://github.com/midnights-ra1n/nyx-stack/releases/latest) holds f
   hosts, the monitor stays near 30 MB. See the
   [measurements](docs/architecture.md#measured-memory), taken on macOS so far.
 
+## Under the hood
+
+What the backend is made of. The [architecture](docs/architecture.md) page says how the parts
+work together, and [THIRD-PARTY.md](THIRD-PARTY.md) lists the licences.
+
+| Part | Built with |
+| --- | --- |
+| **Servers** (`nyx-monitor`, `nyx-manager`) | Rust, [axum](https://github.com/tokio-rs/axum) on a single-threaded [Tokio](https://tokio.rs) runtime. One binary each, with the web interface and the database inside |
+| **Agent** | Go, static, without cgo. It talks to systemd over D-Bus ([godbus](https://github.com/godbus/dbus)) and reads the rest from `/proc`, `/sys` and cgroups |
+| **Database** | [PocketBase](https://pocketbase.io), which is SQLite. Each server embeds its own, reachable from that machine only, or both share a `nyx-db` |
+| **Notifications** | `nyx-notify`, in Go: [Shoutrrr](https://github.com/nicholas-fedor/shoutrrr), and [mautrix](https://github.com/mautrix/go) for encrypted Matrix rooms. Templates use [MiniJinja](https://github.com/mitsuhiko/minijinja) |
+| **Agent link** | WebSocket, or HTTPS when a proxy refuses it. Both directions are signed with HMAC-SHA256 |
+| **TLS** | [rustls](https://github.com/rustls/rustls). OpenSSL is only there for the encrypted link to NUT, for UPSes |
+| **Accounts** | Passwords hashed by PocketBase, passkeys through [webauthn-rs](https://github.com/kanidm/webauthn-rs), signed `HttpOnly` cookies |
+| **Secrets at rest** | Device passwords sealed with AES-256-GCM, with a key kept out of the database and its backups |
+| **Probes** | ICMP ([surge-ping](https://github.com/kolapapa/surge-ping)), DNS ([hickory](https://github.com/hickory-dns/hickory-dns)), HTTP ([reqwest](https://github.com/seanmonstar/reqwest)), SNMP ([snmp2](https://crates.io/crates/snmp2)), certificates ([x509-parser](https://github.com/rusticata/x509-parser)) |
+| **Cloudflare relay**, optional | A Worker in TypeScript that only forwards traffic sealed with AES-256-GCM |
+| **Releases** | Static musl binaries for x86_64 and arm64, signed with ECDSA P-256 and checked before any update. The CI looks for known vulnerabilities with `cargo audit`, `govulncheck` and `pnpm audit` |
+
+A server in Go is [in the making](docs/development.md#the-server-in-go), to replace the two in Rust
+later. Releases do not include it yet.
+
+The interface is React and Tailwind CSS, served by Nyx itself: no CDN, no font or script from
+elsewhere.
+
 ## Screenshots
 
 These come from a real monitor and manager, filled with simulated agents and invented

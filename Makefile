@@ -8,10 +8,11 @@ LICENSE ?= GPL-3.0-or-later
 RPMARCH = $(if $(filter arm64,$(ARCH)),aarch64,x86_64)
 NFPM := go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0
 
-.PHONY: test web desktop-ui bins agent notifier pocketbase packages clean
+.PHONY: test web desktop-ui bins agent server notifier pocketbase packages clean
 test:
 	cargo test --workspace
 	cd agent && go vet ./... && go test ./...
+	cd server && go vet ./... && go test ./...
 	cd notifier && go test -tags goolm ./...
 	cd web && pnpm test
 	cd relay && pnpm install --frozen-lockfile && pnpm test && pnpm run check
@@ -38,6 +39,14 @@ bins:
 agent:
 	cp packaging/install.sh agent/install.sh
 	cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -ldflags '-s -w -X main.version=$(VERSION)' -o ../dist/linux-$(ARCH)/nyx-agent .
+
+# The server in Go, not shipped yet: docs/development.md. Go embeds nothing from outside its
+# module, hence the copies; a test compares the migrations. Run `make web` first.
+server:
+	rm -f server/pb_migrations/*.js
+	cp pb/pb_migrations/*.js server/pb_migrations/
+	for r in monitor manager; do rm -rf server/ui/$$r && mkdir -p server/ui/$$r && cp -R web/dist/$$r/. server/ui/$$r/ && touch server/ui/$$r/.keep || exit 1; done
+	cd server && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -ldflags '-s -w -X main.version=$(VERSION)' -o ../dist/linux-$(ARCH)/nyx-server .
 
 notifier:
 	# goolm: the pure Go Olm of mautrix, for encrypted Matrix without cgo.

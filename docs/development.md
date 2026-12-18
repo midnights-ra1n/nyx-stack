@@ -121,6 +121,31 @@ from any system, and `go test ./...` there runs its tests; the ones that read a 
 systemd run on Linux only. After a change to what it reports, `UPDATE=1 go test -run Contract .`
 rewrites `agent/testdata/report.json`, which the tests of `nyx-proto` read back.
 
+## The server in Go
+
+`server/` is the start of a server in Go, meant to replace the ones in Rust once it does all
+they do. **No release ships it yet.** PocketBase runs inside its process and listens on nothing,
+so there is no second program and no database port.
+
+| Done | Still only in Rust |
+| --- | --- |
+| Accounts, roles, sessions, passkeys, API tokens, audit log | The whole monitor |
+| The manager's records (`/api/c/…`) and their history | The manager's other routes: settings, network map, IPAM, imports, shares |
+| First-start database choice, sealed passwords, TLS, the web interface | Notifications, MCP, backups, updates, integrations, the Cloudflare relay |
+
+It opens the data folder of a Rust server as it is: same accounts, sessions, passkeys and sealed
+passwords, and the Rust server can take it back. Never run both on one data folder at once.
+
+```sh
+make web server            # dist/linux-<arch>/nyx-server
+cd server && NYX_BIND=127.0.0.1:8183 NYX_DATA_DIR=/tmp/nyx-go go run . manager
+```
+
+`node dev/compare-servers.mjs <Rust URL> <Go URL>` plays the same requests on two managers started
+on empty data and prints every difference. A route moved to Go gets its requests there.
+In Go, each route names who may call it (`anyone`, `signedIn`, `person`, `me`), and the server
+does not start if one forgets to.
+
 ## Where things are
 
 | Path | Contents |
