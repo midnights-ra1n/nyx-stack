@@ -50,6 +50,7 @@
   --radius-control: 10px;
   --radius-box: 10px;
   --radius-panel: 14px;
+  --shadow-menu: 0 2px 8px #0e131980; /* Anything that floats over the page. */
 }
 
 html, body, #root { height: 100%; }

@@ -29,11 +29,11 @@ export function OpenInApp() {
 
   if (!link || hidden) return null
   return (
-    <div role="region" aria-label={t("Nyx app")} className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex items-center gap-3 rounded-2xl border border-line bg-raised p-3 shadow-lg">
+    <div role="region" aria-label={t("Nyx app")} className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex items-center gap-3 rounded-panel border border-line bg-raised p-3 shadow-menu">
       <DevicePhoneMobileIcon className="size-6 shrink-0 text-accent" aria-hidden />
       <p className="min-w-0 flex-1 text-sm text-fg2">{t("Open this record in the Nyx app.")}</p>
-      <a href={link} onClick={() => localStorage.setItem(KEY, "1")} className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white">{t("Open")}</a>
-      <button type="button" onClick={() => { localStorage.removeItem(KEY); setHidden(true) }} aria-label={t("Close")} className="grid size-9 place-items-center rounded-xl text-fg3">
+      <a href={link} onClick={() => localStorage.setItem(KEY, "1")} className="rounded-control bg-accent px-3 py-2 text-sm font-medium text-accent-ink">{t("Open")}</a>
+      <button type="button" onClick={() => { localStorage.removeItem(KEY); setHidden(true) }} aria-label={t("Close")} className="grid size-9 place-items-center rounded-control text-fg3">
         <XMarkIcon className="size-5" aria-hidden />
       </button>
     </div>

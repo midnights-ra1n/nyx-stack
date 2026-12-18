@@ -124,7 +124,7 @@ export function Panel({ title, badge, actions, children, footer, help, flush, ed
           <div className="relative">
             <IconButton label={t("{title} menu", { title: t(title) })} icon={EllipsisVerticalIcon} aria-expanded={open} onClick={() => setOpen(!open)} />
             {open && (
-              <div className="absolute right-0 top-11 z-20 min-w-44 rounded-panel border border-line2 bg-surface p-2" role="menu">
+              <div className="absolute right-0 top-11 z-20 min-w-44 rounded-panel border border-line2 bg-surface p-2 shadow-menu" role="menu">
                 {actions.map((a) => (
                   <button key={a.label} role="menuitem" className="block h-9 max-sm:h-11 w-full rounded-control px-3 text-left text-fg2 hover:bg-raised hover:text-fg" onClick={() => { setOpen(false); a.onClick() }}>{t(a.label)}</button>
                 ))}
@@ -152,20 +152,20 @@ export function Stat({ label, value, sub, level }: { label: string; value: React
   )
 }
 
-/** 180° arc coloured by the threshold reached. */
-export function Gauge({ label, value, warn = 75, crit = 90, unit = " %" }: { label: string; value: number; warn?: number; crit?: number; unit?: string }) {
-  const R = 54, len = Math.PI * R, v = Math.min(100, Math.max(0, value))
+/** 180° arc coloured by the threshold reached. Null is not known: an empty arc and a dash, never a zero. */
+export function Gauge({ label, value, warn = 75, crit = 90, unit = " %" }: { label: string; value: number | null | undefined; warn?: number; crit?: number; unit?: string }) {
+  const R = 54, len = Math.PI * R, v = Math.min(100, Math.max(0, value ?? 0)), shown = value == null ? "—" : `${v.toFixed(0)}${unit}`
   const arc = `M ${70 - R} 70 A ${R} ${R} 0 0 1 ${70 + R} 70`
   return (
     <figure className="flex flex-col items-center">
       <div className="relative">
-        <svg viewBox="0 0 140 84" className="w-36" role="img" aria-label={`${t(label)} ${v.toFixed(0)}${unit}`}>
+        <svg viewBox="0 0 140 84" className="w-36" role="img" aria-label={`${t(label)} ${shown}`}>
           <path d={arc} fill="none" stroke="var(--color-line)" strokeWidth="9" strokeLinecap="round" />
           {v > 0 && <path d={arc} fill="none" stroke={`var(--color-${levelOf(v, warn, crit)})`} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(v / 100) * len} ${len}`} />}
           <text x="11" y="82" fontSize="9" fill="var(--color-fg3)" textAnchor="middle">0</text>
           <text x="127" y="82" fontSize="9" fill="var(--color-fg3)" textAnchor="middle">100</text>
         </svg>
-        <div className="absolute inset-x-0 top-[38px] text-center text-[26px] leading-8 font-medium">{v.toFixed(0)}{unit}</div>
+        <div className="absolute inset-x-0 top-[38px] text-center text-[26px] leading-8 font-medium">{shown}</div>
       </div>
       <figcaption className="mt-1 text-[13px] text-fg2">{t(label)}</figcaption>
     </figure>
@@ -478,7 +478,7 @@ export function Dropdown({ id, value, onChange, options, label, required, disabl
       </select>
       <div ref={pop} id={listId} popover="auto" style={place}
         onBeforeToggle={(e) => { if (e.newState === "open") placeAt() }} onToggle={(e) => setOpen(e.newState === "open")}
-        className="max-w-[calc(100vw-16px)] overflow-y-auto rounded-panel border border-line2 bg-surface p-1 text-fg shadow-[0_16px_40px_#0e1319cc] transition-[opacity,translate] starting:-translate-y-1 starting:opacity-0">
+        className="max-w-[calc(100vw-16px)] overflow-y-auto rounded-panel border border-line2 bg-surface p-1 text-fg shadow-menu transition-[opacity,translate] starting:-translate-y-1 starting:opacity-0">
         <ul ref={list} role="listbox" tabIndex={-1} aria-labelledby={id} aria-label={label && t(label)} aria-activedescendant={active >= 0 ? `${auto}-${active}` : undefined} onKeyDown={key} className="outline-none">
           {options.map((o, i) => {
             const head = o.group && o.group !== group ? o.group : undefined

@@ -176,7 +176,7 @@ function SideToggle({ hidden, onToggle }: { hidden: boolean; onToggle: () => voi
 
 function TopBar({ nav, onPalette, side }: { nav: NavConfig; onPalette: () => void; side: ReactNode }) {
   return (
-    <div className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b border-line bg-bg/85 px-6 backdrop-blur max-sm:hidden desktop:flex">
+    <div className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b border-line bg-bg px-6 max-sm:hidden desktop:flex">
       {side}
       <Search />
       <button type="button" onClick={onPalette} className="hidden h-9 items-center gap-2 rounded-control border border-line px-3 text-[13px] text-fg3 hover:border-line2 hover:text-fg2 lg:flex">

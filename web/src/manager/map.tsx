@@ -475,7 +475,7 @@ export function NetworkMap() {
         <Button onClick={arrangeAll} disabled={list.length < 2}><Squares2X2Icon className="size-5" aria-hidden />{t("Arrange")}</Button>
         <details className="relative">
           <summary className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-control border border-line2 px-4 text-fg2 hover:text-fg max-sm:h-11"><ArrowDownTrayIcon className="size-5" aria-hidden />{t("Export")}</summary>
-          <div className="absolute right-0 z-30 mt-1 flex w-44 flex-col rounded-panel border border-line2 bg-surface p-1 shadow-lg">
+          <div className="absolute right-0 z-30 mt-1 flex w-44 flex-col rounded-panel border border-line2 bg-surface p-1 shadow-menu">
             {IMAGES.map(([f, label]) => (
               <button key={f} type="button" disabled={!!making || view !== "diagram"} title={view !== "diagram" ? t("Open the diagram to export it as an image.") : undefined}
                 className="h-9 rounded-control px-3 text-left hover:bg-raised disabled:text-fg3 disabled:hover:bg-transparent" onClick={() => picture(f, label)}>{making === label ? t("Making {what}…", { what: label }) : label}</button>
@@ -496,7 +496,7 @@ export function NetworkMap() {
         </div>
         <div className="relative flex min-h-0 flex-1">
           {view === "diagram" && (
-            <nav aria-label={t("Add to the map")} className={`flex shrink-0 flex-col border-r border-line ${palette ? "w-48 max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-20 max-sm:bg-surface max-sm:shadow-lg" : "w-12"}`}>
+            <nav aria-label={t("Add to the map")} className={`flex shrink-0 flex-col border-r border-line ${palette ? "w-48 max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-20 max-sm:bg-surface max-sm:shadow-menu" : "w-12"}`}>
               <button type="button" className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3.5 text-[13px] font-medium text-fg2 hover:text-fg" aria-expanded={palette} onClick={() => setPalette(!palette)}>
                 {palette ? <><span className="flex-1 text-left">{t("Devices")}</span><ChevronDoubleLeftIcon className="size-4" aria-hidden /></> : <ChevronDoubleRightIcon className="size-4" aria-label={t("Show devices")} />}
               </button>

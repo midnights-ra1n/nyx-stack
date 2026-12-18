@@ -261,7 +261,7 @@ function AddButton({ kind, onAdd }: { kind: Kind | ""; onAdd: (k: Kind) => void 
   return (
     <details className="relative">
       <summary className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-control bg-accent px-4 font-medium text-accent-ink hover:bg-accent-hover max-sm:h-11"><PlusIcon className="size-5" aria-hidden />{t("Add")}</summary>
-      <div className="absolute right-0 z-30 mt-1 flex w-48 flex-col rounded-panel border border-line2 bg-surface p-1 shadow-lg">
+      <div className="absolute right-0 z-30 mt-1 flex w-48 flex-col rounded-panel border border-line2 bg-surface p-1 shadow-menu">
         {(Object.keys(KINDS) as Kind[]).map((k) => { const I = KINDS[k].icon; return <button key={k} type="button" className="flex h-9 items-center gap-2 rounded-control px-3 text-left hover:bg-raised" onClick={(e) => { e.currentTarget.closest("details")!.open = false; onAdd(k) }}><I className="size-5 text-fg3" aria-hidden />{t(KINDS[k].add)}</button> })}
       </div>
     </details>

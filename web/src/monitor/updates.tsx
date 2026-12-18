@@ -301,7 +301,7 @@ export function Updates() {
 
       {cve && <CveCard id={cve} uses={cves.find((c) => c.id === cve)} onClose={() => setCve(null)} />}
       {chosen.length > 0 && (
-        <div role="region" aria-label={t("Selection")} className="sticky bottom-4 z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-3 rounded-panel border border-line2 bg-surface px-4 py-2 shadow-lg">
+        <div role="region" aria-label={t("Selection")} className="sticky bottom-4 z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-3 rounded-panel border border-line2 bg-surface px-4 py-2 shadow-menu">
           <span className="font-medium">{t("{n} selected", { n: chosen.length })}</span>
           <Button onClick={() => check(chosen)}><MagnifyingGlassIcon className="size-5" aria-hidden />{t("Check")}</Button>
           <Button variant="primary" disabled={updating} onClick={() => update(chosen)}><ArrowPathIcon className="size-5" aria-hidden />{t("Update")}</Button>

@@ -529,7 +529,7 @@ function FleetList({ rows, all, th, collapsed, onToggle, onSaved, pve }: { rows:
   const head = (label: string, at = "", right = false) => <span className={`${at} ${right ? "text-right" : ""}`}>{t(label)}</span>
   return (
     <div className="@container flex flex-col gap-3">
-      <div className={`${COLS} sticky top-14 z-[5] -mb-1 bg-bg/90 px-[17px] py-1.5 text-xs text-fg3 backdrop-blur max-sm:top-[calc(56px+env(safe-area-inset-top))]`} aria-hidden>
+      <div className={`${COLS} sticky top-14 z-[5] -mb-1 bg-bg px-[17px] py-1.5 text-xs text-fg3 max-sm:top-[calc(56px+env(safe-area-inset-top))]`} aria-hidden>
         {head("Host")}<span className="text-right @2xl:text-left">{t("State")}</span>{head("Address", AT.address)}{head("CPU", AT.cpu)}{head("Memory", AT.mem)}{head("Disk", AT.disk)}{head("Temp.", AT.temp, true)}
       </div>
       {fleetGroups(rows).map((g) => (
@@ -905,7 +905,7 @@ export function HostDetail({ id }: { id: string }) {
   const panels = [
     { id: "usage", title: "Usage", render: (edit: any) => (
       <Panel title={t("Usage")} edit={edit}>
-        <div className="flex justify-around gap-4"><Gauge label="CPU" value={h.cpu ?? 0} /><Gauge label="Memory" value={h.mem ?? 0} /></div>
+        <div className="flex justify-around gap-4"><Gauge label="CPU" value={h.cpu} /><Gauge label="Memory" value={h.mem} /></div>
       </Panel>
     ) },
     { id: "cpu", title: "CPU", render: (edit: any) => <ChartPanel title="CPU" about="Average use of all cores." edit={edit}><TimeSeries compact series={[{ name: t("CPU"), color: "var(--color-s1)", values: pointsOf(points, "cpu") }]} /></ChartPanel> },

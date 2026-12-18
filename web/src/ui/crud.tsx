@@ -421,7 +421,7 @@ function RecordBody({ title, singular, collection, cols, path, defaults, aside, 
       </div>
       {/* Stays in reach on a long form, without covering it. The form keeps its values while another tab is open. */}
       {/* -mb-16 takes back the page's bottom padding, so nothing shows under the bar once scrolled to the end. */}
-      <footer className="sticky bottom-0 z-10 -mx-1 mt-4 -mb-16 max-sm:mb-0 flex flex-wrap items-center gap-3 border-t border-line bg-bg/95 px-1 py-3 backdrop-blur">
+      <footer className="sticky bottom-0 z-10 -mx-1 mt-4 -mb-16 max-sm:mb-0 flex flex-wrap items-center gap-3 border-t border-line bg-bg px-1 py-3">
         {wizard && stepAt > 0 && <Button onClick={() => go(stepAt - 1)}>{t("Previous")}</Button>}
         <Button variant="primary" type="submit" form={formId} disabled={busy}>{row ? t("Save") : wizard ? t(stepAt < parts.length - 1 ? "Next" : "Finish adding") : t(`Add ${singular}`)}</Button>
         <Button onClick={() => navigate(path)}>{t(row ? "Back" : "Cancel")}</Button>
@@ -591,7 +591,7 @@ export function CrudPage({ title, heading = title, variables, singular, collecti
             <div className="sm:hidden"><Variable label="Sort by" value={order.key} onChange={sortBy} options={[{ value: "", label: "Default" }, ...shown.map((c) => ({ value: c.key, label: c.label }))]} /></div>
             <details className="relative ml-auto max-sm:ml-0">
               <summary className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-control border border-line2 px-4 text-fg2 hover:text-fg max-sm:h-11"><ViewColumnsIcon className="size-5" aria-hidden />{t("Columns")}</summary>
-              <fieldset className="absolute right-0 z-20 mt-1 flex max-h-96 w-64 flex-col overflow-y-auto rounded-panel border border-line2 bg-surface p-3 shadow-lg max-sm:left-0">
+              <fieldset className="absolute right-0 z-20 mt-1 flex max-h-96 w-64 flex-col overflow-y-auto rounded-panel border border-line2 bg-surface p-3 shadow-menu max-sm:left-0">
                 <legend className="sr-only">{t("Columns shown")}</legend>
                 {choices.map((c) => <Check key={c.key} label={c.label} checked={shown.includes(c)} disabled={c === lead} onChange={(e) => setPicks({ ...picks, [c.key]: e.target.checked })} />)}
               </fieldset>

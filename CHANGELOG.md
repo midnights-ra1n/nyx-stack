@@ -16,6 +16,13 @@ What users notice in each stable release. Files and betas are on the
 - **NextDNS in Grafana**: queries, blocked queries and the most blocked domains of the
   last 24 hours.
 
+### Fixed
+
+- **Overviews**: figures that are still loading or cannot be read show a dash, not a green
+  state or a zero. The summary, alerts, probes, containers, pipelines and power cards say
+  why when their data cannot be read.
+- The "Open" button of the manager's iPhone banner is readable (dark text on orange).
+
 ### Security
 
 - The monitor, manager and database **Docker images no longer contain BusyBox** (they

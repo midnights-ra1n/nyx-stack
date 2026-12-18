@@ -101,9 +101,9 @@ function ByGroup({ hosts, scope, onPick, th, edit, loading }: { hosts: any[]; sc
 
 /** The probes and their latency, for the overview panel and for a card. */
 function ProbeList({ only }: { only?: string[] }) {
-  const all = useApi<any[]>("/api/probes").data
+  const { data: all, error } = useApi<any[]>("/api/probes")
   const data = only?.length ? all?.filter((p) => only.includes(p.id)) : all
-  if (!data) return <Skeleton />
+  if (!data) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton />
   return data.length ? (
     <ul className="divide-y divide-line">{data.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{p.name}</span><Status cell level={p.up == null ? "off" : p.up ? "ok" : "crit"} label={p.up ? `${p.latency_ms.toFixed(0)} ms` : p.up == null ? "Pending" : "Down"} /></li>)}</ul>
   ) : <Empty>{t("No probes yet.")}</Empty>
@@ -138,8 +138,9 @@ function Probes({ edit }: { edit: any }) {
 
 /** The last run of each pipeline, for the overview panel and for a card. */
 function PipelineRows() {
-  const { data } = useApi<any[]>("/api/pipelines")
-  return <PipelineList rows={data ?? []} />
+  const { data, error } = useApi<any[]>("/api/pipelines")
+  if (!data) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton />
+  return <PipelineList rows={data} />
 }
 
 function PipelinesPanel({ edit }: { edit: any }) {
@@ -181,20 +182,21 @@ function Busiest({ hosts, measures }: { hosts: any[]; measures: { label: string;
 }
 
 function PowerCard({ range }: { range: string }) {
-  const { data } = useApi<any>("/api/integrations/power", { every: 5000 })
+  const { data, error } = useApi<any>("/api/integrations/power", { every: 5000 })
   const hours = useApi<PowerHours>("/api/integrations/power/hours")
   const all = totals(hours.data)
-  const kwh = (v: number) => `${v.toFixed(v < 10 ? 2 : 1)} kWh`
+  const kwh = (v: number) => (hours.data ? `${v.toFixed(v < 10 ? 2 : 1)} kWh` : "—")
+  if (!data) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton />
   return (
     <div className="flex flex-col gap-5">
-      <p className="font-medium tabular-nums"><span className="text-5xl leading-none">{(data?.total ?? 0).toFixed(0)}</span><span className="ml-1.5 text-xl text-fg2">W</span></p>
+      <p className="font-medium tabular-nums"><span className="text-5xl leading-none">{(data.total ?? 0).toFixed(0)}</span><span className="ml-1.5 text-xl text-fg2">W</span></p>
       <div className="grid grid-cols-3 gap-3">
         <Stat label="Today" value={kwh(all.day)} />
         <Stat label="This week" value={kwh(all.week)} />
         <Stat label="This month" value={kwh(all.month)} />
       </div>
       <PowerHistory path={`/api/integrations/power/series?range=${range}`} compact />
-      <p className="text-xs text-fg3">{t("{n} plugs", { n: data?.plugs?.length ?? 0 })}</p>
+      <p className="text-xs text-fg3">{t("{n} plugs", { n: data.plugs?.length ?? 0 })}</p>
     </div>
   )
 }
@@ -214,8 +216,8 @@ function TempoCard() {
 
 /** Docker containers that are not running, for the overview panel and for a card. */
 function StoppedList() {
-  const { data } = useApi<any[]>("/api/containers")
-  if (!data) return <Skeleton />
+  const { data, error } = useApi<any[]>("/api/containers")
+  if (!data) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton />
   const stopped = data.filter((c) => c.state !== "running")
   return stopped.length ? (
     <ul className="divide-y divide-line">{stopped.map((c) => <li key={c.host_id + c.name} className="flex justify-between gap-3 py-2"><Mono>{c.name}</Mono><span className="text-fg3">{c.host}</span></li>)}</ul>
@@ -267,10 +269,11 @@ export function Overview() {
   const panels = [
     { id: "summary", title: "Summary", render: (edit: any) => (
       <Panel title={t("Summary")} edit={edit}>
+        {!o && over.error && <div className="mb-4"><ErrorNote>{over.error}</ErrorNote></div>}
         <div className="grid grid-cols-2 gap-x-5 gap-y-5 [&>*:nth-child(even)]:border-l [&>*:nth-child(even)]:border-line [&>*:nth-child(even)]:pl-5">
-          <Stat label="Hosts online" value={o ? `${o.hosts_online} / ${o.hosts_total}` : "—"} level={offline ? "warn" : "ok"} sub={t("{n} offline", { n: offline })} />
-          <Stat label="Active alerts" value={o?.alerts ?? "—"} level={o?.alerts_crit ? "crit" : o?.alerts ? "warn" : "ok"} sub={t("{n} critical", { n: o?.alerts_crit ?? 0 })} />
-          <Stat label="Containers" value={o ? `${o.containers_running} / ${o.containers_total}` : "—"} level={stopped ? "warn" : "ok"} sub={t("{n} stopped", { n: stopped })} />
+          <Stat label="Hosts online" value={o ? `${o.hosts_online} / ${o.hosts_total}` : "—"} level={o && (offline ? "warn" : "ok")} sub={o && t("{n} offline", { n: offline })} />
+          <Stat label="Active alerts" value={o?.alerts ?? "—"} level={o && labLevel(o)} sub={o && t("{n} critical", { n: o.alerts_crit ?? 0 })} />
+          <Stat label="Containers" value={o ? `${o.containers_running} / ${o.containers_total}` : "—"} level={o && (stopped ? "warn" : "ok")} sub={o && t("{n} stopped", { n: stopped })} />
           <Stat label="Availability 7 d" value={o?.availability_7d == null ? "—" : `${fmt.num(o.availability_7d)} %`} level={o?.availability_7d == null ? undefined : o.availability_7d >= 99 ? "ok" : "warn"} sub="across probes" />
         </div>
       </Panel>
@@ -278,8 +281,8 @@ export function Overview() {
     { id: "usage", title: "Average usage", render: (edit: any) => (
       <Panel title={t("Average usage")} edit={edit} footer={avg.n ? t("Across {n} online hosts", { n: avg.n }) + (avg.sensors ? ` · ${t("temperature from the {n} with a sensor", { n: avg.sensors })}` : "") : undefined}>
         <div className="flex flex-wrap justify-around gap-4">
-          <Gauge label="CPU" value={avg.cpu ?? 0} warn={th.warn} crit={th.crit} />
-          <Gauge label="Memory" value={avg.mem ?? 0} warn={th.warn} crit={th.crit} />
+          <Gauge label="CPU" value={avg.cpu} warn={th.warn} crit={th.crit} />
+          <Gauge label="Memory" value={avg.mem} warn={th.warn} crit={th.crit} />
           {avg.temp != null && <Gauge label="Temperature" value={avg.temp} unit=" °C" warn={th.temp_warn ?? 80} crit={th.temp_crit ?? 90} />}
         </div>
       </Panel>
@@ -293,7 +296,7 @@ export function Overview() {
       </Panel>
     ) },
     { id: "alerts", title: "Recent alerts", render: (edit: any) => (
-      <Panel title={t("Recent alerts")} edit={edit} loading={!alerts.data} actions={[{ label: "All alerts", onClick: () => navigate("/alerts") }]}>
+      <Panel title={t("Recent alerts")} edit={edit} loading={!alerts.data && !alerts.error} actions={[{ label: "All alerts", onClick: () => navigate("/alerts") }]}>
         {alerts.data?.items.length ? (
           <ul className="divide-y divide-line border-t border-line">
             {alerts.data.items.map((a: any) => (
@@ -303,7 +306,7 @@ export function Overview() {
               </li>
             ))}
           </ul>
-        ) : <Empty>{t("No open alerts.")}</Empty>}
+        ) : alerts.data ? <Empty>{t("No open alerts.")}</Empty> : <ErrorNote>{alerts.error}</ErrorNote>}
       </Panel>
     ) },
     { id: "hosts", title: "Hosts", render: (edit: any) => (

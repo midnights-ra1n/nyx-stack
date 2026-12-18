@@ -67,7 +67,7 @@ const DESKTOP = { cols: [["summary", "categories", "subnets", "deployments", "vi
 const PHONE = { cols: [["summary", "progress", "conflicts", "tasks", "subnets"]], hidden: ["deployments", "warranty", "categories", "monitoring", "energy", "tempo", "pipelines", "places", "virtual", "states"] }
 
 export function Overview() {
-  const { data, reload, updated } = useApi("/api/overview")
+  const { data, error, reload, updated } = useApi("/api/overview")
   // Null without a linked monitor, an error when it cannot be reached: no banner either way.
   const lab = useApi("/api/monitor/overview").data
   // Cards fed by the linked monitor only take room when it has something for them.
@@ -79,6 +79,7 @@ export function Overview() {
   const panels = [
     { id: "summary", title: "Summary", render: (edit: any) => (
       <Panel title={t("Summary")} edit={edit}>
+        {!data && error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
         <div className="grid grid-cols-4 gap-4 max-sm:grid-cols-2">
           {stat("Hardware", data?.hardware, "/hardware")}
           {stat("Virtual assets", data?.virtual, "/virtual")}
@@ -87,7 +88,7 @@ export function Overview() {
           {stat("Open interventions", data?.open_interventions, "/interventions")}
           {stat("Open tasks", data?.open_tasks, "/work")}
           {stat("Deploying", data?.running_deploys, "/work", data?.running_deploys ? "info" : undefined)}
-          {stat("Conflicts", data?.conflicts.length, "/ipam", data?.conflicts.length ? "warn" : "ok")}
+          {stat("Conflicts", data?.conflicts.length, "/ipam", data && (data.conflicts.length ? "warn" : "ok"))}
         </div>
       </Panel>
     ) },

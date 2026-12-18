@@ -112,7 +112,7 @@ function Bars({ label, slots }: { label: string; slots: Slot[] }) {
           {s.empty ? <div className="h-[3px] w-full rounded-full bg-line group-hover:bg-line2" />
             : <div className={`w-full rounded-t-[3px] ${s.bar} opacity-85 group-hover:opacity-100 group-focus-visible:opacity-100`} style={{ height: `${top ? Math.max(3, (s.v / top) * 100) : 3}%` }} />}
           {s.tip && (
-            <div role="tooltip" className={`pointer-events-none absolute bottom-full z-20 mb-2 hidden w-64 rounded-panel border border-line2 bg-surface p-3 text-xs text-fg2 shadow-lg group-hover:block group-focus-visible:block ${side(i)}`}>{s.tip}</div>
+            <div role="tooltip" className={`pointer-events-none absolute bottom-full z-20 mb-2 hidden w-64 rounded-panel border border-line2 bg-surface p-3 text-xs text-fg2 shadow-menu group-hover:block group-focus-visible:block ${side(i)}`}>{s.tip}</div>
           )}
         </div>
       ))}
