@@ -50,7 +50,7 @@ grep NYX_PB_EMAIL /etc/nyx/monitor.env
 # The agent, against the monitor above, which does not know its token: refused, so it keeps
 # trying and keeps reading this machine, systemd included.
 apt-get install -y -qq "$PWD/dist/packages/nyx-agent_$V-1_$(dpkg --print-architecture).deb"
-[ "$(nyx-agent version)" = "$V" ]
+[ "$(nyx-agent version)" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" ]
 nyx-agent configure --url http://127.0.0.1:8081 --token ci-token --key ci-key --kind vm
 [ "$(stat -c %a /etc/nyx/agent.conf)" = 600 ]
 systemctl enable --now nyx-agent
@@ -65,7 +65,21 @@ for s in nyx-monitor nyx-manager; do
     awk -v s="$s" '/^Name|^VmRSS|^RssAnon/ { l = l " " $2 } END { print s ":" l " kB (resident, private)" }' "/proc/$pid/status"
   done
 done | tee "$SITE/memory"
-echo "nyx-agent: $(($(systemctl show -P CPUUsageNSec nyx-agent) / 1000000)) ms of CPU in its first minute, $(($(systemctl show -P MemoryCurrent nyx-agent) / 1024)) kB, $(systemctl list-units --type=service --all --no-legend | wc -l) services" | tee -a "$SITE/memory"
+# The CPU of systemd itself counts too: what the agent asks it is work for PID 1.
+cost() {
+  systemctl stop nyx-agent; sleep 5
+  ticks() { awk '{ print $14 + $15 }' /proc/1/stat; }
+  idle="$(ticks)"; sleep 60; idle=$(($(ticks) - idle))
+  systemctl start nyx-agent; sleep 10
+  used="$(systemctl show -P CPUUsageNSec nyx-agent)"; one="$(ticks)"; sleep 60
+  echo "nyx-agent $1: $((($(systemctl show -P CPUUsageNSec nyx-agent) - used) / 1000000)) ms of CPU and $((($(ticks) - one - idle) * 10)) ms more for systemd over a minute, $(($(systemctl show -P MemoryCurrent nyx-agent) / 1024)) kB, $(systemctl list-units --type=service --all --no-legend | wc -l) services"
+}
+cost "$(nyx-agent version)" | tee -a "$SITE/memory"
+# The last agent in Rust, for comparison.
+curl -fsSL "https://github.com/midnights-ra1n/nyx-stack/releases/download/v1.5.2/nyx-agent-linux-x86_64" -o "$SITE/old-agent"
+cp /usr/bin/nyx-agent "$SITE/new-agent"; systemctl stop nyx-agent
+install -m 755 "$SITE/old-agent" /usr/bin/nyx-agent; cost "1.5.2 (Rust)" | tee -a "$SITE/memory"
+systemctl stop nyx-agent; install -m 755 "$SITE/new-agent" /usr/bin/nyx-agent; systemctl start nyx-agent
 nyx-agent uninstall
 no systemctl is-active nyx-agent
 [ ! -e /etc/nyx/agent.conf ] && [ -e /etc/nyx/monitor.env ]
