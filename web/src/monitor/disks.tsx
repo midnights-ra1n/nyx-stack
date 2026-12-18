@@ -7,7 +7,7 @@ import { Link, navigate, PageHeader } from "../ui/shell"
 import { t, tn } from "../ui/i18n"
 
 const LIFE_WARN = 20, LIFE_CRIT = 10
-const DEFAULT_TH = { warn: 75, crit: 90 }
+const DEFAULT_TH = { warn: 80, crit: 90 }
 const TOP = ["capacity", "attention", "hosts"]
 const lifeLevel = (life: number): Level => (life <= LIFE_CRIT ? "crit" : life <= LIFE_WARN ? "warn" : "ok")
 /** Hours left at the wear rate so far; none before the disk has worn at all. */

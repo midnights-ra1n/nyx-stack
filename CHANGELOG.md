@@ -7,13 +7,26 @@ What users notice in each stable release. Files and betas are on the
 
 ### Changed
 
+- **Alert thresholds**: CPU, memory, swap, disk space and temperature each have their own
+  warning and critical level, for all hosts and for one host, in a single table. New defaults
+  raise fewer needless alerts (85/95 % for CPU and memory, 80/90 % for disks, instead of
+  75/90 % for all); a pair you had changed still applies. Memory warns on its five-minute
+  average, and a busy moment of the CPU no longer turns a host amber. Impossible pairs, such
+  as a warning above its critical level, are refused.
+- **A calmer, more classic interface** in both apps: tighter corners, one style for buttons
+  and pickers, table headers that stand out, slimmer status banner, and figures coloured only
+  when they need a look. The settings menu looks like the main one.
+- **Pages load about three times lighter**: the servers send their code compressed (350 KB
+  instead of 1.1 MB), compressed once at build time, so at no CPU cost.
 - **The agent is rewritten in Go** and no longer makes systemd work every minute: it used to
   ask for the full details of every service, which showed as CPU use of `systemd` and of the
   agent on hosts with many services. It now asks only about services that changed, and reads
   CPU and memory from the kernel. Docker containers and watched Proxmox containers are read the
   same light way, without one request per container or a `pvesh` every 30 seconds. Settings,
-  commands and the monitor stay the same, and agents update by themselves. The binary
-  grows from 1.4 to about 8 MB.
+  commands and the monitor stay the same, and agents update by themselves. On a
+  test server with 195 services, the agent and systemd together went from 930 to 316 ms of
+  CPU per minute. The agent takes about 7 MB of memory instead of 1, and 8 MB on disk
+  instead of 1.4.
 
 ### Added
 
@@ -28,6 +41,8 @@ What users notice in each stable release. Files and betas are on the
 
 ### Fixed
 
+- Cards of the overviews say why they could not load, instead of "No host yet." or grey bars
+  that never end.
 - **Overviews**: figures that are still loading or cannot be read show a dash, not a green
   state or a zero. The summary, alerts, probes, containers, pipelines and power cards say
   why when their data cannot be read.

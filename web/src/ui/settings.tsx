@@ -368,7 +368,7 @@ export function SettingsPage({ sections: all }: { sections: SettingsSection[] })
         <nav aria-label={t("Settings sections")} className="flex gap-1 lg:sticky lg:top-6 lg:flex-col max-lg:overflow-x-auto">
           {sections.map((s) => {
             const I = s.icon
-            return <button key={s.id} type="button" aria-current={s === shown ? "page" : undefined} onClick={() => open(s.id)} className={`flex h-10 shrink-0 items-center gap-3 rounded-control px-4 text-left whitespace-nowrap ${s === shown ? "bg-accent-soft text-accent" : "text-fg2 hover:bg-raised hover:text-fg"}`}><I className="size-5" aria-hidden />{t(s.label)}</button>
+            return <button key={s.id} type="button" aria-current={s === shown ? "page" : undefined} onClick={() => open(s.id)} className={`flex h-9 max-sm:h-11 shrink-0 items-center gap-3 rounded-control px-3 text-left whitespace-nowrap ${s === shown ? "bg-raised text-fg [&>svg]:text-accent" : "text-fg2 hover:bg-raised hover:text-fg"}`}><I className="size-5" aria-hidden />{t(s.label)}</button>
           })}
         </nav>
         <div className="grid max-w-4xl min-w-0 grid-cols-1 items-start gap-4 min-[1900px]:max-w-none min-[1900px]:grid-cols-2 min-[3000px]:grid-cols-3">
@@ -384,5 +384,5 @@ export function SettingsPage({ sections: all }: { sections: SettingsSection[] })
 }
 
 export function SignOut() {
-  return <Button variant="danger" onClick={async () => { await api("/api/auth/logout", { method: "POST" }); location.href = "/" }}>{t("Sign out")}</Button>
+  return <Button onClick={async () => { await api("/api/auth/logout", { method: "POST" }); location.href = "/" }}>{t("Sign out")}</Button>
 }

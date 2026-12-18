@@ -47,9 +47,9 @@
   --color-s8: #e0a98f;
   --font-sans: Ubuntu, system-ui, sans-serif;
   --font-mono: "Ubuntu Mono", ui-monospace, monospace;
-  --radius-control: 10px;
-  --radius-box: 10px;
-  --radius-panel: 14px;
+  --radius-control: 6px;
+  --radius-box: 6px;
+  --radius-panel: 8px;
   --shadow-menu: 0 2px 8px #0e131980; /* Anything that floats over the page. */
 }
 

@@ -283,6 +283,8 @@ export const fr: Record<string, string> = {
   "Change the selected records": "Modifier les enregistrements sélectionnés",
   "Changed": "Modifié",
   "Channel": "Canal",
+  "CPU and memory are averaged over five minutes, so that a short peak stays quiet. Memory past its critical level is said at once. A host can have its own levels, in its alert settings.": "Le processeur et la mémoire sont lissés sur cinq minutes, pour qu'un pic bref ne dérange pas. La mémoire au-dessus de son seuil critique est signalée aussitôt. Un hôte peut avoir ses propres seuils, dans ses réglages d'alertes.",
+  "Empty fields follow the settings, shown in grey.": "Les champs vides suivent les réglages, affichés en gris.",
   "From a Power Automate workflow that starts when a Teams webhook request is received. The former webhook.office.com addresses no longer work.": "Donnée par un workflow Power Automate qui démarre à la réception d'une requête webhook Teams. Les anciennes adresses webhook.office.com ne fonctionnent plus.",
   "Channel settings › Integrations › Webhooks › Copy URL.": "Paramètres du salon › Intégrations › Webhooks › Copier l'URL.",
   "Channels": "Canaux",

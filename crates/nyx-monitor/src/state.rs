@@ -39,25 +39,83 @@ const GUESTS_BOOT_S: i64 = 300;
 const FULL_WARN_DAYS: f32 = 7.0;
 const FULL_CLEAR_DAYS: f32 = 10.0;
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+/// Warning and critical levels, one pair per measure: a disk at 80% is filling up, a CPU at
+/// 80% is working. 0 in a host's own means the global one.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct Thresholds {
-    pub warn: f32,
-    pub crit: f32,
+    pub cpu_warn: f32,
+    pub cpu_crit: f32,
+    pub mem_warn: f32,
+    pub mem_crit: f32,
+    pub swap_warn: f32,
+    pub swap_crit: f32,
+    pub disk_warn: f32,
+    pub disk_crit: f32,
     pub temp_warn: f32,
     pub temp_crit: f32,
+    /// Up to 1.5 a single pair covered CPU, memory, swap and disks. Read from what was saved
+    /// then, and sent as the disks' pair to the apps that only know this one.
+    pub warn: f32,
+    pub crit: f32,
 }
 
-impl Default for Thresholds {
-    fn default() -> Self {
-        Self { warn: 75.0, crit: 90.0, temp_warn: 80.0, temp_crit: 90.0 }
+const LEVELS: Thresholds = Thresholds {
+    cpu_warn: 85.0, cpu_crit: 95.0, mem_warn: 85.0, mem_crit: 95.0, swap_warn: 60.0, swap_crit: 85.0,
+    disk_warn: 80.0, disk_crit: 90.0, temp_warn: 80.0, temp_crit: 90.0, warn: 80.0, crit: 90.0,
+};
+
+impl Thresholds {
+    /// The global ones from the settings. A single pair saved by an older version still counts
+    /// for every measure, unless it was that version's default.
+    pub fn global(saved: Option<Value>) -> Self {
+        let mut own: Self = saved.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        if (own.warn, own.crit) == (75.0, 90.0) {
+            (own.warn, own.crit) = (0.0, 0.0);
+        }
+        own.over(&LEVELS)
+    }
+
+    /// These on top of `base`, field by field.
+    fn over(&self, base: &Self) -> Self {
+        let pick = |own: f32, all: f32, base: f32| if own > 0.0 { own } else if all > 0.0 { all } else { base };
+        let (disk_warn, disk_crit) = (pick(self.disk_warn, self.warn, base.disk_warn), pick(self.disk_crit, self.crit, base.disk_crit));
+        Self {
+            cpu_warn: pick(self.cpu_warn, self.warn, base.cpu_warn), cpu_crit: pick(self.cpu_crit, self.crit, base.cpu_crit),
+            mem_warn: pick(self.mem_warn, self.warn, base.mem_warn), mem_crit: pick(self.mem_crit, self.crit, base.mem_crit),
+            swap_warn: pick(self.swap_warn, self.warn, base.swap_warn), swap_crit: pick(self.swap_crit, self.crit, base.swap_crit),
+            disk_warn, disk_crit,
+            temp_warn: pick(self.temp_warn, 0.0, base.temp_warn), temp_crit: pick(self.temp_crit, 0.0, base.temp_crit),
+            warn: disk_warn, crit: disk_crit,
+        }
+    }
+
+    fn pairs(&self) -> [(f32, f32); 6] {
+        [self.cpu(), self.mem(), self.swap(), self.disk(), self.temp(), (self.warn, self.crit)]
+    }
+
+    pub fn cpu(&self) -> (f32, f32) { (self.cpu_warn, self.cpu_crit) }
+    pub fn mem(&self) -> (f32, f32) { (self.mem_warn, self.mem_crit) }
+    pub fn swap(&self) -> (f32, f32) { (self.swap_warn, self.swap_crit) }
+    pub fn disk(&self) -> (f32, f32) { (self.disk_warn, self.disk_crit) }
+    pub fn temp(&self) -> (f32, f32) { (self.temp_warn, self.temp_crit) }
+
+    /// Trust boundary: they come from the browser.
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.pairs().iter().any(|(w, c)| !(0.0..=200.0).contains(w) || !(0.0..=200.0).contains(c)) {
+            return Err("thresholds go from 0 to 200");
+        }
+        if self.pairs().iter().any(|(w, c)| *w > 0.0 && *c > 0.0 && w > c) {
+            return Err("a warning threshold must stay under the critical one");
+        }
+        Ok(())
     }
 }
 
 /// Checks a host can alert on, and those on until the host picks its own.
 pub const CHECKS: [&str; 13] = ["offline", "cpu", "mem", "swap", "disk", "temp", "smart", "ups", "services", "containers", "vpn", "updates", "reboot"];
 const DEFAULT_CHECKS: [&str; 10] = ["offline", "mem", "disk", "temp", "smart", "ups", "services", "containers", "vpn", "updates"];
-/// A CPU alert needs this long above its threshold: a busy minute is no problem.
+/// CPU and memory are judged over this long: a busy minute is no problem.
 const CPU_WINDOW_S: i64 = 300;
 
 /// What a host alerts on. Unset fields follow the global settings.
@@ -67,10 +125,8 @@ pub struct Alerting {
     /// The checks that alert, `None` for [`DEFAULT_CHECKS`].
     pub checks: Option<Vec<String>>,
     /// Thresholds of this host, 0 to keep the global ones.
-    pub warn: f32,
-    pub crit: f32,
-    pub temp_warn: f32,
-    pub temp_crit: f32,
+    #[serde(flatten)]
+    pub levels: Thresholds,
     /// Minutes of silence before an offline alert, 0 for the usual two missed reports.
     pub offline_min: u32,
     /// Mount points, services and containers never alerted on.
@@ -88,8 +144,7 @@ impl Alerting {
 
     /// The global thresholds with this host's own on top.
     pub fn thresholds(&self, global: &Thresholds) -> Thresholds {
-        let pick = |own: f32, g: f32| if own > 0.0 { own } else { g };
-        Thresholds { warn: pick(self.warn, global.warn), crit: pick(self.crit, global.crit), temp_warn: pick(self.temp_warn, global.temp_warn), temp_crit: pick(self.temp_crit, global.temp_crit) }
+        self.levels.over(&global.over(&LEVELS)) // before the settings are read, the defaults
     }
 
     /// Trust boundary: it comes from the browser.
@@ -99,14 +154,7 @@ impl Alerting {
             c.sort_unstable();
             c.dedup();
         }
-        for v in [self.warn, self.crit, self.temp_warn, self.temp_crit] {
-            if !(0.0..=200.0).contains(&v) {
-                return Err("thresholds go from 0 to 200".into());
-            }
-        }
-        if (self.warn > 0.0 && self.crit > 0.0 && self.warn > self.crit) || (self.temp_warn > 0.0 && self.temp_crit > 0.0 && self.temp_warn > self.temp_crit) {
-            return Err("a warning threshold must stay under the critical one".into());
-        }
+        self.levels.check()?;
         self.offline_min = self.offline_min.min(7 * 24 * 60);
         self.ignore = self.ignore.iter().map(|i| i.trim().chars().take(200).collect::<String>()).filter(|i| !i.is_empty()).take(50).collect();
         Ok(self)
@@ -272,6 +320,14 @@ pub struct Live {
     /// host no longer needs a restart: they tell how urgent that restart is. Memory only.
     // shortcut: a monitor restart forgets them, and a pending restart then reads as soon or recommended; persist them if that matters.
     pub fixes: HashMap<String, (Vec<String>, String)>,
+}
+
+impl Live {
+    /// The average of a measure over the last [`CPU_WINDOW_S`], from three reports on.
+    pub fn recent(&self, now: i64, of: impl Fn(&Point) -> f32) -> Option<f32> {
+        let (sum, n) = self.series.iter().rev().take_while(|p| p.t > now - CPU_WINDOW_S).fold((0.0, 0), |(s, n), p| (s + of(p), n + 1));
+        (n >= 3).then(|| sum / n as f32)
+    }
 }
 
 /// The kernel and the libraries every process loads: only a restart puts their fixes to work.
@@ -531,6 +587,10 @@ pub fn level(value: f32, warn: f32, crit: f32) -> &'static str {
     if value >= crit { "crit" } else if value >= warn { "warn" } else { "ok" }
 }
 
+pub fn level_of(value: f32, (warn, crit): (f32, f32)) -> &'static str {
+    level(value, warn, crit)
+}
+
 pub fn worst(a: &'static str, b: &'static str) -> &'static str {
     let rank = |s| ["ok", "warn", "crit"].iter().position(|l| *l == s).unwrap_or(0);
     if rank(b) > rank(a) { b } else { a }
@@ -548,25 +608,26 @@ pub fn offline_after(interval_s: u64) -> i64 {
 /// Health of a host: `off` when silent, otherwise its worst metric.
 pub fn host_status(h: &Host, now: i64, th: &Thresholds) -> &'static str {
     if h.live.is_none() || !h.online(now) { return "off" }
-    host_issues(h, th).iter().fold("ok", |s, (l, _)| worst(s, l))
+    host_issues(h, now, th).iter().fold("ok", |s, (l, _)| worst(s, l))
 }
 
 /// Each metric past its threshold, with its level, so a badge can say why it is not green.
-pub fn host_issues(h: &Host, th: &Thresholds) -> Vec<(&'static str, String)> {
+pub fn host_issues(h: &Host, now: i64, th: &Thresholds) -> Vec<(&'static str, String)> {
     let Some(live) = h.live.as_ref() else { return vec![] };
     let th = &h.alerting.thresholds(th);
     let r = &live.report;
     let mut out = vec![];
     let mut add = |l: &'static str, what: String| if l != "ok" { out.push((l, what)) };
-    add(level(r.cpu_pct, th.warn, th.crit), format!("CPU at {:.0} %", r.cpu_pct));
+    let cpu = live.recent(now, |p| p.cpu).unwrap_or(r.cpu_pct);
+    add(level_of(cpu, th.cpu()), format!("CPU at {cpu:.0} %"));
     let mem = pct(r.mem_used, r.mem_total);
-    add(level(mem, th.warn, th.crit), format!("Memory at {mem:.0} %"));
+    add(level_of(mem, th.mem()), format!("Memory at {mem:.0} %"));
     for d in r.disks.iter().filter(|d| !h.alerting.ignores(&d.mount)) {
         let p = pct(d.used, d.total);
-        add(level(p, th.warn, th.crit), format!("Disk {} at {p:.0} %", d.mount));
+        add(level_of(p, th.disk()), format!("Disk {} at {p:.0} %", d.mount));
     }
     if let Some(t) = r.temp_c {
-        add(level(t, th.temp_warn, th.temp_crit), format!("Temperature at {t:.0} °C"));
+        add(level_of(t, th.temp()), format!("Temperature at {t:.0} °C"));
     }
     for d in &live.smart {
         let l = match d.health { Health::Ok => "ok", Health::Warn => "warn", Health::Crit => "crit" };
@@ -797,7 +858,7 @@ impl App {
     }
 
     pub async fn reload_settings(&self) -> anyhow::Result<()> {
-        let thresholds = self.core.pb.setting("thresholds").await?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        let thresholds = Thresholds::global(self.core.pb.setting("thresholds").await?);
         let maintenance = self.core.pb.setting("maintenance").await?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         let map_layout = self.core.pb.setting("map_layout").await?.unwrap_or_default();
         let log_ignore = LogRule::parse(&self.core.pb.setting("log_ignore").await?.unwrap_or_default()).unwrap_or_default();
@@ -1299,7 +1360,7 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
     let r = &live.report;
     let (a, th) = (&h.alerting, &h.alerting.thresholds(th));
     let mut out = vec![];
-    let held = |suffix: &str, value: f32, warn: f32, crit: f32| {
+    let held = |suffix: &str, value: f32, (warn, crit): (f32, f32)| {
         let alert = open.get(&format!("host:{}:{suffix}", h.id));
         held_level(value, warn, crit, alert.map(|a| a.severity.as_str()), alert.is_some_and(|a| a.calm(value, warn, crit, now)))
     };
@@ -1308,35 +1369,37 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
             out.push(Wanted { key: format!("host:{}:{suffix}", h.id), kind, severity, message, detail, host: h.name.clone() });
         }
     };
-    let limits = format!("Warning from {:.0}%, critical from {:.0}%.", th.warn, th.crit);
+    let limits = |(warn, crit): (f32, f32)| format!("Warning from {warn:.0}%, critical from {crit:.0}%.");
     if a.on("cpu") {
-        // The average of the window, once it is covered: one busy report is no alert.
-        let recent: Vec<f32> = live.series.iter().filter(|p| p.t > now - CPU_WINDOW_S).map(|p| p.cpu).collect();
-        if live.series.front().is_some_and(|p| p.t <= now - CPU_WINDOW_S + REPORT_INTERVAL_S as i64) && recent.len() >= 3 {
-            let cpu = recent.iter().sum::<f32>() / recent.len() as f32;
-            push("cpu".into(), "state", held("cpu", cpu, th.warn, th.crit), format!("{}: CPU at {cpu:.0}% for 5 minutes", h.name), limits.clone());
+        // Once the window is covered: one busy report is no alert.
+        let covered = live.series.front().is_some_and(|p| p.t <= now - CPU_WINDOW_S + REPORT_INTERVAL_S as i64);
+        if let Some(cpu) = live.recent(now, |p| p.cpu).filter(|_| covered) {
+            push("cpu".into(), "state", held("cpu", cpu, th.cpu()), format!("{}: CPU at {cpu:.0}% for 5 minutes", h.name), limits(th.cpu()));
         }
     }
     if a.on("mem") {
-        let mem = pct(r.mem_used, r.mem_total);
-        push("mem".into(), "state", held("mem", mem, th.warn, th.crit), format!("{}: memory at {mem:.0}%", h.name), limits.clone());
+        // A short peak is no warning, but nearly full memory is said at once: the kernel kills
+        // programs next.
+        let peak = pct(r.mem_used, r.mem_total);
+        let mem = if peak >= th.mem_crit { peak } else { live.recent(now, |p| p.mem).unwrap_or(peak) };
+        push("mem".into(), "state", held("mem", mem, th.mem()), format!("{}: memory at {mem:.0}%", h.name), limits(th.mem()));
     }
     if a.on("swap") && r.swap_total > 0 {
         let swap = pct(r.swap_used, r.swap_total);
-        push("swap".into(), "state", held("swap", swap, th.warn, th.crit), format!("{}: swap at {swap:.0}%", h.name), limits.clone());
+        push("swap".into(), "state", held("swap", swap, th.swap()), format!("{}: swap at {swap:.0}%", h.name), limits(th.swap()));
     }
     for d in r.disks.iter().filter(|d| a.on("disk") && !a.ignores(&d.mount)) {
         let p = pct(d.used, d.total);
-        push(format!("disk:{}", d.mount), "state", held(&format!("disk:{}", d.mount), p, th.warn, th.crit), format!("{}: {} {p:.0}% full", h.name, d.mount), limits.clone());
+        push(format!("disk:{}", d.mount), "state", held(&format!("disk:{}", d.mount), p, th.disk()), format!("{}: {} {p:.0}% full", h.name, d.mount), limits(th.disk()));
     }
     // The trend, while nothing is full yet: past the threshold, the alert above says it.
     let fullest = r.disks.iter().filter(|d| !a.ignores(&d.mount)).map(|d| pct(d.used, d.total)).fold(0.0, f32::max);
-    if let Some(days) = h.full_days.filter(|_| a.on("disk") && fullest < th.warn) {
+    if let Some(days) = h.full_days.filter(|_| a.on("disk") && fullest < th.disk_warn) {
         let limit = if open.contains_key(&format!("host:{}:diskfull", h.id)) { FULL_CLEAR_DAYS } else { FULL_WARN_DAYS };
         push("diskfull".into(), "state", if days <= limit { "warn" } else { "ok" }, format!("{}: fullest disk full in {} days", h.name, days.ceil()), "At the pace of the last week.".into());
     }
     if let Some(t) = r.temp_c.filter(|_| a.on("temp")) {
-        push("temp".into(), "temperature", held("temp", t, th.temp_warn, th.temp_crit), format!("{}: temperature at {t:.0} °C", h.name), format!("Warning from {:.0} °C, critical from {:.0} °C.", th.temp_warn, th.temp_crit));
+        push("temp".into(), "temperature", held("temp", t, th.temp()), format!("{}: temperature at {t:.0} °C", h.name), format!("Warning from {:.0} °C, critical from {:.0} °C.", th.temp_warn, th.temp_crit));
     }
     if a.on("reboot") && r.reboot_required {
         let (urgency, cves) = restart_urgency(&r.reboot_for, &live.fixes);
@@ -1357,7 +1420,7 @@ pub fn evaluate(h: &Host, th: &Thresholds, open: &HashMap<String, OpenAlert>, no
         // Only with an explicit limit: without one Docker reports the memory of the host.
         if c.mem_limit > 0 && c.mem_limit < r.mem_total {
             let (suffix, p) = (format!("ct:{}:mem", c.name), pct(c.mem_used, c.mem_limit));
-            push(suffix.clone(), "state", held(&suffix, p, th.warn, th.crit), format!("{}: container {} uses {p:.0}% of its memory limit", h.name, c.name), limits.clone());
+            push(suffix.clone(), "state", held(&suffix, p, th.mem()), format!("{}: container {} uses {p:.0}% of its memory limit", h.name, c.name), limits(th.mem()));
         }
     }
     for d in live.smart.iter().filter(|d| a.on("smart") && !a.ignores(&d.device)) {
@@ -1511,8 +1574,8 @@ mod tests {
         st.apply("h1", report(1.0, 1, 1), 2);
         let h = &st.hosts["h1"];
         assert_eq!(h.live.as_ref().unwrap().services.len(), 2);
-        assert_eq!(host_issues(h, &Thresholds::default()), [("warn", "Service nginx failed".to_string())]);
-        let wanted = evaluate(h, &Thresholds::default(), &HashMap::new(), 0);
+        assert_eq!(host_issues(h, 1, &Thresholds::global(None)), [("warn", "Service nginx failed".to_string())]);
+        let wanted = evaluate(h, &Thresholds::global(None), &HashMap::new(), 0);
         assert!(wanted.iter().any(|w| w.key == "host:h1:svc:nginx" && w.severity == "warn"));
     }
 
@@ -1603,7 +1666,7 @@ mod tests {
         let ups = |status: &str| Ups { name: "eaton".into(), status: status.into(), charge_pct: Some(80.0), runtime_s: Some(1200), ..Default::default() };
         st.apply("h1", Report { pools: Some(vec![pool]), ups: Some(vec![ups("OB DISCHRG")]), ..report(1.0, 1, 50) }, 1);
         st.hosts.get_mut("h1").unwrap().full_days = Some(5.2);
-        let keys = |st: &State, open: &HashMap<String, OpenAlert>| evaluate(&st.hosts["h1"], &Thresholds::default(), open, 0).into_iter().map(|w| (w.key, w.severity, w.message, w.detail)).collect::<Vec<_>>();
+        let keys = |st: &State, open: &HashMap<String, OpenAlert>| evaluate(&st.hosts["h1"], &Thresholds::global(None), open, 0).into_iter().map(|w| (w.key, w.severity, w.message, w.detail)).collect::<Vec<_>>();
         let got = keys(&st, &HashMap::new());
         assert_eq!(got[0], ("host:h1:diskfull".into(), "warn", "pve-01: fullest disk full in 6 days".into(), "At the pace of the last week.".into()));
         assert_eq!((got[1].0.as_str(), got[1].1, got[1].2.as_str()), ("host:h1:pool:tank", "crit", "pve-01: pool tank, DEGRADED"));
@@ -1630,15 +1693,15 @@ mod tests {
     #[test]
     fn status_uses_worst_metric_and_goes_off_when_silent() {
         let mut st = state();
-        let th = Thresholds::default();
+        let th = Thresholds::global(None);
         assert_eq!(host_status(&st.hosts["h1"], 1000, &th), "off", "never reported");
         st.apply("h1", report(10.0, 10, 10), 1000);
         assert_eq!(host_status(&st.hosts["h1"], 1000, &th), "ok");
-        st.apply("h1", report(10.0, 80, 10), 1000);
+        st.apply("h1", report(10.0, 88, 10), 1000);
         assert_eq!(host_status(&st.hosts["h1"], 1000, &th), "warn");
-        st.apply("h1", report(10.0, 80, 95), 1000);
+        st.apply("h1", report(10.0, 88, 95), 1000);
         assert_eq!(host_status(&st.hosts["h1"], 1000, &th), "crit");
-        let issues = host_issues(&st.hosts["h1"], &th);
+        let issues = host_issues(&st.hosts["h1"], 1, &th);
         assert_eq!(issues.len(), 2);
         assert!(issues.iter().any(|(l, m)| *l == "crit" && m.starts_with("Disk ")), "{issues:?}");
         assert_eq!(host_status(&st.hosts["h1"], 1000 + offline_after(IDLE_INTERVAL_S) + 1, &th), "off");
@@ -1749,11 +1812,11 @@ mod tests {
         let open: HashMap<String, OpenAlert> = [("host:h1:mem".to_string(), OpenAlert { id: "a".into(), severity: "warn".into(), message: String::new(), opened: String::new(), calm_since: Default::default() })].into();
         let mut at = |mem: u64, t: i64| {
             st.apply("h1", report(1.0, mem, 10), t);
-            evaluate(&st.hosts["h1"], &Thresholds::default(), &open, t).len()
+            evaluate(&st.hosts["h1"], &Thresholds::global(None), &open, t).len()
         };
-        assert_eq!((at(74, 1000), at(74, 1299)), (1, 1), "not long enough");
-        assert_eq!((at(76, 1310), at(74, 1320), at(74, 1610)), (1, 1, 1), "over it again: the wait starts over");
-        assert_eq!(at(74, 1620), 0);
+        assert_eq!((at(84, 1000), at(84, 1299)), (1, 1), "not long enough");
+        assert_eq!((at(90, 1310), at(84, 1320), at(84, 1610)), (1, 1, 1), "over it again: the wait starts over");
+        assert_eq!(at(84, 1910), 0);
     }
 
     #[test]
@@ -1762,16 +1825,16 @@ mod tests {
         let r = Report {
             temp_c: Some(95.0),
             smart: Some(vec![SmartDisk { device: "/dev/sda".into(), model: "m".into(), health: Health::Warn, reason: "8 bad sectors".into(), ..Default::default() }]),
-            ..report(1.0, 80, 10)
+            ..report(1.0, 88, 10)
         };
         st.apply("h1", r, 1);
-        let w = evaluate(&st.hosts["h1"], &Thresholds::default(), &HashMap::new(), 0);
+        let w = evaluate(&st.hosts["h1"], &Thresholds::global(None), &HashMap::new(), 0);
         let keys: Vec<(&str, &str)> = w.iter().map(|w| (w.key.as_str(), w.severity)).collect();
         assert_eq!(keys, [("host:h1:mem", "warn"), ("host:h1:temp", "crit"), ("host:h1:smart:/dev/sda", "warn")]);
     }
 
     fn keys(st: &State, now: i64) -> Vec<String> {
-        evaluate(&st.hosts["h1"], &Thresholds::default(), &HashMap::new(), now).into_iter().map(|w| w.key).collect()
+        evaluate(&st.hosts["h1"], &Thresholds::global(None), &HashMap::new(), now).into_iter().map(|w| w.key).collect()
     }
 
     #[test]
@@ -1789,12 +1852,37 @@ mod tests {
     #[test]
     fn a_host_picks_what_it_alerts_on_and_its_own_thresholds() {
         let mut st = state();
-        st.apply("h1", Report { temp_c: Some(95.0), swap_used: 95, swap_total: 100, reboot_required: true, ..report(1.0, 80, 80) }, 1);
+        st.apply("h1", Report { temp_c: Some(95.0), swap_used: 95, swap_total: 100, reboot_required: true, ..report(1.0, 88, 84) }, 1);
         assert_eq!(keys(&st, 1), ["host:h1:mem", "host:h1:disk:/", "host:h1:temp"], "swap and restarts stay quiet by default");
         let h = st.hosts.get_mut("h1").unwrap();
-        h.alerting = Alerting { checks: Some(vec!["swap".into(), "reboot".into(), "disk".into()]), warn: 85.0, ignore: vec!["/".into()], ..Alerting::default() };
+        h.alerting = Alerting { checks: Some(vec!["swap".into(), "reboot".into(), "disk".into()]), levels: Thresholds { warn: 90.0, ..Thresholds::default() }, ignore: vec!["/".into()], ..Alerting::default() };
         assert_eq!(keys(&st, 1), ["host:h1:swap", "host:h1:reboot"]);
-        assert!(host_issues(&st.hosts["h1"], &Thresholds::default()).iter().all(|(_, m)| !m.contains("Memory") && !m.starts_with("Disk")), "80% is fine under 85, and / is ignored");
+        assert!(host_issues(&st.hosts["h1"], 1, &Thresholds::global(None)).iter().all(|(_, m)| !m.contains("Memory") && !m.starts_with("Disk")), "88% is fine under 90, and / is ignored");
+    }
+
+    #[test]
+    fn each_measure_has_its_own_levels() {
+        let th = Thresholds::global(None);
+        assert_eq!((th.cpu(), th.mem(), th.disk(), th.temp()), ((85.0, 95.0), (85.0, 95.0), (80.0, 90.0), (80.0, 90.0)));
+        assert_eq!(Thresholds::global(Some(json!({"warn": 75, "crit": 90, "temp_warn": 70}))), Thresholds { temp_warn: 70.0, ..th }, "what 1.5 saved by default");
+        let old = Thresholds::global(Some(json!({"warn": 70, "crit": 85})));
+        assert_eq!((old.cpu(), old.disk(), old.temp()), ((70.0, 85.0), (70.0, 85.0), (80.0, 90.0)), "a choice made in 1.5 stays");
+        let new = Thresholds::global(Some(json!({"warn": 80, "crit": 90, "disk_warn": 92, "disk_crit": 97, "cpu_warn": 50, "cpu_crit": 60, "mem_warn": 1, "mem_crit": 2, "swap_warn": 3, "swap_crit": 4})));
+        assert_eq!((new.cpu(), new.disk(), new.warn), ((50.0, 60.0), (92.0, 97.0), 92.0), "older apps read the disks' pair");
+        let own: Alerting = serde_json::from_value(json!({"disk_warn": 95, "disk_crit": 98, "offline_min": 3})).unwrap();
+        assert_eq!((own.thresholds(&th).disk(), own.thresholds(&th).mem(), own.offline_min), ((95.0, 98.0), (85.0, 95.0), 3));
+    }
+
+    #[test]
+    fn a_peak_of_memory_stays_quiet_unless_it_is_nearly_full() {
+        let mut st = state();
+        for t in (0..=285).step_by(15) {
+            st.apply("h1", report(1.0, 40, 1), t);
+        }
+        st.apply("h1", report(1.0, 90, 1), 300);
+        assert!(keys(&st, 300).is_empty());
+        st.apply("h1", report(1.0, 97, 1), 315);
+        assert_eq!(keys(&st, 315), ["host:h1:mem"]);
     }
 
     #[test]
@@ -1819,8 +1907,8 @@ mod tests {
     fn alert_settings_are_checked_at_the_boundary() {
         let a = Alerting { checks: Some(vec!["cpu".into(), "rm -rf".into(), "cpu".into()]), offline_min: 999_999, ignore: vec![" /boot ".into(), "".into()], ..Alerting::default() }.clean().unwrap();
         assert_eq!((a.checks.unwrap(), a.offline_min, a.ignore), (vec!["cpu".to_string()], 7 * 24 * 60, vec!["/boot".to_string()]));
-        assert!(Alerting { warn: 95.0, crit: 90.0, ..Alerting::default() }.clean().is_err());
-        assert!(Alerting { temp_crit: -1.0, ..Alerting::default() }.clean().is_err());
+        assert!(Alerting { levels: Thresholds { warn: 95.0, crit: 90.0, ..Thresholds::default() }, ..Alerting::default() }.clean().is_err());
+        assert!(Alerting { levels: Thresholds { temp_crit: -1.0, ..Thresholds::default() }, ..Alerting::default() }.clean().is_err());
     }
 
     #[test]

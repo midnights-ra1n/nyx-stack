@@ -234,8 +234,8 @@ export function CustomizeArea({ children }: { children: ReactNode }) {
 function RefreshControl({ onRefresh }: { onRefresh?: () => void }) {
   const ms = useRefresh()
   return (
-    <div className="flex h-9 max-sm:h-11 items-stretch overflow-hidden rounded-control border border-line2 bg-surface">
-      <button aria-label={t("Refresh now")} className="flex w-11 items-center justify-center border-r border-line2 text-fg2 hover:text-fg" onClick={onRefresh}><ArrowPathIcon className="size-5" aria-hidden /></button>
+    <div className="flex h-9 max-sm:h-11 items-stretch overflow-hidden rounded-control border border-line bg-raised hover:border-line2">
+      <button aria-label={t("Refresh now")} className="flex w-11 items-center justify-center border-r border-line text-fg2 hover:text-fg" onClick={onRefresh}><ArrowPathIcon className="size-5" aria-hidden /></button>
       <Dropdown label="Auto-refresh interval" value={String(ms)} onChange={(v) => setRefresh(Number(v))} options={REFRESH.map(([v, l]) => ({ value: String(v), label: String(l), raw: true }))}
         className="flex h-full items-center gap-1.5 pl-3 pr-1.5 text-left text-[13px] text-fg2 hover:bg-raised hover:text-fg" />
     </div>

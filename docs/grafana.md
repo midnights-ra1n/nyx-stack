@@ -172,7 +172,7 @@ Every host metric carries `host` (name) and `host_id`. States use one scale:
 | --- | --- | --- |
 | `nyx_monitor_uptime_seconds` | | Seconds since the monitor started |
 | `nyx_hosts`, `nyx_hosts_online` | | Hosts known, and reporting |
-| `nyx_threshold_warning`, `nyx_threshold_critical` | `metric` (`percent`, `temperature`) | Thresholds set in the monitor |
+| `nyx_threshold_warning`, `nyx_threshold_critical` | `metric` (`cpu`, `memory`, `swap`, `disk`, `temperature`; `percent`, the disks' pair, for older dashboards) | Thresholds set in the monitor |
 | `nyx_host_info` | `kind`, `parent`, `hostname`, `ip`, `os`, `kernel`, `arch`, `agent_version`, `pve_node` | Always 1 |
 | `nyx_host_up` | | 1 while the agent reports |
 | `nyx_host_status` | | Worst state of the host |

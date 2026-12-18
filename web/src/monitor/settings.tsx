@@ -9,6 +9,7 @@ import { SnmpAccess } from "./pages"
 import { upsState } from "./hardware"
 import { NextDnsSettings } from "../ui/nextdns"
 import { Apps } from "./apps"
+import { ThresholdSettings } from "./levels"
 import { t } from "../ui/i18n"
 
 /** Host names come from the monitor, for the host filter of rules. */
@@ -314,9 +315,7 @@ export function Settings() {
     <SettingsPage sections={[
       { id: "general", label: "General", icon: Cog6ToothIcon, description: "This server, and its look on this device.", body: <><AboutPanel /><AppearanceSettings /></> },
       { id: "monitoring", label: "Monitoring", icon: ChartBarIcon, description: "What counts as a problem, and how long history is kept.", body: <>
-        <SettingForm title={t("Thresholds")} setting="thresholds" fields={[
-          { key: "warn", label: "Warning from (%)", type: "number" }, { key: "crit", label: "Critical from (%)", type: "number" },
-          { key: "temp_warn", label: "Temperature warning (°C)", type: "number" }, { key: "temp_crit", label: "Temperature critical (°C)", type: "number" }]} />
+        <ThresholdSettings />
         <SettingForm title={t("Daily maintenance")} setting="maintenance" fields={[
           { key: "check_frequency", label: "Check frequency", type: "select", options: [{ value: "daily", label: "Every day" }, { value: "weekdays", label: "Selected days of the week" }, { value: "monthly", label: "Selected days of the month" }] },
           { key: "check_days", label: "Days", hint: "Comma-separated. Weekdays: 0=Monday..6=Sunday. Month: 1..31. Empty means every day." },

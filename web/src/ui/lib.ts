@@ -247,6 +247,10 @@ export const fmt = {
 export type Level = "ok" | "warn" | "crit" | "info" | "off"
 export const levelOf = (v: number | null | undefined, warn = 75, crit = 90): Level =>
   v == null ? "off" : v >= crit ? "crit" : v >= warn ? "warn" : "ok"
+/** The levels of one measure, from the settings' thresholds or a host's own. */
+export type Measure = "cpu" | "mem" | "swap" | "disk" | "temp"
+const LEVELS: Record<Measure, [number, number]> = { cpu: [85, 95], mem: [85, 95], swap: [60, 85], disk: [80, 90], temp: [80, 90] }
+export const limits = (th: any, m: Measure) => ({ warn: th?.[`${m}_warn`] ?? LEVELS[m][0], crit: th?.[`${m}_crit`] ?? LEVELS[m][1] })
 export const levelText: Record<Level, string> = { ok: "text-ok", warn: "text-warn", crit: "text-crit", info: "text-info", off: "text-off" }
 export const levelBg: Record<Level, string> = { ok: "bg-ok", warn: "bg-warn", crit: "bg-crit", info: "bg-info", off: "bg-off" }
 export const levelSoft: Record<Level, string> = { ok: "bg-ok-soft", warn: "bg-warn-soft", crit: "bg-crit-soft", info: "bg-info-soft", off: "bg-off-soft" }

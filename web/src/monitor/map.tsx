@@ -3,7 +3,7 @@ import { useRef, useState } from "react"
 import { MapControls, matches, useFullscreen, usePanZoom, zoomed } from "../ui/canvas"
 import { BLINK, Button, Check, Empty, ErrorNote, Status } from "../ui/components"
 import { GroupedView, TreeView } from "../ui/mapviews"
-import { api, fmt, type Level, levelOf, levelText, useApi, useStored } from "../ui/lib"
+import { api, fmt, type Level, levelOf, levelText, limits, type Measure, useApi, useStored } from "../ui/lib"
 import { navigate, PageHeader } from "../ui/shell"
 import { HOST_TYPES } from "./hosts"
 import { hostTrouble } from "./overview"
@@ -131,11 +131,11 @@ export function enrich(n: MapNode, hosts: any[], probes: any[], th: any): MapNod
   const bad = n.state === "warn" || n.state === "crit"
   if (h) {
     const on = h.status !== "off"
-    const bar = (label: string, pct: number | null, warn?: number, crit?: number) => (on && pct != null ? [{ label, pct, level: levelOf(pct, warn, crit) }] : [])
+    const bar = (label: string, pct: number | null, m: Measure) => { const l = limits(h.thresholds ?? th, m); return on && pct != null ? [{ label, pct, level: levelOf(pct, l.warn, l.crit) }] : [] }
     return {
       ...n,
       live: {
-        bars: [...bar("CPU", h.cpu, th.warn, th.crit), ...bar("RAM", h.mem, th.warn, th.crit), ...bar("Disk", h.disk, th.disk_warn ?? th.warn, th.disk_crit ?? th.crit)],
+        bars: [...bar("CPU", h.cpu, "cpu"), ...bar("RAM", h.mem, "mem"), ...bar("Disk", h.disk, "disk")],
         note: on ? [...(h.issues ?? [])].sort((a: any, b: any) => +(b.level === "crit") - +(a.level === "crit")).map((i: any) => tn(i.message)).join(" · ") || undefined : h.last_seen ? t("Last seen {ago}", { ago: fmt.ago(h.last_seen) }) : undefined,
         trouble: hostTrouble(h),
       },

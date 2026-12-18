@@ -4,7 +4,7 @@ import { Board, CustomizeButton } from "../ui/board"
 import { urgencyOf } from "./cve"
 import { DistroIcon, distroName, distroOf, osName, ProxmoxIcon } from "../ui/brand-icons"
 import { blinkOf, Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, Modal, Mono, Panel, Progress, RangeSelect, Select, Stat, StateCell, Status, Table, Tabs, Td, TextArea, TimeSeries, Variable, ask, tell, Skeleton, PageSkeleton } from "../ui/components"
-import { api, fmt, type Level, levelBg, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
+import { api, fmt, type Level, type Measure, levelBg, levelOf, levelSoft, levelText, limits, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
 import { DiskIoPanel, GpuPanel, Pools, TrueNasPanel, UpsPanel, ZfsPanel } from "./hardware"
@@ -15,6 +15,7 @@ import { HostLogs } from "./logs"
 import { hostLevel, hostTrouble } from "./overview"
 import { VpnTable } from "./vpn"
 import { HostServices } from "./services"
+import { LevelTable, MEASURES } from "./levels"
 import { t, tn } from "../ui/i18n"
 import { allTags, hasTag, splitTags, Tag, TagInput, TagList, tagOptions } from "../ui/tags"
 import { axis, pointsOf } from "./metrics"
@@ -42,19 +43,15 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
   const muted = mute.muted
   const [hidden, setHidden] = useState(!!h.mcp_hidden)
   const [checks, setChecks] = useState<string[]>(a.checks ?? DEFAULT_CHECKS)
-  const [num, setNum] = useState<Record<string, string>>(Object.fromEntries(["warn", "crit", "temp_warn", "temp_crit", "offline_min"].map((k) => [k, a[k] ? String(a[k]) : ""])))
+  const [num, setNum] = useState<Record<string, string>>(Object.fromEntries([["offline_min", a.offline_min], ...MEASURES.flatMap(([m]) => ["warn", "crit"].map((l) => [`${m}_${l}`, a[`${m}_${l}`] || (m !== "temp" && a[l])]))].map(([k, v]) => [k, v ? String(v) : ""])))
   const [ignore, setIgnore] = useState((a.ignore ?? []).join("\n"))
   const [error, setError] = useState("")
   const physical = h.kind === "physical" || h.kind === "proxmox"
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
-    const n = (k: string) => Number(num[k]) || 0
-    const alerting = { checks, warn: n("warn"), crit: n("crit"), temp_warn: n("temp_warn"), temp_crit: n("temp_crit"), offline_min: n("offline_min"), ignore: ignore.split("\n").map((l: string) => l.trim()).filter(Boolean) }
+    const alerting = { checks, ...Object.fromEntries(Object.entries(num).map(([k, v]) => [k, Number(v) || 0])), ignore: ignore.split("\n").map((l: string) => l.trim()).filter(Boolean) }
     try { await api(`/api/hosts/${h.id}`, { method: "PATCH", body: { muted, muted_until: mute.until, mcp_hidden: hidden, alerting } }); onSaved(); onClose() } catch (err) { setError((err as Error).message) }
   }
-  const field = (k: string, label: string, global: number | undefined, unit: string) => (
-    <Input label={label} type="number" min={0} max={200} step="any" value={num[k]} placeholder={global != null ? `${global}` : ""} onChange={(e) => setNum({ ...num, [k]: e.target.value })} hint={t("Empty: {v} {unit}, as set in Settings.", { v: global ?? "—", unit })} />
-  )
   return (
     <Modal title={t("Alerts of {name}", { name: h.name })} onClose={onClose} wide>
       <form onSubmit={save} className="flex flex-col gap-5">
@@ -71,11 +68,10 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-4 gap-4 max-lg:grid-cols-2 max-sm:grid-cols-1">
-            {field("warn", "Warning from (%)", th.warn, "%")}
-            {field("crit", "Critical from (%)", th.crit, "%")}
-            {field("temp_warn", "Hot from (°C)", th.temp_warn, "°C")}
-            {field("temp_crit", "Critical heat from (°C)", th.temp_crit, "°C")}
+          <div>
+            <p className="mb-2 font-medium">{t("Thresholds")}</p>
+            <LevelTable value={num} onChange={setNum} inherited={th} />
+            <p className="mt-2 text-[13px] text-fg3">{t("Empty fields follow the settings, shown in grey.")}</p>
           </div>
           <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
             <Input label="Down after (minutes)" type="number" min={0} max={10080} value={num.offline_min} placeholder="0" onChange={(e) => setNum({ ...num, offline_min: e.target.value })} hint="0: after two missed reports, about a minute. More for a host that sleeps or reboots often." />
@@ -411,6 +407,8 @@ function Avatar({ type, level, blink }: { type: string; level: Level; blink?: bo
   )
 }
 
+const tempTone = (v: number | null | undefined, th: any) => { const { warn, crit } = limits(th, "temp"); return v == null || v < warn ? "" : levelText[levelOf(v, warn, crit)] }
+
 /** A thin bar and its figure, coloured past the thresholds. */
 function Bar({ pct, warn, crit, className = "" }: { pct?: number | null; warn?: number; crit?: number; className?: string }) {
   const l = pct == null ? "ok" : levelOf(pct, warn, crit)
@@ -466,8 +464,9 @@ function HostRow({ r, last, all, th, open, onToggle, onSaved }: { r: TreeRow; la
   const h = r.host
   const type = hostType(h, all)
   const on = h.status !== "off"
+  const own = h.thresholds ?? th
   return (
-    <li className={`group/row relative ${COLS} min-h-14 cursor-pointer px-5 py-2 hover:bg-raised/50 ${r.depth === 0 && r.hasChildren ? "bg-raised/30" : ""}`} onClick={(e) => goTo(e, `/hosts/${h.id}`)}>
+    <li className={`group/row relative ${COLS} min-h-13 cursor-pointer px-5 py-1.5 hover:bg-raised/50 ${r.depth === 0 && r.hasChildren ? "bg-raised/30" : ""}`} onClick={(e) => goTo(e, `/hosts/${h.id}`)}>
       {r.depth > 0 && <Guide depth={r.depth} last={last} />}
       <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: r.depth * 64 }}>
         {r.hasChildren && <button type="button" aria-label={t("Toggle children")} aria-expanded={open} className="flex size-5 shrink-0 items-center justify-center text-fg3 hover:text-fg" onClick={onToggle}><ChevronRightIcon className={`size-4 ${open ? "rotate-90" : ""}`} aria-hidden /></button>}
@@ -479,10 +478,10 @@ function HostRow({ r, last, all, th, open, onToggle, onSaved }: { r: TreeRow; la
       </div>
       <Flags h={h} />
       <span className={`${AT.address} truncate font-mono text-[13px] text-fg2`}>{h.ip || "—"}</span>
-      <Bar className={AT.cpu} pct={on ? h.cpu : null} warn={th.warn} crit={th.crit} />
-      <Bar className={AT.mem} pct={on ? h.mem : null} warn={th.warn} crit={th.crit} />
-      <Bar className={AT.disk} pct={on ? h.disk : null} warn={th.disk_warn ?? th.warn} crit={th.disk_crit ?? th.crit} />
-      <span className={`${AT.temp} text-right text-xs tabular-nums ${h.temp >= (th.temp_crit ?? 90) ? "text-crit" : h.temp >= (th.temp_warn ?? 80) ? "text-warn" : "text-fg2"}`}>{on && h.temp != null ? fmt.temp(h.temp) : "—"}</span>
+      <Bar className={AT.cpu} pct={on ? h.cpu : null} {...limits(own, "cpu")} />
+      <Bar className={AT.mem} pct={on ? h.mem : null} {...limits(own, "mem")} />
+      <Bar className={AT.disk} pct={on ? h.disk : null} {...limits(own, "disk")} />
+      <span className={`${AT.temp} text-right text-xs tabular-nums ${tempTone(h.temp, own) || "text-fg2"}`}>{on && h.temp != null ? fmt.temp(h.temp) : "—"}</span>
     </li>
   )
 }
@@ -493,7 +492,7 @@ function GuestRow({ r, last, pve }: { r: TreeRow; last: boolean; pve?: string })
   const running = g.status === "running" && g.mem_total > 0
   const pct = (used: number, total: number) => (running && total ? (used / total) * 100 : null)
   return (
-    <li className={`group/row relative ${COLS} min-h-14 px-5 py-2`}>
+    <li className={`group/row relative ${COLS} min-h-13 px-5 py-1.5`}>
       <Guide depth={r.depth} last={last} />
       <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: r.depth * 64 }}>
         <Avatar type={g.kind === "lxc" ? "ct" : "vm"} level={g.status === "running" ? "info" : "off"} />
@@ -529,7 +528,7 @@ function FleetList({ rows, all, th, collapsed, onToggle, onSaved, pve }: { rows:
   const head = (label: string, at = "", right = false) => <span className={`${at} ${right ? "text-right" : ""}`}>{t(label)}</span>
   return (
     <div className="@container flex flex-col gap-3">
-      <div className={`${COLS} sticky top-14 z-[5] -mb-1 bg-bg px-[17px] py-1.5 text-xs text-fg3 max-sm:top-[calc(56px+env(safe-area-inset-top))]`} aria-hidden>
+      <div className={`${COLS} sticky top-14 z-[5] -mb-1 rounded-box border border-line bg-raised px-5 py-2 text-xs font-medium text-fg2 max-sm:top-[calc(56px+env(safe-area-inset-top))]`} aria-hidden>
         {head("Host")}<span className="text-right @2xl:text-left">{t("State")}</span>{head("Address", AT.address)}{head("CPU", AT.cpu)}{head("Memory", AT.mem)}{head("Disk", AT.disk)}{head("Temp.", AT.temp, true)}
       </div>
       {fleetGroups(rows).map((g) => (
@@ -552,10 +551,11 @@ function FleetList({ rows, all, th, collapsed, onToggle, onSaved, pve }: { rows:
 /** One host as a card: state, the three gauges that matter, then traffic, heat and uptime. */
 function HostCard({ h, all, th, onTag }: { h: any; all: any[]; th: any; onTag: (tag: string) => void }) {
   const off = h.status === "off"
-  const gauge = (label: string, pct: number | null | undefined, warn = th.warn, crit = th.crit) => (
+  const own = h.thresholds ?? th
+  const gauge = (label: string, pct: number | null | undefined, m: Measure) => (
     <div className="grid grid-cols-[4.5rem_1fr_3rem] items-center gap-2 text-[13px]">
       <span className="text-fg2">{t(label)}</span>
-      {off || pct == null ? <span className="text-fg3">—</span> : <Meter pct={pct} warn={warn} crit={crit} />}
+      {off || pct == null ? <span className="text-fg3">—</span> : <Meter pct={pct} {...limits(own, m)} />}
       <span className="text-right tabular-nums text-fg2">{off ? "" : fmt.pct(pct)}</span>
     </div>
   )
@@ -570,13 +570,13 @@ function HostCard({ h, all, th, onTag }: { h: any; all: any[]; th: any; onTag: (
         {h.updates > 0 && <span title={t("Pending updates")} className={`text-xs ${h.security ? "text-crit" : "text-fg2"}`}>↑{h.updates}</span>}
       </div>
       <div className="flex flex-col gap-1.5">
-        {gauge("CPU", h.cpu)}
-        {gauge("Memory", h.mem)}
-        {gauge("Disk", h.disk, th.disk_warn ?? th.warn, th.disk_crit ?? th.crit)}
+        {gauge("CPU", h.cpu, "cpu")}
+        {gauge("Memory", h.mem, "mem")}
+        {gauge("Disk", h.disk, "disk")}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg2">
         {!off && <span title={t("Network")}>↓ {fmt.bps(h.rx)} · ↑ {fmt.bps(h.tx)}</span>}
-        {h.temp != null && <span className={h.temp >= (th.temp_crit ?? 90) ? "text-crit" : h.temp >= (th.temp_warn ?? 80) ? "text-warn" : ""}>{fmt.temp(h.temp)}</span>}
+        {h.temp != null && <span className={tempTone(h.temp, own)}>{fmt.temp(h.temp)}</span>}
         <span>{off ? t("Offline") : t("Up {time}", { time: fmt.uptime(h.uptime_s) })}</span>
       </div>
       {splitTags(h.tags).length > 0 && <TagList tags={h.tags} onPick={onTag} />}
@@ -864,7 +864,7 @@ export function HostDetail({ id }: { id: string }) {
   const [removing, setRemoving] = useState(false)
   const [alerting, setAlerting] = useState(false)
   const [muting, setMuting] = useState(false)
-  const thresholds = { warn: 75, crit: 90, temp_warn: 80, temp_crit: 90, ...useApi("/api/settings/thresholds", { poll: false }).data }
+  const thresholds = useApi("/api/settings/thresholds", { poll: false }).data ?? {}
   const updating = !!h?.update && !h.update.done
   useUpdatePolling(updating, reload)
   if (error) return <p role="alert" className="text-crit">{error}</p>
@@ -926,7 +926,7 @@ export function HostDetail({ id }: { id: string }) {
         ["System", h.os || h.kernel ? <OsText os={h.os} name={[osName(h.os), h.kernel, h.arch].filter(Boolean).join(" · ")} /> : "—", true],
       ]
       const tiles: [string, React.ReactNode, Level?][] = [
-        ["Swap", fmt.pct(h.swap), levelOf(h.swap)],
+        ["Swap", fmt.pct(h.swap), levelOf(h.swap, limits(h.thresholds ?? thresholds, "swap").warn, limits(h.thresholds ?? thresholds, "swap").crit)],
         ...(h.cpus ? [["Load", `${h.load[0].toFixed(2)} · ${h.load[1].toFixed(2)} · ${h.load[2].toFixed(2)}`, h.load[0] > h.cpus * 2 ? "crit" : h.load[0] > h.cpus ? "warn" : undefined] as [string, React.ReactNode, Level?]] : []),
         ["Temperature", fmt.temp(h.temp)],
         ["Containers", h.containers_total ? `${h.containers_running}/${h.containers_total}` : "—"],
@@ -940,8 +940,8 @@ export function HostDetail({ id }: { id: string }) {
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-[13px]">
             {facts.map(([label, value, wide]) => <div key={label} className={`min-w-0 ${wide ? "col-span-full" : ""}`}><dt className="text-xs text-fg3">{t(label)}</dt><dd className="truncate" title={typeof value === "string" ? value : undefined}>{value}</dd></div>)}
           </dl>
-          <dl className="mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-box border border-line bg-line max-sm:grid-cols-2">
-            {tiles.map(([label, value, level]) => <div key={label} className="bg-surface px-3 py-2" title={label === "Agent" && h.agent_outdated ? t("A newer agent exists") : undefined}><dt className="text-xs text-fg3">{t(label)}</dt><dd className={`font-medium tabular-nums ${level && level !== "ok" ? levelText[level] : ""}`}>{value}</dd></div>)}
+          <dl className="mt-4 flex flex-wrap gap-px overflow-hidden rounded-box border border-line bg-line">
+            {tiles.map(([label, value, level]) => <div key={label} className="grow basis-[30%] bg-surface px-3 py-2 max-sm:basis-[40%]" title={label === "Agent" && h.agent_outdated ? t("A newer agent exists") : undefined}><dt className="text-xs text-fg3">{t(label)}</dt><dd className={`font-medium tabular-nums ${level && level !== "ok" ? levelText[level] : ""}`}>{value}</dd></div>)}
           </dl>
           <div className="mt-4"><TagInput label="Tags" value={splitTags(h.tags)} onChange={saveTags} known={allTags(all)} hint="Group hosts to filter them, chart them together and update them together." /></div>
         </Panel>

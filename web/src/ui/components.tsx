@@ -8,14 +8,14 @@ import { fmt, type Level, levelBg, levelOf, levelSoft, levelText, samplesAt } fr
 
 export type Icon = ComponentType<SVGProps<SVGSVGElement>>
 
-/** A round filter button: an icon, a label and a count. The one way to filter by category. */
+/** A filter button: an icon, a label and a count. The one way to filter by category. */
 export function Pill({ on, icon: I, label, count, level, onClick, title }: { on: boolean; icon?: Icon; label: ReactNode; count?: number; level?: Level; onClick: () => void; title?: string }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick} title={title}
-      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border pr-2 text-[13px] whitespace-nowrap max-sm:h-10 ${I ? "pl-2.5" : "pl-3"} ${count == null ? "pr-3" : ""} ${on ? "border-accent bg-accent-soft text-accent" : "border-line2 text-fg2 hover:border-accent hover:text-fg"}`}>
+      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border pr-2 text-[13px] whitespace-nowrap max-sm:h-10 ${I ? "pl-2.5" : "pl-3"} ${count == null ? "pr-3" : ""} ${on ? "border-accent bg-accent-soft text-accent" : "border-line2 text-fg2 hover:border-accent hover:text-fg"}`}>
       {I && <I className="size-4 shrink-0" aria-hidden />}
       {label}
-      {count != null && <span className={`min-w-5 rounded-full px-1.5 text-center text-xs tabular-nums ${count && level && !on ? `${levelSoft[level]} ${levelText[level]}` : on ? "bg-accent/15" : "bg-raised"}`}>{count}</span>}
+      {count != null && <span className={`min-w-5 rounded-sm px-1.5 text-center text-xs tabular-nums ${count && level && !on ? `${levelSoft[level]} ${levelText[level]}` : on ? "bg-accent/15" : "bg-raised"}`}>{count}</span>}
     </button>
   )
 }
@@ -53,7 +53,7 @@ export function Status({ level, label, cell, large, blink }: { level: Level; lab
 export function Button({ variant = "secondary", className = "", children, ...p }: { variant?: "primary" | "secondary" | "ghost" | "danger" } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const look = {
     primary: "bg-accent text-accent-ink hover:bg-accent-hover",
-    secondary: "bg-surface text-fg border border-line2 hover:bg-raised hover:border-fg3",
+    secondary: "bg-raised text-fg border border-line hover:border-line2",
     ghost: "text-accent hover:text-accent-hover",
     danger: "text-crit border border-crit hover:bg-crit-soft",
   }[variant]
@@ -110,14 +110,14 @@ export function PageSkeleton() {
 }
 
 /** `help` explains the panel behind an ⓘ in its header; `footer` is for what changes, such as a state.
- *  `loading` shows grey lines until the data comes. */
-export function Panel({ title, badge, actions, children, footer, help, flush, edit, loading }: { title: string; badge?: ReactNode; actions?: PanelAction[]; children: ReactNode; footer?: ReactNode; help?: string; flush?: boolean; edit?: ReactNode; loading?: boolean }) {
+ *  `loading` shows grey lines until the data comes, `error` why it did not: never an empty list. */
+export function Panel({ title, badge, actions, children, footer, help, flush, edit, loading, error }: { title: string; badge?: ReactNode; actions?: PanelAction[]; children: ReactNode; footer?: ReactNode; help?: string; flush?: boolean; edit?: ReactNode; loading?: boolean; error?: string | false | null }) {
   const [open, setOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   return (
     <section className={`rounded-panel border bg-surface ${edit ? "border-dashed border-line2" : "border-line"}`} aria-label={t(title)}>
-      <header className="flex min-h-12 items-center gap-1 border-b border-line pl-5 pr-2.5">
-        <h2 className="mr-auto min-w-0 py-2 text-[14px] leading-5 font-medium">{t(title)}</h2>
+      <header className="flex min-h-11 items-center gap-1 border-b border-line pl-5 pr-2">
+        <h2 className="mr-auto min-w-0 py-2 text-[14px] leading-5 font-bold">{t(title)}</h2>
         {badge && <span className="mr-2">{badge}</span>}
         {help && <IconButton label="About this panel" icon={InformationCircleIcon} aria-expanded={helpOpen} className={helpOpen ? "text-accent" : ""} onClick={() => setHelpOpen(!helpOpen)} />}
         {actions?.length ? (
@@ -136,17 +136,18 @@ export function Panel({ title, badge, actions, children, footer, help, flush, ed
       {help && helpOpen && <p className="border-b border-line bg-raised/40 px-5 py-2 text-[13px] text-fg2">{tx(help)}</p>}
       {edit && <div className="flex justify-end border-b border-line px-2">{edit}</div>}
       {/* Flush panels put tables against the header line; anything else first gets the room it needs, unless marked data-flush. */}
-      <div className={flush ? "[&>:first-child:not(:has(table)):not([data-flush])]:pt-5" : "p-5"}>{loading ? <Skeleton className={flush ? "px-5 pb-5" : ""} /> : children}</div>
+      <div className={flush ? "[&>:first-child:not(:has(table)):not([data-flush])]:pt-5" : "p-5"}>{error ? <div className={flush ? "px-5 pb-5" : ""}><ErrorNote>{error}</ErrorNote></div> : loading ? <Skeleton className={flush ? "px-5 pb-5" : ""} /> : children}</div>
       {footer && <footer className="border-t border-line px-5 py-2.5 text-[13px] text-fg3">{tx(footer)}</footer>}
     </section>
   )
 }
 
+/** A figure, coloured only when it asks for a look. */
 export function Stat({ label, value, sub, level }: { label: string; value: ReactNode; sub?: ReactNode; level?: Level }) {
   return (
     <div>
       <div className="text-xs text-fg3">{t(label)}</div>
-      <div className={`mt-1.5 text-2xl font-medium ${level ? levelText[level] : ""}`}>{value}</div>
+      <div className={`mt-1.5 text-2xl font-medium ${level && level !== "ok" ? levelText[level] : ""}`}>{value}</div>
       {sub && <div className="mt-0.5 text-xs text-fg3">{tx(sub)}</div>}
     </div>
   )
@@ -325,11 +326,11 @@ export function Table({ head: raw, children, sort, onSort }: { head: ReactNode[]
   return (
     <div className="rt-box overflow-x-auto max-sm:overflow-visible">
       <table className="rt w-full text-left">
-        <thead className="border-b border-line text-xs text-fg3"><tr>{head.map((h, i) => {
+        <thead className="border-b border-line bg-raised/40 text-xs text-fg2"><tr>{head.map((h, i) => {
           const active = sort?.col === i
           const Arrow = sort?.desc ? ArrowDownIcon : ArrowUpIcon
           return (
-            <th key={i} scope="col" aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined} className="h-10 px-3 font-normal first:pl-5 last:pr-5 whitespace-nowrap">
+            <th key={i} scope="col" aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined} className="h-9 px-3 font-medium first:pl-5 last:pr-5 whitespace-nowrap">
               {onSort && h ? <button type="button" className={`inline-flex h-8 items-center gap-1 font-medium hover:text-fg ${active ? "text-fg" : ""}`} onClick={() => onSort(i)}>{h}{active && <Arrow className="size-3" aria-hidden />}</button> : h}
             </th>
           )
@@ -513,7 +514,7 @@ export function Variable({ label, value, onChange, options }: { label: string; v
   // Grouped options follow their heading; ungrouped ones come first, as with <optgroup>.
   const sorted = [...options.filter((o) => !o.group), ...[...new Set(options.map((o) => o.group).filter(Boolean))].flatMap((g) => options.filter((o) => o.group === g))]
   return (
-    <div className="flex h-9 max-sm:h-11 items-stretch rounded-control border border-line2">
+    <div className="flex h-9 max-sm:h-11 items-stretch rounded-control border border-line bg-raised hover:border-line2">
       <label htmlFor={id} className="flex items-center rounded-l-control bg-raised pl-4 pr-3 text-fg2">{t(label)}</label>
       <Dropdown id={id} value={value} onChange={onChange} options={sorted} className="flex h-full items-center gap-2 rounded-r-control bg-surface pl-3 pr-2 text-left text-fg hover:bg-raised" />
     </div>
@@ -524,7 +525,7 @@ const RANGES: Choice[] = [["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", 
 
 export function RangeSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return <Dropdown label="Period" value={value} onChange={onChange} options={RANGES} lead={<ClockIcon className="size-5 shrink-0 text-fg2" aria-hidden />}
-    className="flex h-9 max-sm:h-11 items-center gap-2 rounded-control border border-line2 bg-surface pl-3 pr-2.5 text-left text-fg hover:border-fg3" />
+    className="flex h-9 max-sm:h-11 items-center gap-2 rounded-control border border-line bg-raised pl-3 pr-2.5 text-left text-fg hover:border-line2" />
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -597,7 +598,7 @@ export function Tabs({ tabs, value, onChange, line }: { tabs: { id: string; labe
     </div>
   )
   return (
-    <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-control border border-line2 bg-bg p-0.5">
+    <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-control border border-line bg-bg p-0.5">
       {tabs.map((tab) => (
         <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} onClick={() => onChange(tab.id)} className={`h-8 max-sm:h-10 rounded-[8px] px-3 ${tab.id === value ? "bg-raised text-fg" : "text-fg2 hover:text-fg"}`}>{t(tab.label)}</button>
       ))}

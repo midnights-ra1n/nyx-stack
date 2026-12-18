@@ -1,7 +1,7 @@
 import { BoltIcon, CircleStackIcon, CommandLineIcon, CubeIcon, DocumentTextIcon, RectangleGroupIcon, ShieldCheckIcon, SignalIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, Gauge, Meter, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, TimeSeries, Variable, Mono, Skeleton } from "../ui/components"
-import { fmt, type Level, levelOf, levelSoft, levelText, useApi, useStored } from "../ui/lib"
+import { fmt, type Level, levelOf, levelSoft, levelText, limits, useApi, useStored } from "../ui/lib"
 import { Link, navigate } from "../ui/shell"
 import { Dashboard } from "../ui/dashboard"
 import { LabState, labLevel } from "../ui/lab-state"
@@ -52,8 +52,8 @@ function HostList({ hosts, th }: { hosts: any[]; th: any }) {
             <tr key={h.id} className="cursor-pointer hover:bg-raised" onClick={() => navigate(`/hosts/${h.id}`)}>
               <Td className="font-medium"><span className="flex items-center gap-2"><HostIcon type={hostType(h, hosts)} /><Link to={`/hosts/${h.id}`}>{h.name}</Link></span></Td>
               <Td mono>{h.ip || "—"}</Td>
-              <Td className={h.cpu >= th.warn ? "text-warn" : "text-fg2"}>{fmt.pct(h.cpu)}</Td>
-              <Td className={h.mem >= th.warn ? "text-warn" : "text-fg2"}>{fmt.pct(h.mem)}</Td>
+              <Td className={h.cpu >= limits(h.thresholds ?? th, "cpu").warn ? "text-warn" : "text-fg2"}>{fmt.pct(h.cpu)}</Td>
+              <Td className={h.mem >= limits(h.thresholds ?? th, "mem").warn ? "text-warn" : "text-fg2"}>{fmt.pct(h.mem)}</Td>
               <StateCell level={hostLevel(h.status)} blink={hostTrouble(h)} />
             </tr>
           ))}
@@ -77,20 +77,20 @@ function HostList({ hosts, th }: { hosts: any[]; th: any }) {
 }
 
 /** One line per type of host and per group with its averages: which part of the homelab works hard, or runs hot. */
-function ByGroup({ hosts, scope, onPick, th, edit, loading }: { hosts: any[]; scope: string; onPick: (scope: string) => void; th: any; edit: any; loading?: boolean }) {
+function ByGroup({ hosts, scope, onPick, th, edit, loading, error }: { hosts: any[]; scope: string; onPick: (scope: string) => void; th: any; edit: any; loading?: boolean; error?: string | false }) {
   const rows = scopeOptions(hosts, false).filter((o) => o.value).map((o) => ({ ...o, a: averages(hosts.filter((h) => inScope(h, o.value, hosts))) }))
-  const cell = (v: number | null, warn: number, crit: number, unit = " %") => <Td className={v == null ? "text-fg3" : v >= warn ? levelText[levelOf(v, warn, crit)] : "text-fg2"}>{v == null ? "—" : `${v.toFixed(0)}${unit}`}</Td>
+  const cell = (v: number | null, { warn, crit }: { warn: number; crit: number }, unit = " %") => <Td className={v == null ? "text-fg3" : v >= warn ? levelText[levelOf(v, warn, crit)] : "text-fg2"}>{v == null ? "—" : `${v.toFixed(0)}${unit}`}</Td>
   return (
-    <Panel title={t("By group")} edit={edit} flush loading={loading} help="Averages of the online hosts of each type and group. The temperature only counts hosts with a sensor, so physical ones.">
+    <Panel title={t("By group")} edit={edit} flush loading={loading} error={error} help="Averages of the online hosts of each type and group. The temperature only counts hosts with a sensor, so physical ones.">
       {rows.length ? (
         <Table head={["Group", "Hosts", "CPU", "Mem.", "Temp."]}>
           {rows.map((r) => (
             <tr key={r.value} aria-selected={scope === r.value} className={`cursor-pointer hover:bg-raised ${scope === r.value ? "bg-accent-soft" : ""}`} onClick={() => onPick(scope === r.value ? "" : r.value)}>
               <Td className="font-medium"><span className="flex items-center gap-2">{r.group === "Types" && <HostIcon type={r.value.slice(5)} />}{r.raw ? r.label : t(r.label)}</span></Td>
               <Td className="text-fg2">{r.a.n}</Td>
-              {cell(r.a.cpu, th.warn, th.crit)}
-              {cell(r.a.mem, th.warn, th.crit)}
-              {cell(r.a.temp, th.temp_warn ?? 80, th.temp_crit ?? 90, " °C")}
+              {cell(r.a.cpu, limits(th, "cpu"))}
+              {cell(r.a.mem, limits(th, "mem"))}
+              {cell(r.a.temp, limits(th, "temp"), " °C")}
             </tr>
           ))}
         </Table>
@@ -253,7 +253,7 @@ export function Overview() {
   const pipelines = useApi<any[]>("/api/pipelines", { poll: false }).data
   const probes = useApi<any[]>("/api/probes", { poll: false }).data
   const o = over.data
-  const th = o?.thresholds ?? { warn: 75, crit: 90 }
+  const th = o?.thresholds ?? { warn: 80, crit: 90 }
   const reload = () => { over.reload(); hosts.reload(); series.reload(); alerts.reload() }
   // The whole fleet comes as one line from the server; a scope is the average of its hosts.
   const line = (m: Metric) => {
@@ -281,9 +281,9 @@ export function Overview() {
     { id: "usage", title: "Average usage", render: (edit: any) => (
       <Panel title={t("Average usage")} edit={edit} footer={avg.n ? t("Across {n} online hosts", { n: avg.n }) + (avg.sensors ? ` · ${t("temperature from the {n} with a sensor", { n: avg.sensors })}` : "") : undefined}>
         <div className="flex flex-wrap justify-around gap-4">
-          <Gauge label="CPU" value={avg.cpu} warn={th.warn} crit={th.crit} />
-          <Gauge label="Memory" value={avg.mem} warn={th.warn} crit={th.crit} />
-          {avg.temp != null && <Gauge label="Temperature" value={avg.temp} unit=" °C" warn={th.temp_warn ?? 80} crit={th.temp_crit ?? 90} />}
+          <Gauge label="CPU" value={avg.cpu} {...limits(th, "cpu")} />
+          <Gauge label="Memory" value={avg.mem} {...limits(th, "mem")} />
+          {avg.temp != null && <Gauge label="Temperature" value={avg.temp} unit=" °C" {...limits(th, "temp")} />}
         </div>
       </Panel>
     ) },
@@ -310,20 +310,20 @@ export function Overview() {
       </Panel>
     ) },
     { id: "hosts", title: "Hosts", render: (edit: any) => (
-      <Panel title={t("Hosts")} edit={edit} flush actions={[{ label: "All hosts", onClick: () => navigate("/hosts") }]}><HostList hosts={visible} th={th} /></Panel>
+      <Panel title={t("Hosts")} edit={edit} flush loading={!hosts.data} error={!hosts.data && hosts.error} actions={[{ label: "All hosts", onClick: () => navigate("/hosts") }]}><HostList hosts={visible} th={th} /></Panel>
     ) },
-    { id: "groups", title: "By group", render: (edit: any) => <ByGroup loading={!hosts.data && !hosts.error} hosts={all} scope={scope} onPick={setScope} th={th} edit={edit} /> },
+    { id: "groups", title: "By group", render: (edit: any) => <ByGroup loading={!hosts.data} error={!hosts.data && hosts.error} hosts={all} scope={scope} onPick={setScope} th={th} edit={edit} /> },
     { id: "storage", title: "Storage", render: (edit: any) => <StoragePanel edit={edit} hosts={visible} allHosts={hosts.data ?? []} storage={o?.storage ?? []} th={th} /> },
     { id: "busiest", title: "Busiest hosts", render: (edit: any) => (
-      <Panel title={t("Busiest hosts")} edit={edit} loading={!hosts.data && !hosts.error}>
+      <Panel title={t("Busiest hosts")} edit={edit} loading={!hosts.data} error={!hosts.data && hosts.error}>
         <Busiest hosts={visible} measures={[
-          { label: "CPU", of: (h) => h.cpu, show: fmt.pct, warn: th.warn, crit: th.crit },
-          { label: "Memory", of: (h) => h.mem, show: fmt.pct, warn: th.warn, crit: th.crit },
+          { label: "CPU", of: (h) => h.cpu, show: fmt.pct, ...limits(th, "cpu") },
+          { label: "Memory", of: (h) => h.mem, show: fmt.pct, ...limits(th, "mem") },
         ]} />
       </Panel>
     ) },
     { id: "traffic", title: "Network traffic", render: (edit: any) => (
-      <Panel title={t("Network traffic")} edit={edit} loading={!hosts.data && !hosts.error}>
+      <Panel title={t("Network traffic")} edit={edit} loading={!hosts.data} error={!hosts.data && hosts.error}>
         <Busiest hosts={visible} measures={[
           { label: "Network in", of: (h) => h.rx, show: fmt.bps },
           { label: "Network out", of: (h) => h.tx, show: fmt.bps },
@@ -343,7 +343,7 @@ export function Overview() {
     { id: "pipelines", title: "Pipelines", absent: !pipelines?.length, render: (edit: any) => <PipelinesPanel edit={edit} /> },
     { id: "containers", title: "Stopped containers", absent: !o?.containers_total, render: (edit: any) => <StoppedContainers edit={edit} /> },
     { id: "updates", title: "Pending updates", render: (edit: any) => (
-      <Panel title={t("Pending updates")} edit={edit} loading={!hosts.data && !hosts.error}>
+      <Panel title={t("Pending updates")} edit={edit} loading={!hosts.data} error={!hosts.data && hosts.error}>
         {pending.length ? <ul className="divide-y divide-line">{pending.map((h) => <li key={h.id} className="flex justify-between gap-3 py-2"><Link to={`/hosts/${h.id}`}>{h.name}</Link><span className="text-fg2">{h.updates}</span></li>)}</ul> : <Empty>{t("Every host is up to date.")}</Empty>}
       </Panel>
     ) },

@@ -80,7 +80,7 @@ describe("cards", () => {
 })
 
 describe("enrich", () => {
-  const th = { warn: 75, crit: 90 }
+  const th = { mem_warn: 75, mem_crit: 90 }
   const host = (more: object) => ({ id: "h", status: "ok", installed: true, muted: false, cpu: 10, mem: 80, disk: 95, issues: [], ...more })
   const live = (state: MapNode["state"], more: object = {}) => enrich({ ...node(null, state), id: "h" }, [host({ status: state, ...more })], [], th).live!
   it("draws the bars at the thresholds' levels, and none once offline", () => {

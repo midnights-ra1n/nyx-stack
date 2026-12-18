@@ -96,7 +96,7 @@ export function Overview() {
       <Panel title="Progress" edit={edit} actions={[{ label: "Open the work", onClick: () => navigate("/work") }]}><ProgressSummary /></Panel>
     ) },
     { id: "categories", title: "Hardware by category", render: (edit: any) => (
-      <Panel title={t("Hardware by category")} edit={edit} loading={!data} actions={[{ label: "Open hardware", onClick: () => navigate("/hardware") }]}>
+      <Panel title={t("Hardware by category")} edit={edit} loading={!data} error={!data && error} actions={[{ label: "Open hardware", onClick: () => navigate("/hardware") }]}>
         {data?.categories.length ? (
           <ul className="flex flex-col gap-2">
             {data.categories.map((c: any) => (
@@ -111,22 +111,22 @@ export function Overview() {
       </Panel>
     ) },
     { id: "conflicts", title: "Addressing conflicts", render: (edit: any) => (
-      <Panel title={t("Addressing conflicts")} edit={edit} loading={!data} actions={[{ label: "Open IPAM", onClick: () => navigate("/ipam") }]}>
+      <Panel title={t("Addressing conflicts")} edit={edit} loading={!data} error={!data && error} actions={[{ label: "Open IPAM", onClick: () => navigate("/ipam") }]}>
         {data?.conflicts.length ? <ul className="flex flex-col gap-2">{data.conflicts.map((c: any) => <li key={c.message} className="flex items-baseline gap-3"><Status level={c.severity} /><span>{tn(c.message)}</span></li>)}</ul> : <Empty>{t("No conflicts.")}</Empty>}
       </Panel>
     ) },
     { id: "subnets", title: "Subnet usage", render: (edit: any) => (
-      <Panel title={t("Subnet usage")} edit={edit} loading={!data}>
+      <Panel title={t("Subnet usage")} edit={edit} loading={!data} error={!data && error}>
         {data?.subnets.length ? <BarGauge rows={[...data.subnets].sort((a: any, b: any) => b.pct - a.pct).slice(0, 10).map((s: any) => ({ label: `${s.name} ${s.cidr}`, pct: s.pct }))} /> : <Empty>{t("No subnets yet.")}</Empty>}
       </Panel>
     ) },
     { id: "tasks", title: "Due within 7 days", render: (edit: any) => (
-      <Panel title={t("Due within 7 days")} edit={edit} loading={!data}>
+      <Panel title={t("Due within 7 days")} edit={edit} loading={!data} error={!data && error}>
         {data?.tasks.length ? <ul className="flex flex-col gap-2">{data.tasks.map((task: any) => <li key={task.id} className="flex justify-between gap-3"><span>{task.title}</span><span className="whitespace-nowrap text-fg2">{fmt.date(task.due)}</span></li>)}</ul> : <Empty>{t("Nothing due.")}</Empty>}
       </Panel>
     ) },
     { id: "deployments", title: "Recent deployments", render: (edit: any) => (
-      <Panel title={t("Recent deployments")} edit={edit} loading={!data} flush>
+      <Panel title={t("Recent deployments")} edit={edit} loading={!data} error={!data && error} flush>
         {data?.deployments.length ? (
           <Table head={["Name", "Version", "State"]}>
             {data.deployments.map((d: any) => <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td mono>{d.version || "—"}</Td><Td><Status level={deployLevel(d.status)} label={d.status || "planned"} /></Td></tr>)}
@@ -135,7 +135,7 @@ export function Overview() {
       </Panel>
     ) },
     { id: "warranty", title: "Warranty ending", render: (edit: any) => (
-      <Panel title={t("Warranty ending")} edit={edit} loading={!data}>
+      <Panel title={t("Warranty ending")} edit={edit} loading={!data} error={!data && error}>
         {data?.warranty.length ? <ul className="flex flex-col gap-2">{data.warranty.map((h: any) => <li key={h.id} className="flex justify-between gap-3"><span>{h.name}</span><span className="text-fg2">{fmt.date(h.warranty_until)}</span></li>)}</ul> : <Empty>{t("No warranty ending soon.")}</Empty>}
       </Panel>
     ) },

@@ -673,7 +673,19 @@ community in clear text.
 
 ## Alerts and thresholds
 
-Set warning and critical levels for usage and temperature in **Settings, Monitoring**.
+Each measure has its own warning and critical level, in **Settings, Monitoring**:
+
+| Measure | Warning | Critical | Judged on |
+| --- | --- | --- | --- |
+| CPU | 85 % | 95 % | The average of the last five minutes |
+| Memory | 85 % | 95 % | The same average; past the critical level, at once |
+| Swap | 60 % | 85 % | The last report |
+| Disk space | 80 % | 90 % | The last report, for each file system |
+| Temperature | 80 °C | 90 °C | The last report, hottest sensor |
+
+These are the defaults. Up to 1.5 one pair covered CPU, memory, swap and disks: if you had
+changed it, it still applies to the four until you save new levels.
+
 An alert closes once the value is three points under the level, or has stayed under it for
 five minutes, even by a hair: this prevents flapping.
 
@@ -688,7 +700,7 @@ Open a host and press **Alert settings**:
 | Setting | Effect |
 | --- | --- |
 | Alert on | The checks that alert: not responding, CPU, memory, swap, disk space, temperature, disk health (SMART and pools), UPS, failed services, containers, VPN tunnels, updates available, restart required |
-| Thresholds | This host's own warning and critical levels, in percent and in °C. Empty fields keep those of the settings |
+| Thresholds | This host's own warning and critical level for each measure. Empty fields keep those of the settings |
 | Down after | Minutes of silence before *not responding* opens, for a host that sleeps or reboots often. 0 is after two missed reports |
 | Never alert on | Mount points, disks, services, containers or VPN interfaces to leave out, one per line, as Nyx names them |
 

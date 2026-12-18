@@ -28,8 +28,10 @@ fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
         "id": h.id, "name": h.name, "kind": h.kind, "parent": h.parent, "vmid": h.vmid, "guest_vmid": h.guest_vmid, "hostname": h.hostname, "ip": h.ip,
         "os": h.os, "kernel": h.kernel, "arch": h.arch, "agent_version": h.agent_version, "pve_node": h.pve_node, "muted": h.muted, "muted_until": h.muted_until, "full_days": h.full_days, "mcp_hidden": h.mcp_hidden, "tags": h.tags,
         "ct_autoinstall": h.ct_autoinstall, "dns": r.map(|r| &r.dns), "last_seen": h.last_seen, "status": host_status(h, now, th),
-        "issues": host_issues(h, th).into_iter().map(|(level, message)| json!({"level": level, "message": message})).collect::<Vec<_>>(),
+        "issues": host_issues(h, now, th).into_iter().map(|(level, message)| json!({"level": level, "message": message})).collect::<Vec<_>>(),
         "installed": h.last_seen > 0,
+        // Only where they differ from the settings'.
+        "thresholds": Some(h.alerting.thresholds(th)).filter(|own| own != th),
         "oci": parent.is_some_and(|p| p.guests.iter().any(|g| g.vmid == h.vmid && g.oci)),
         "oci_image": h.oci_image, "oci_outdated": st.images.oci_outdated(h), "oci_known": !h.oci_digest.is_empty(),
         "cpu": r.map(|r| r.cpu_pct), "mem": r.map(|r| pct(r.mem_used, r.mem_total)),
@@ -674,6 +676,7 @@ async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     check_setting(&key)?;
     let value = app.core.pb.setting(&key).await?;
     Ok(Json(match (value, key.as_str()) {
+        (v, "thresholds") => json!(crate::state::Thresholds::global(v)),
         (Some(mut v), "ups") => {
             crate::ups::mask(&mut v);
             v
@@ -683,7 +686,6 @@ async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
             v
         }
         (Some(v), _) => v,
-        (None, "thresholds") => json!(crate::state::Thresholds::default()),
         (None, "maintenance") => json!(crate::state::Maintenance::default()),
         _ => json!({}),
     }))
@@ -693,6 +695,9 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     check_setting(&key)?;
     if key == "probe_dns" || key == "agent_dns" {
         crate::probes::parse_servers(v["servers"].as_str().unwrap_or_default()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    }
+    if key == "thresholds" {
+        serde_json::from_value::<crate::state::Thresholds>(v.clone()).map_err(|_| ApiError::bad_request("thresholds are numbers"))?.check().map_err(ApiError::bad_request)?;
     }
     if key == "log_ignore" {
         crate::state::LogRule::parse(&v).map_err(ApiError::bad_request)?;

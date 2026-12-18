@@ -10,7 +10,7 @@ const WORDS: Record<string, string> = { ok: "All systems operational", warn: "On
 
 /** A large state banner; `to` makes it a link to the alerts when something is wrong. */
 export function LabState({ level, to }: { level: Level; to?: string }) {
-  const body = <><span className={`size-3 shrink-0 rounded-full bg-current ${BLINK[level] ?? ""}`} aria-hidden />{t(WORDS[level])}</>
-  const cls = `flex h-16 w-full items-center gap-3 rounded-panel px-6 text-lg font-medium ${levelSoft[level]} ${levelText[level]}`
+  const body = <><span className={`size-2.5 shrink-0 rounded-full bg-current ${BLINK[level] ?? ""}`} aria-hidden />{t(WORDS[level])}</>
+  const cls = `flex min-h-11 w-full items-center gap-3 rounded-panel px-5 font-medium ${levelSoft[level]} ${levelText[level]}`
   return level !== "ok" && to ? <Link to={to} className={`${cls} hover:brightness-125`}>{body}</Link> : <div role="status" className={cls}>{body}</div>
 }
