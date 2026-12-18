@@ -2,8 +2,8 @@
 
 A single static binary written in Go, run by systemd as root. It opens no port: it calls the
 monitor every 15 seconds (every 60 while nobody uses the monitor, with the eco pace on). It is
-about 8 MB on disk. The `install` job of the CI gives its CPU time and memory on Linux for each
-commit.
+about 8 MB on disk and 7 MB in memory, and takes about 0.3 s of CPU a minute on a server with
+195 services. The `install` job of the CI measures it on Linux for each commit.
 
 ## Installing
 

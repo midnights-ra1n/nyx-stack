@@ -585,8 +585,7 @@ fn live<'a>(c: &Ctx, h: &'a Host) -> Option<&'a crate::state::Live> {
 
 /// `(value, unit, level)` of one metric, or `None` when offline or unknown.
 fn metric(c: &Ctx, r: &Row, m: &str) -> Option<(f64, String, &'static str)> {
-    let th = &c.st.thresholds;
-    let usage = |v: f32| Some((v as f64, "%".to_string(), crate::state::level(v, th.warn, th.crit)));
+    let usage = |v: f32, th: (f32, f32)| Some((v as f64, "%".to_string(), crate::state::level_of(v, th)));
     if m == "uptime" {
         return uptime_of(c, r).map(|v| (v, "%".into(), if v >= 99.9 { "ok" } else if v >= 95.0 { "warn" } else { "crit" }));
     }
@@ -594,12 +593,13 @@ fn metric(c: &Ctx, r: &Row, m: &str) -> Option<(f64, String, &'static str)> {
         Target::Host(h) => {
             let l = live(c, h)?;
             let rep = &l.report;
+            let th = h.alerting.thresholds(&c.st.thresholds);
             match m {
-                "cpu" => usage(rep.cpu_pct),
-                "mem" => usage(pct(rep.mem_used, rep.mem_total)),
-                "swap" => usage(pct(rep.swap_used, rep.swap_total)),
-                "disk" => usage(rep.disks.iter().map(|d| pct(d.used, d.total)).fold(0.0, f32::max)),
-                "temp" => rep.temp_c.map(|t| (t as f64, "°C".into(), crate::state::level(t, th.temp_warn, th.temp_crit))),
+                "cpu" => usage(rep.cpu_pct, th.cpu()),
+                "mem" => usage(pct(rep.mem_used, rep.mem_total), th.mem()),
+                "swap" => usage(pct(rep.swap_used, rep.swap_total), th.swap()),
+                "disk" => usage(rep.disks.iter().map(|d| pct(d.used, d.total)).fold(0.0, f32::max), th.disk()),
+                "temp" => rep.temp_c.map(|t| (t as f64, "°C".into(), crate::state::level_of(t, th.temp()))),
                 "rx" => Some((rep.net_rx_bps as f64 * 8.0 / 1e6, "Mbit/s".into(), "ok")),
                 "tx" => Some((rep.net_tx_bps as f64 * 8.0 / 1e6, "Mbit/s".into(), "ok")),
                 _ => None,
@@ -820,9 +820,9 @@ fn alert_type(key: &str) -> &str {
 }
 
 /// The app shell of a status page, framable if the page says so.
-async fn status_shell(State(app): State<Arc<App>>, Path(slug): Path<String>, uri: Uri) -> Response {
+async fn status_shell(State(app): State<Arc<App>>, Path(slug): Path<String>, uri: Uri, headers: HeaderMap) -> Response {
     let embed = app.pages.lock().unwrap().list.iter().any(|p| p.slug == slug && p.embeddable());
-    let mut res = nyx_srv::web::spa::<crate::Ui>(uri).await;
+    let mut res = nyx_srv::web::spa::<crate::Ui>(uri, headers).await;
     if embed {
         res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(EMBED_CSP));
     }

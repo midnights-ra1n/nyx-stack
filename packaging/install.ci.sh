@@ -75,11 +75,6 @@ cost() {
   echo "nyx-agent $1: $((($(systemctl show -P CPUUsageNSec nyx-agent) - used) / 1000000)) ms of CPU and $((($(ticks) - one - idle) * 10)) ms more for systemd over a minute, $(($(systemctl show -P MemoryCurrent nyx-agent) / 1024)) kB, $(systemctl list-units --type=service --all --no-legend | wc -l) services"
 }
 cost "$(nyx-agent version)" | tee -a "$SITE/memory"
-# The last agent in Rust, for comparison.
-curl -fsSL "https://github.com/midnights-ra1n/nyx-stack/releases/download/v1.5.2/nyx-agent-linux-x86_64" -o "$SITE/old-agent"
-cp /usr/bin/nyx-agent "$SITE/new-agent"; systemctl stop nyx-agent
-install -m 755 "$SITE/old-agent" /usr/bin/nyx-agent; cost "1.5.2 (Rust)" | tee -a "$SITE/memory"
-systemctl stop nyx-agent; install -m 755 "$SITE/new-agent" /usr/bin/nyx-agent; systemctl start nyx-agent
 nyx-agent uninstall
 no systemctl is-active nyx-agent
 [ ! -e /etc/nyx/agent.conf ] && [ -e /etc/nyx/monitor.env ]
