@@ -30,6 +30,13 @@ pub fn pb_date(t: DateTime<Utc>) -> String {
     t.format("%Y-%m-%d %H:%M:%S%.3fZ").to_string()
 }
 
+/// The address of one record. Ids come from request paths, already decoded: a `/`, a `?` or a
+/// `..` in one would reach another collection, with this client's superuser rights.
+fn record_path(coll: &str, id: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'), "not a record id");
+    Ok(format!("/api/collections/{coll}/records/{id}"))
+}
+
 impl Pb {
     pub fn new(url: &str, email: &str, password: &str) -> anyhow::Result<Self> {
         Ok(Self {
@@ -124,7 +131,7 @@ impl Pb {
     }
 
     pub async fn get(&self, coll: &str, id: &str) -> anyhow::Result<Value> {
-        self.req(Method::GET, &format!("/api/collections/{coll}/records/{id}"), &[], None).await
+        self.req(Method::GET, &record_path(coll, id)?, &[], None).await
     }
 
     pub async fn create(&self, coll: &str, body: &Value) -> anyhow::Result<Value> {
@@ -132,11 +139,11 @@ impl Pb {
     }
 
     pub async fn update(&self, coll: &str, id: &str, body: &Value) -> anyhow::Result<Value> {
-        self.req(Method::PATCH, &format!("/api/collections/{coll}/records/{id}"), &[], Some(body)).await
+        self.req(Method::PATCH, &record_path(coll, id)?, &[], Some(body)).await
     }
 
     pub async fn delete(&self, coll: &str, id: &str) -> anyhow::Result<()> {
-        self.req(Method::DELETE, &format!("/api/collections/{coll}/records/{id}"), &[], None).await.map(drop)
+        self.req(Method::DELETE, &record_path(coll, id)?, &[], None).await.map(drop)
     }
 
     /// A record with one file, sent as PocketBase wants files: a multipart form.
@@ -217,6 +224,14 @@ impl Pb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_id_cannot_reach_another_collection() {
+        assert_eq!(record_path("hosts", "a1b2c3d4e5f6g7h").unwrap(), "/api/collections/hosts/records/a1b2c3d4e5f6g7h");
+        for bad in ["", "..", "x/../../../settings/records", "x?fields=*", "x#", "%2e%2e", "a b", "é"] {
+            assert!(record_path("hosts", bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn filter_values_cannot_escape_their_quotes() {

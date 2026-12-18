@@ -731,6 +731,12 @@ pub fn sign(key: &str, ts: u64, payload: &[u8]) -> String {
     hex(&mac(key, ts, payload).finalize().into_bytes())
 }
 
+/// What the monitor signs of an answer, at the time of the request: the request's own
+/// signature ties the answer to it.
+pub fn reply_payload(request_sig: &str, body: &[u8]) -> Vec<u8> {
+    [request_sig.as_bytes(), b"\n", body].concat()
+}
+
 /// Constant-time verification of a [`sign`] signature.
 pub fn verify(key: &str, ts: u64, payload: &[u8], sig: &str) -> bool {
     match unhex(sig) {
@@ -856,6 +862,12 @@ mod tests {
         assert_eq!(r.services.unwrap()[0].cpu_pct, 0.5);
         let empty: Report = serde_json::from_str(include_str!("../../../agent/testdata/report-empty.json")).unwrap();
         assert_eq!((empty.containers.map(|c| c.len()), empty.services.is_none()), (Some(0), true));
+    }
+
+    /// The agent's tests hold the same value.
+    #[test]
+    fn an_answer_is_signed_the_same_on_both_sides() {
+        assert_eq!(sign("key", 5, &reply_payload("sig", b"{}")), "e11aeec74524777abb9bfa5f173a898cf1a11530cec2042159f947895e26ec75");
     }
 
     #[test]

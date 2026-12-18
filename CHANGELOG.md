@@ -35,6 +35,15 @@ What users notice in each stable release. Files and betas are on the
 
 ### Security
 
+- **A read-only account or API token could read records outside its role**, credentials
+  included, by shaping a record's address. If you gave one to somebody you do not fully trust,
+  update, then change the passwords and tokens kept in Nyx and reinstall the agents' keys.
+- **The monitor signs its answers to agents.** Over plain HTTP, someone on the network could
+  have slipped a command into one. An agent now takes none without the signature.
+- Changing a password signs out the account's other browsers at once, instead of 7 days later
+  at most.
+- Many sign-in attempts sent at the same moment no longer get past the limit of five.
+- A change sent by another app of the same domain is refused, even with the session cookie.
 - The monitor, manager and database **Docker images no longer contain BusyBox** (they
   start from `scratch`), so CVE-2026-38753, -38754 and -38755 do not apply to them.
 

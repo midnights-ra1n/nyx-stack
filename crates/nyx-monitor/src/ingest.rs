@@ -8,7 +8,7 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
-    Json, Router,
+    Router,
 };
 use chrono::Utc;
 use nyx_proto::*;
@@ -46,8 +46,17 @@ fn authenticate(app: &App, h: &HeaderMap, payload: &[u8]) -> Result<(String, Str
     Ok((host.id.clone(), host.key.clone()))
 }
 
-async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> ApiResult<Json<Reply>> {
-    let (id, _) = authenticate(&app, &headers, &body)?;
+/// The answer to an agent, signed with its key over its own request: on a plain HTTP network,
+/// nobody else can slip a command in, nor send back an earlier answer.
+fn signed_reply(headers: &HeaderMap, key: &str, reply: &impl serde::Serialize) -> ApiResult<Response> {
+    let body = serde_json::to_vec(reply)?;
+    let ts = header(headers, "x-nyx-ts").and_then(|t| t.parse().ok()).unwrap_or(0);
+    let sig = sign(key, ts, &reply_payload(header(headers, "x-nyx-sig").unwrap_or_default(), &body));
+    Ok(([(header::CONTENT_TYPE, "application/json".to_string()), (header::HeaderName::from_static("x-nyx-reply-sig"), sig)], body).into_response())
+}
+
+async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> ApiResult<Response> {
+    let (id, key) = authenticate(&app, &headers, &body)?;
     let report: Report = serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let guests = report.guests.clone();
     // A new agent takes the default DNS servers, however it was installed: by hand, Ansible or in a container.
@@ -80,7 +89,9 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) ->
         IDLE_INTERVAL_S
     };
     h.interval_s = interval_s;
-    Ok(Json(Reply { interval_s, resync: first, commands: std::mem::take(&mut h.queue), live_logs }))
+    let reply = Reply { interval_s, resync: first, commands: std::mem::take(&mut h.queue), live_logs };
+    drop(st);
+    signed_reply(&headers, &key, &reply)
 }
 
 /// Takes a report into the live view, then brings alerts and the database in line.
@@ -114,8 +125,8 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
 }
 
 /// Log lines of a host someone is watching. Nothing here reaches the database.
-async fn live_logs(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> ApiResult<Json<LiveReply>> {
-    let (id, _) = authenticate(&app, &headers, &body)?;
+async fn live_logs(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> ApiResult<Response> {
+    let (id, key) = authenticate(&app, &headers, &body)?;
     let logs: LiveLogs = serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let now = Utc::now().timestamp();
     let mut st = app.lock();
@@ -123,7 +134,8 @@ async fn live_logs(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes)
     let live = h.watched_until > now;
     h.tail_seen = now;
     if live { h.tail.push(logs.lines); }
-    Ok(Json(LiveReply { live }))
+    drop(st);
+    signed_reply(&headers, &key, &LiveReply { live })
 }
 
 /// What to do for the containers of one Proxmox host, after a new list of its guests.

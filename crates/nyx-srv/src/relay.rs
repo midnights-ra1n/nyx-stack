@@ -30,7 +30,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio_tungstenite::tungstenite::{client::IntoClientRequest, handshake::derive_accept_key, protocol::Role, Message};
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, handshake::derive_accept_key, protocol::{Role, WebSocketConfig}, Message};
 use tokio_tungstenite::WebSocketStream;
 use tower::ServiceExt;
 
@@ -39,6 +39,7 @@ const HEARTBEAT: Duration = Duration::from_secs(30);
 /// How far a sealed request's clock may be from ours. Its nonce is kept twice as long.
 const WINDOW_S: u64 = 300;
 const MAX_BODY: usize = 64 << 20;
+const MAX_FRAME: usize = 4 << 20;
 /// Agents call at least every 5 minutes: a socket silent for longer is a gone agent.
 const SOCKET_IDLE: Duration = Duration::from_secs(600);
 
@@ -184,7 +185,9 @@ pub async fn socket(req: Request<Body>, router: Router) -> Response {
     };
     tokio::spawn(async move {
         let Ok(io) = hyper::upgrade::on(req).await else { return };
-        let mut ws = WebSocketStream::from_raw_socket(TokioIo::new(io), Role::Server, None).await;
+        // Nobody is authenticated yet: a frame holds one report, which the router caps at 2 MB.
+        let config = WebSocketConfig::default().max_message_size(Some(MAX_FRAME)).max_frame_size(Some(MAX_FRAME));
+        let mut ws = WebSocketStream::from_raw_socket(TokioIo::new(io), Role::Server, Some(config)).await;
         // A ping now and then, so that a reverse proxy does not close the socket as idle
         // between two reports: the agent would then send its next report over HTTPS.
         let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + HEARTBEAT, HEARTBEAT);

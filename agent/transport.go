@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -281,11 +282,11 @@ var errUseHTTPS = errors.New("use HTTPS")
 
 // overSocket sends one POST over the kept-open WebSocket, in the relay's frames. It answers
 // errUseHTTPS only when something refused the WebSocket.
-func (l *link) overSocket(cfg *Config, path string, headers [][2]string, body []byte) ([]byte, error) {
+func (l *link) overSocket(cfg *Config, path string, headers [][2]string, body []byte) (http.Header, []byte, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.httpsOnly() {
-		return nil, errUseHTTPS
+		return nil, nil, errUseHTTPS
 	}
 	// A socket a proxy closed while the agent slept may only show when used: one more try on a
 	// fresh one, else every report after a quiet spell would go over HTTPS.
@@ -293,9 +294,9 @@ func (l *link) overSocket(cfg *Config, path string, headers [][2]string, body []
 		if fresh {
 			var no refused
 			if err := l.connect(cfg); errors.As(err, &no) {
-				return nil, errUseHTTPS
+				return nil, nil, errUseHTTPS
 			} else if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		l.next++
@@ -307,8 +308,7 @@ func (l *link) overSocket(cfg *Config, path string, headers [][2]string, body []
 		}
 		kind, payload, err := l.ws.exchange(l.next, sent, req)
 		if err == nil {
-			_, out, err := answer(key, req, kind, payload)
-			return out, err
+			return answer(key, req, kind, payload)
 		}
 		l.drop()
 		if fresh {
@@ -316,7 +316,7 @@ func (l *link) overSocket(cfg *Config, path string, headers [][2]string, body []
 			break
 		}
 	}
-	return nil, errUseHTTPS
+	return nil, nil, errUseHTTPS
 }
 
 // wait sleeps until `until`, keeping the connection up meanwhile: a ping every 25 s, so that
@@ -369,14 +369,27 @@ func (l *link) post(cfg *Config, name string, body []byte, out any) error {
 	ts := uint64(time.Now().Unix())
 	headers := [][2]string{{"content-type", "application/json"}, {"x-nyx-token", cfg.token}, {"x-nyx-ts", strconv.FormatUint(ts, 10)}, {"x-nyx-sig", sign(cfg.key, ts, body)}}
 	path := "/agent/v1/" + name
-	res, err := l.overSocket(cfg, path, headers, body)
+	head, res, err := l.overSocket(cfg, path, headers, body)
 	if err == errUseHTTPS {
-		_, res, err = l.overHTTPS(cfg, "POST", path, headers, body, answerLimit)
+		head, res, err = l.overHTTPS(cfg, "POST", path, headers, body, answerLimit)
 	}
 	if err != nil {
 		return wrap(err, "POST %s", path)
 	}
-	return json.Unmarshal(res, out)
+	signed := head.Get("x-nyx-reply-sig")
+	if signed != "" && !verify(cfg.key, ts, slices.Concat([]byte(headers[3][1]+"\n"), res), signed) {
+		return fmt.Errorf("POST %s: the answer is not signed by the monitor", path)
+	}
+	if err := json.Unmarshal(res, out); err != nil {
+		return err
+	}
+	// A monitor older than this agent does not sign. TLS or the relay's seal vouch for it; over plain
+	// HTTP, anyone on the network could have written this.
+	if r, ok := out.(*Reply); ok && signed == "" && cfg.relayKey == "" && !strings.HasPrefix(cfg.url, "https://") && len(r.Commands) > 0 {
+		logf("%d commands refused: unsigned, over plain HTTP. Update the monitor, or use HTTPS", len(r.Commands))
+		r.Commands = nil
+	}
+	return nil
 }
 
 func (l *link) report(cfg *Config, r *Report) (Reply, error) {

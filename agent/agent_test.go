@@ -547,3 +547,30 @@ func TestAReplacedFileIsWholeAndKeepsNoLeftover(t *testing.T) {
 	fi, _ := os.Stat(p)
 	eq(t, []any{fi.Mode().Perm(), exists(p + ".new")}, []any{os.FileMode(0o600), false})
 }
+
+// An unsigned answer over plain HTTP may come from anyone on the network.
+func TestCommandsNeedTheMonitorsSignature(t *testing.T) {
+	eq(t, sign("key", 5, []byte("sig\n{}")), "e11aeec74524777abb9bfa5f173a898cf1a11530cec2042159f947895e26ec75") // as in crates/nyx-proto
+	body := []byte(`{"interval_s":15,"commands":[{"id":"1","action":{"type":"check_updates"}}]}`)
+	for _, c := range []struct {
+		name, key string
+		commands  int
+		refused   bool
+	}{{"signed", "k", 1, false}, {"unsigned", "", 0, false}, {"forged", "other", 0, true}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "POST" {
+				http.Error(w, "no socket", 404)
+				return
+			}
+			if c.key != "" {
+				w.Header().Set("x-nyx-reply-sig", sign(c.key, number(r.Header.Get("x-nyx-ts")), slices.Concat([]byte(r.Header.Get("x-nyx-sig")+"\n"), body)))
+			}
+			w.Write(body)
+		}))
+		r, err := newLink(nil).report(&Config{url: srv.URL, token: "t", key: "k"}, full())
+		if len(r.Commands) != c.commands || (err != nil) != c.refused {
+			t.Error(c.name, r, err)
+		}
+		srv.Close()
+	}
+}

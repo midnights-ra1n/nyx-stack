@@ -16,11 +16,14 @@ as that site's user.
 
 - Each request is signed with HMAC-SHA256 using the host's key, and timestamped.
   Requests older than five minutes are refused. The key itself is never sent.
+- The monitor signs its answers with the same key, over the request they answer. Over plain
+  HTTP an agent takes no command from an answer without that signature, and refuses one
+  whose signature is wrong.
 - A UPS can shut hosts down, when an administrator asks for it: see
   [what starts it](integrations.md#shut-down-hosts-before-the-battery-is-empty). Readings in clear
   text can be faked by someone on the network, so prefer an encrypted UPS for that.
 - Agent updates are signed the same way, and verified before replacing the binary.
-- **Use HTTPS.** Signing protects integrity, but over plain HTTP metrics and the
+- **Use HTTPS.** Signing protects integrity both ways, but over plain HTTP metrics and the
   install line's token and key can be read on the network.
 
 ## Cloudflare relay
@@ -37,6 +40,8 @@ edge probes. The full list of what it can and cannot see, and the limits, are in
 - Accounts are PocketBase users, with hashed passwords and login rate limiting.
 - Sessions are signed `HttpOnly`, `SameSite=Strict` cookies, marked `Secure` with an
   HTTPS public URL.
+- A change sent by another site, or by another app of the same domain, is refused even with
+  the cookie. Browsers only say where a request comes from on HTTPS pages.
 - The UI sends a strict Content Security Policy and loads nothing from third parties.
   Fonts, icons and scripts are all served by Nyx.
 
@@ -133,8 +138,9 @@ with every request. Packages generate a long password, and with Docker you set i
 ## Changing a password
 
 **Settings, Security, Account** asks for the current password, and failures are rate
-limited like logins. Sessions are signed cookies with no list on the server, so other
-browsers stay signed in until their cookie expires, at most 7 days later.
+limited like logins. Every other browser of the account is signed out, at once on this server
+and within 30 seconds on the other one of a shared database. The same goes for an account whose
+password an administrator replaces. API tokens stay until they are revoked.
 
 ## Secrets at rest
 

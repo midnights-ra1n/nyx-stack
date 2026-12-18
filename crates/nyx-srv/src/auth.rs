@@ -65,6 +65,23 @@ const READ_ONLY: &str = "this account can only read";
 pub struct Account {
     pub email: String,
     pub viewer: bool,
+    /// Sessions opened before this are over: the password changed since.
+    since: u64,
+}
+
+/// `{user: epoch}` in the settings: when each account's password last changed.
+const SESSIONS_SINCE: &str = "sessions_since";
+
+/// Signs an account out everywhere, for a new password. Entries older than a session can last
+/// no longer matter.
+async fn end_sessions(core: &Core, uid: &str) -> anyhow::Result<()> {
+    let now = now();
+    let mut all = core.pb.setting(SESSIONS_SINCE).await?.and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    all.retain(|_, t| t.as_u64().is_some_and(|t| t + SESSION_S > now));
+    all.insert(uid.into(), now.into());
+    core.pb.set_setting(SESSIONS_SINCE, &Value::Object(all)).await?;
+    core.accounts.lock().unwrap().0.remove(uid);
+    Ok(())
 }
 
 /// Accounts lately seen, so that a page with twenty requests asks the database once.
@@ -78,7 +95,8 @@ pub async fn account(core: &Core, uid: &str) -> anyhow::Result<Option<Account>> 
     }
     let row = core.pb.first("users", &format!("id = {}", crate::pb_quote(uid))).await?;
     // Any role but the two known ones only reads.
-    let found = row.map(|r| Account { email: r["email"].as_str().unwrap_or_default().into(), viewer: !matches!(r["role"].as_str(), None | Some("" | "admin")) });
+    let since = core.pb.setting(SESSIONS_SINCE).await?.map_or(0, |v| v[uid].as_u64().unwrap_or(0));
+    let found = row.map(|r| Account { email: r["email"].as_str().unwrap_or_default().into(), viewer: !matches!(r["role"].as_str(), None | Some("" | "admin")), since });
     let mut seen = core.accounts.lock().unwrap();
     seen.0.retain(|_, (_, t)| t.elapsed() < ACCOUNT_TTL);
     seen.0.insert(uid.into(), (found.clone(), Instant::now()));
@@ -89,15 +107,37 @@ fn reads(method: &Method, path: &str) -> bool {
     matches!(*method, Method::GET | Method::HEAD) || (*method == Method::POST && READS_BY_POST.contains(&path))
 }
 
+/// The account of a session cookie that is still good.
+async fn cookie_account(core: &Core, headers: &HeaderMap) -> anyhow::Result<Option<(String, Account)>> {
+    let Some((uid, opened)) = cookie_value(headers, &cookie_name(&core.secret)).and_then(|v| decode(&core.secret, v, now())) else { return Ok(None) };
+    Ok(account(core, &uid).await?.filter(|a| opened >= a.since).map(|a| (uid, a)))
+}
+
+/// Whether the browser says another site or another app of the same domain sent this. Our
+/// cookie is `SameSite=Strict`, which lets `other.home.lan` act on `nyx.home.lan`, and other
+/// ports of one address. Browsers only send the header to HTTPS addresses and to localhost.
+fn foreign(method: &Method, headers: &HeaderMap) -> bool {
+    !matches!(*method, Method::GET | Method::HEAD) && headers.get("sec-fetch-site").is_some_and(|v| v == "cross-site" || v == "same-site")
+}
+
 /// Who a request comes from and whether they may only read, before any check of the latter.
 async fn identify(parts: &Parts) -> Result<Session, ApiError> {
     let core = parts.extensions.get::<Arc<Core>>().ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "core missing"))?;
     let signed_out = || ApiError::new(StatusCode::UNAUTHORIZED, "login required");
-    let (uid, via) = match crate::tokens::bearer(&parts.headers) {
-        Some(token) => (crate::tokens::check(core, token, &parts.method).await?, Via::Token),
-        None => (cookie_value(&parts.headers, &cookie_name(&core.secret)).and_then(|v| decode(&core.secret, v, now())).ok_or_else(signed_out)?, Via::Cookie),
+    let (uid, account, via) = match crate::tokens::bearer(&parts.headers) {
+        Some(token) => {
+            let uid = crate::tokens::check(core, token, &parts.method).await?;
+            let account = account(core, &uid).await?.ok_or_else(signed_out)?;
+            (uid, account, Via::Token)
+        }
+        None => {
+            if foreign(&parts.method, &parts.headers) {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "this request came from another site"));
+            }
+            let (uid, account) = cookie_account(core, &parts.headers).await?.ok_or_else(signed_out)?;
+            (uid, account, Via::Cookie)
+        }
     };
-    let account = account(core, &uid).await?.ok_or_else(signed_out)?;
     if let Some(trail) = parts.extensions.get::<audit::Trail>() {
         trail.who(&uid, via);
     }
@@ -131,10 +171,11 @@ fn encode(secret: &str, uid: &str, exp: u64) -> String {
     format!("{uid}.{exp}.{}", sign(secret, exp, uid.as_bytes()))
 }
 
-fn decode(secret: &str, value: &str, now: u64) -> Option<String> {
+/// The user id and when the session was opened.
+fn decode(secret: &str, value: &str, now: u64) -> Option<(String, u64)> {
     let mut p = value.splitn(3, '.');
     let (uid, exp, sig) = (p.next()?, p.next()?.parse::<u64>().ok()?, p.next()?);
-    (exp > now && verify(secret, exp, uid.as_bytes(), sig)).then(|| uid.to_string())
+    (exp > now && verify(secret, exp, uid.as_bytes(), sig)).then(|| (uid.to_string(), exp.saturating_sub(SESSION_S)))
 }
 
 /// Named after this install's secret: browsers share cookies between ports of one host, so a
@@ -192,14 +233,19 @@ fn logged_in(core: &Core, headers: &HeaderMap, user: &Value) -> Response {
 pub struct Limiter(HashMap<String, (u32, Instant)>);
 
 impl Limiter {
-    fn blocked(&mut self, id: &str) -> bool {
+    /// Counts an attempt before it is checked, so that many sent at once all count. False
+    /// when there were too many.
+    fn attempt(&mut self, id: &str) -> bool {
         self.0.retain(|_, (_, t)| t.elapsed() < LOCKOUT);
-        self.0.get(id).is_some_and(|(n, _)| *n >= MAX_FAILS)
+        let e = self.0.entry(id.to_lowercase()).or_insert((0, Instant::now()));
+        if e.0 >= MAX_FAILS {
+            return false;
+        }
+        *e = (e.0 + 1, Instant::now());
+        true
     }
-    fn fail(&mut self, id: &str) {
-        let e = self.0.entry(id.to_string()).or_insert((0, Instant::now()));
-        e.0 += 1;
-        e.1 = Instant::now();
+    fn succeeded(&mut self, id: &str) {
+        self.0.remove(&id.to_lowercase());
     }
 }
 
@@ -214,11 +260,7 @@ async fn has_users(core: &Core) -> anyhow::Result<bool> {
 }
 
 async fn status(State(core): State<Arc<Core>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
-    let uid = cookie_value(&headers, &cookie_name(&core.secret)).and_then(|v| decode(&core.secret, v, now()));
-    let me = match &uid {
-        Some(uid) => account(&core, uid).await?,
-        None => None,
-    };
+    let me = cookie_account(&core, &headers).await?.map(|(_, a)| a);
     let admin = me.as_ref().is_some_and(|a| !a.viewer);
     Ok(Json(json!({
         "needs_setup": !has_users(&core).await?,
@@ -272,16 +314,16 @@ async fn setup(State(core): State<Arc<Core>>, req: Request) -> ApiResult<Respons
 }
 
 async fn login(State(core): State<Arc<Core>>, headers: HeaderMap, Json(c): Json<Credentials>) -> ApiResult<Response> {
-    if core.limiter.lock().unwrap().blocked(&c.email) {
+    if !core.limiter.lock().unwrap().attempt(&c.email) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many attempts, wait a minute"));
     }
     match core.pb.user_login(&c.email, &c.password).await {
         Ok(user) => {
+            core.limiter.lock().unwrap().succeeded(&c.email);
             audit::write(&core, &c.email, "web", "login", "", "password").await;
             Ok(logged_in(&core, &headers, &user))
         }
         Err(_) => {
-            core.limiter.lock().unwrap().fail(&c.email);
             // Only for an account that exists: made-up ones would let anyone fill the log.
             if core.pb.first("users", &format!("email = {}", crate::pb_quote(&c.email))).await.is_ok_and(|u| u.is_some()) {
                 audit::write(&core, &c.email, "web", "login failed", "", "").await;
@@ -301,23 +343,23 @@ struct PasswordChange {
     password: String,
 }
 
-/// shortcut: sessions are stateless, so other browsers stay signed in until their
-/// cookie expires. Upgrade to a per-user session epoch if that ever matters.
-async fn change_password(session: Me, State(core): State<Arc<Core>>, Json(b): Json<PasswordChange>) -> ApiResult<Json<Value>> {
+/// Signs out every other browser of the account; this one gets a new session.
+async fn change_password(session: Me, State(core): State<Arc<Core>>, headers: HeaderMap, Json(b): Json<PasswordChange>) -> ApiResult<Response> {
     if b.password.len() < 10 {
         return Err(ApiError::bad_request("password must be at least 10 characters"));
     }
-    if core.limiter.lock().unwrap().blocked(&session.0) {
+    if !core.limiter.lock().unwrap().attempt(&session.0) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many attempts, wait a minute"));
     }
     let user = core.pb.get("users", &session.0).await?;
     // 400, not 401: the session is fine, and the UI treats 401 as being signed out.
     if core.pb.user_login(user["email"].as_str().unwrap_or_default(), &b.current).await.is_err() {
-        core.limiter.lock().unwrap().fail(&session.0);
         return Err(ApiError::bad_request("the current password is wrong"));
     }
     core.pb.update("users", &session.0, &json!({"password": b.password, "passwordConfirm": b.password})).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
-    Ok(Json(Value::Null))
+    core.limiter.lock().unwrap().succeeded(&session.0);
+    end_sessions(&core, &session.0).await?;
+    Ok(([(header::SET_COOKIE, session_cookie(&core, &headers, &session.0))], Json(Value::Null)).into_response())
 }
 
 // Accounts ---------------------------------------------------------------------
@@ -375,6 +417,9 @@ async fn update_account(Person(me): Person, State(core): State<Arc<Core>>, Path(
     }
     let user = core.pb.update("users", &id, &Value::Object(body)).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     core.accounts.lock().unwrap().0.remove(&id);
+    if b.password.is_some() {
+        end_sessions(&core, &id).await?;
+    }
     trail.note(user["email"].as_str().unwrap_or_default(), b.role.unwrap_or_else(|| "new password".into()));
     Ok(Json(Value::Null))
 }
@@ -551,7 +596,8 @@ mod tests {
     #[test]
     fn session_round_trip_and_tamper_detection() {
         let v = encode("s", "user1", 1000);
-        assert_eq!(decode("s", &v, 999).as_deref(), Some("user1"));
+        assert_eq!(decode("s", &v, 999), Some(("user1".into(), 0)));
+        assert_eq!(decode("s", &encode("s", "u", SESSION_S + 50), 60).unwrap().1, 50, "when it was opened");
         assert_eq!(decode("s", &v, 1000), None, "expired");
         assert_eq!(decode("other", &v, 999), None, "wrong secret");
         assert_eq!(decode("s", &v.replace("user1", "admin"), 999), None, "forged user");
@@ -582,8 +628,18 @@ mod tests {
     #[test]
     fn limiter_blocks_after_repeated_failures() {
         let mut l = Limiter::default();
-        (0..MAX_FAILS).for_each(|_| l.fail("a"));
-        assert!(l.blocked("a") && !l.blocked("b"));
+        assert!((0..MAX_FAILS).all(|_| l.attempt("a@b")));
+        assert!(!l.attempt("a@b") && !l.attempt("A@B") && l.attempt("c"));
+        l.succeeded("A@b");
+        assert!(l.attempt("a@b"));
+    }
+
+    #[test]
+    fn another_app_of_the_domain_cannot_act_with_the_cookie() {
+        let from = |site: &str| HeaderMap::from_iter([("sec-fetch-site".parse().unwrap(), site.parse().unwrap())]);
+        assert!(foreign(&Method::POST, &from("same-site")) && foreign(&Method::DELETE, &from("cross-site")));
+        assert!(!foreign(&Method::POST, &from("same-origin")) && !foreign(&Method::POST, &from("none")) && !foreign(&Method::POST, &HeaderMap::new()));
+        assert!(!foreign(&Method::GET, &from("cross-site")), "a link to a page still opens");
     }
 
     /// As saved by webauthn-rs 0.5: a change of format would lock people out of their account,
