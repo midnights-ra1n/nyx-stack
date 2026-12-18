@@ -26,7 +26,7 @@ What users notice in each stable release. Files and betas are on the
   commands and the monitor stay the same, and agents update by themselves. On a
   test server with 195 services, the agent and systemd together went from 930 to 316 ms of
   CPU per minute. The agent takes about 7 MB of memory instead of 1, and 8 MB on disk
-  instead of 1.4.
+  instead of 1.4. Agents in Rust move to it by themselves, with the same service and settings.
 
 ### Added
 

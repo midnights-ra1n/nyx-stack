@@ -31,10 +31,12 @@ import (
 // the same calls go over HTTPS, and the socket is tried again 10 minutes later.
 
 const (
-	callTimeout  = 60 * time.Second
-	httpsFor     = 10 * time.Minute
-	firstBackoff = 5 * time.Second
-	maxBackoff   = 5 * time.Minute
+	callTimeout = 60 * time.Second
+	// The agent itself, about 8 MB: a minute asks for more than a slow uplink gives.
+	binaryTimeout = 10 * time.Minute
+	httpsFor      = 10 * time.Minute
+	firstBackoff  = 5 * time.Second
+	maxBackoff    = 5 * time.Minute
 	// Below the idle timeouts of common reverse proxies: 60 s for nginx, 100 s for Cloudflare.
 	keepalive = 25 * time.Second
 	// Nothing heard for this long, though both ends ping: the connection is dead.
@@ -430,7 +432,11 @@ func (l *link) overHTTPS(cfg *Config, method, path string, headers [][2]string, 
 	for _, h := range headers {
 		req.Header.Set(h[0], h[1])
 	}
-	res, err := l.http.Do(req)
+	client := *l.http
+	if limit == binaryLimit {
+		client.Timeout = binaryTimeout
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, nil, err
 	}

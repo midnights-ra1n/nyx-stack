@@ -75,6 +75,31 @@ cost() {
   echo "nyx-agent $1: $((($(systemctl show -P CPUUsageNSec nyx-agent) - used) / 1000000)) ms of CPU and $((($(ticks) - one - idle) * 10)) ms more for systemd over a minute, $(($(systemctl show -P MemoryCurrent nyx-agent) / 1024)) kB, $(systemctl list-units --type=service --all --no-legend | wc -l) services"
 }
 cost "$(nyx-agent version)" | tee -a "$SITE/memory"
+
+# An agent in Rust, the last one released, moves to the one in Go by the monitor's order: same
+# unit, same settings. Every host installed up to 1.5.2 goes through this once.
+jar="$SITE/jar"
+api() { curl -fsS -b "$jar" -c "$jar" -H 'content-type: application/json' "$@"; }
+api -d '{"email":"ci@example.com","password":"install-test-1234"}' http://127.0.0.1:8081/api/auth/setup >/dev/null
+host="$(api -d '{"name":"from-rust","kind":"vm"}' http://127.0.0.1:8081/api/hosts)"
+of() { printf '%s' "$host" | python3 -c "import json, sys; print(json.load(sys.stdin)['$1'])"; }
+curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/download/v1.5.2/nyx-agent-linux-x86_64 -o "$SITE/rust-agent"
+systemctl stop nyx-agent
+install -m 755 "$SITE/rust-agent" /usr/bin/nyx-agent
+nyx-agent configure --url http://127.0.0.1:8081 --token "$(of token)" --key "$(of key)" --kind vm
+conf="$(sha256sum /etc/nyx/agent.conf)"
+systemctl start nyx-agent
+seen() { api http://127.0.0.1:8081/api/hosts | python3 -c "import json, sys; h = next(h for h in json.load(sys.stdin) if h['id'] == '$(of id)'); sys.exit(h['status'] == 'off')"; }
+i=0; until seen; do i=$((i + 1)); [ "$i" -lt 30 ]; sleep 2; done
+api -d '{"action":"update_agent"}' "http://127.0.0.1:8081/api/hosts/$(of id)/command"
+i=0; until cmp -s /usr/bin/nyx-agent /usr/share/nyx/agents/nyx-agent-linux-x86_64; do i=$((i + 1)); [ "$i" -lt 60 ]; sleep 2; done
+sleep 30 # the old one leaves, systemd waits 10 s and starts the new one
+systemctl is-active nyx-agent
+[ "$(readlink "/proc/$(systemctl show -P MainPID nyx-agent)/exe")" = /usr/bin/nyx-agent ]
+[ "$(sha256sum /etc/nyx/agent.conf)" = "$conf" ]
+seen
+api http://127.0.0.1:8081/api/results | grep 'agent binary replaced'
+
 nyx-agent uninstall
 no systemctl is-active nyx-agent
 [ ! -e /etc/nyx/agent.conf ] && [ -e /etc/nyx/monitor.env ]

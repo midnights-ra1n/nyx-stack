@@ -591,6 +591,13 @@ the page, while the updates themselves go on.
 The agent never contacts GitHub. It takes the binary its monitor ships, which keeps its
 version in step with the server.
 
+Agents up to 1.5.2 were written in Rust. They move to the one in Go by themselves, with the
+same daily update or **Update agent**: same service, same settings, nothing to reinstall. The CI
+plays this move on each commit, from the released 1.5.2. The download goes from 1.4 to about
+8 MB, and those older agents give it one minute: on a link to the monitor slower than about
+1.2 Mbit/s the update fails, the old agent keeps running, and the `curl` line of **Add host**
+does the move by hand. Newer agents give it ten minutes, and try a new binary before keeping it.
+
 For beta agents with a stable monitor, tick **Use beta agents** in **Settings, Monitoring**.
 This applies to every agent of the monitor. The monitor then checks GitHub once an hour,
 fetches the newest release's agents to its data folder, checks them against `SHA256SUMS`,
