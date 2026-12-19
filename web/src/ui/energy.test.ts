@@ -50,5 +50,7 @@ describe("the cost of a draw typed in watts", () => {
     const c = of(cfg, 0.7)
     expect(c.hour.cost).toBeCloseTo(0.07)
     expect(c.day.cost).toBeCloseTo(2.4 * 0.2)
+    const red = steadyCost(100, cfg, 0.7, "RED").find((s) => s.span === "day")!
+    expect(red.cost, "a day whose colour is known takes its prices").toBeCloseTo(2.4 * cfg.red)
   })
 })

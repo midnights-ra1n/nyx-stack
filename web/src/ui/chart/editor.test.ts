@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Dataset } from "./data"
-import { niceTicks } from "./draw"
+import { niceTicks } from "../time-chart"
 import { freshChart, retype } from "./editor"
 
 const ds: Dataset = { id: "metrics", label: "Metrics", fields: [{ key: "t", label: "Time", kind: "date" }, { key: "host", label: "Host", kind: "text" }, { key: "cpu", label: "CPU", kind: "number" }], load: async () => [] }

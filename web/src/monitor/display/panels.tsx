@@ -1,6 +1,7 @@
 import { ChevronRightIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
 import { createContext, useContext, useEffect, useRef, useState } from "react"
-import { BarGauge, ChartHover, Empty, Status } from "../../ui/components"
+import { BarGauge, Empty, Status } from "../../ui/components"
+import { TimeSeries } from "../../ui/time-chart"
 import { fmt, type Level, levelBg, levelSoft, levelText } from "../../ui/lib"
 import { LiveMap } from "../map"
 import { PipelineView } from "../../ui/pipelines"
@@ -223,31 +224,19 @@ function NextDns({ data }: { data: any }) {
 }
 
 function Chart({ data }: { data: any }) {
-  const series = (data?.series ?? []).filter((s: any) => s.values.length > 1)
-  const all = series.flatMap((s: any) => s.values)
-  if (!all.length) return <div className="flex h-full items-center justify-center text-fg3">{t("Not enough data yet")}</div>
-  const W = 600, H = 200
-  const t0 = Math.min(...all.map((p: any) => p.t)), t1 = Math.max(...all.map((p: any) => p.t))
-  const top = data.unit === "%" ? 100 : Math.max(...all.map((p: any) => p.v)) * 1.15 || 1
-  const x = (t: number) => ((t - t0) / (t1 - t0 || 1)) * W
-  const y = (v: number) => H - (Math.min(v, top) / top) * H
+  const box = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(160)
+  useEffect(() => {
+    if (!box.current) return
+    const ro = new ResizeObserver(([e]) => setHeight(Math.floor(e.contentRect.height)))
+    ro.observe(box.current)
+    return () => ro.disconnect()
+  }, [])
+  const series = (data?.series ?? []).filter((s: any) => s.values.length > 1).map((s: any, i: number) => ({ ...s, color: COLORS[i % COLORS.length] }))
+  if (!series.length) return <div className="flex h-full items-center justify-center text-fg3">{t("Not enough data yet")}</div>
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1">
-      <div className="grid min-h-0 flex-1 grid-cols-[auto_1fr] gap-2">
-        <div className="flex flex-col justify-between text-right text-xs text-fg3" aria-hidden><span>{top.toFixed(0)}</span><span>0</span></div>
-        <div className="relative min-h-0">
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-full min-h-0 w-full" role="img" aria-label={`Chart of ${series.map((s: any) => s.name).join(", ")}`}>
-            {[0, 0.5, 1].map((f) => <line key={f} x1="0" x2={W} y1={f * H} y2={f * H} stroke="var(--color-line)" vectorEffect="non-scaling-stroke" />)}
-            {series.map((s: any, i: number) => (
-              <path key={s.name} d={s.values.map((p: any, n: number) => `${n ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join(" ")} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-            ))}
-          </svg>
-          <ChartHover series={series} top={top} unit={` ${data.unit}`} colors={series.map((_: any, i: number) => COLORS[i % COLORS.length])} />
-        </div>
-      </div>
-      <ul className="flex max-h-10 flex-wrap gap-x-4 overflow-hidden text-xs text-fg2">
-        {series.map((s: any, i: number) => <li key={s.name} className="whitespace-nowrap"><span className="mr-1.5 inline-block h-0.5 w-3 align-middle" style={{ background: COLORS[i % COLORS.length] }} />{s.name} <span className="font-medium text-fg">{s.values[s.values.length - 1].v.toFixed(data.unit === "%" ? 0 : 1)} {data.unit}</span></li>)}
-      </ul>
+    <div ref={box} className="h-full min-h-0 overflow-hidden">
+      <TimeSeries compact series={series} max={data.unit === "%" ? 100 : undefined} unit={` ${data.unit}`} fill={series.length === 1} height={Math.max(80, height - (series.length > 3 ? 44 : 24))} />
     </div>
   )
 }

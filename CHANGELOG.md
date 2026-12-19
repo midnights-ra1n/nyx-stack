@@ -12,7 +12,14 @@ What users notice in each stable release. Files and betas are on the
   disks, CPU taken by the hypervisor, inodes, network, GPU, load over 1, 5 and 15 minutes, and
   battery. They are off until you turn them on, and your settings stay.
 - **Electricity cost calculator**, on the power and costs pages: type watts and read the cost
-  live, per hour, day, week, month and year, at your contract's prices.
+  live, per hour, day, week, month and year, at your contract's prices. With EDF Tempo, it
+  gives the cost on each colour of day, in peak and off-peak hours.
+- **More detailed charts**: point at one to read every value at that instant, on all the charts
+  of the host at once; drag to zoom. Axes fit the values, times fall on round hours, silences
+  stay gaps, and alert levels are drawn.
+- **More history per host**, as in Beszel: load average, swap, disk traffic, CPU waiting, each
+  temperature sensor, TCP connections, graphics cards, battery, and the CPU and memory of each
+  container. The host's page also names its processor.
 - **Alert thresholds**: CPU, memory, swap, disk space and temperature each have their own
   warning and critical level, for all hosts and for one host, in a single table. New defaults
   raise fewer needless alerts (85/95 % for CPU and memory, 80/90 % for disks, instead of

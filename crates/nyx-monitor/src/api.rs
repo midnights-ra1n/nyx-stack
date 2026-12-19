@@ -143,6 +143,8 @@ pub fn host_json(app: &App, id: &str) -> Option<Value> {
         v["truenas"] = json!(l.truenas);
         v["load"] = json!(l.report.load);
         v["cpus"] = json!(l.report.cpus);
+        v["cpu_model"] = json!(l.report.cpu_model);
+        v["sensors"] = json!(l.report.sensors);
         v["nics"] = json!(l.report.nics);
         v["disk_io"] = json!(l.report.disk_io);
         v["containers"] = l.containers.iter().map(|c| { let mut j = json!(c); j["outdated"] = json!(st.images.outdated(c)); j }).collect();
@@ -542,6 +544,43 @@ async fn rollups(app: &App, id: &str, since: chrono::DateTime<Utc>, until: Optio
     Ok(points)
 }
 
+#[derive(Deserialize)]
+struct RangeQuery { range: Option<String> }
+
+/// The history of what a host reports besides its main figures, by key: `{"load1": [[t, v]]}`.
+/// As [`host_series`], the last hour comes from RAM and the rest from the rollups.
+async fn host_details(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<RangeQuery>) -> ApiResult<Json<Value>> {
+    let range = q.range.as_deref().unwrap_or("1h");
+    let since = Utc::now() - Duration::hours(range_hours(range)?);
+    let mut ram: Vec<(String, i64, f32)> = vec![];
+    {
+        let st = app.lock();
+        let h = st.hosts.get(&id).ok_or_else(ApiError::not_found)?;
+        if let Some(l) = h.live.as_ref().filter(|_| range == "1h") {
+            ram.extend(l.details.since(since.timestamp()).map(|(k, t, v)| (k.clone(), t, v)));
+        }
+    }
+    let first = ram.iter().map(|(_, t, _)| *t).min().unwrap_or(i64::MAX);
+    let mut rows = vec![];
+    if first - since.timestamp() > 300 {
+        let mut filter = format!("t >= {} && host = {}", pb_quote(&pb_date(since)), pb_quote(&id));
+        if let Some(until) = chrono::DateTime::from_timestamp(first, 0) {
+            filter += &format!(" && t < {}", pb_quote(&pb_date(until)));
+        }
+        app.core.pb.each("rollups", &filter, "t", "t,values", |r| rows.extend(rollup_time(&r).map(|t| json!([t, r["values"]])))).await?;
+    }
+    let mut out: std::collections::BTreeMap<String, Vec<Value>> = Default::default();
+    for row in thin(rows) {
+        for (k, v) in row[1].as_object().into_iter().flatten() {
+            out.entry(k.clone()).or_default().push(json!([row[0], v]));
+        }
+    }
+    for (k, t, v) in ram {
+        out.entry(k).or_default().push(json!([t, v]));
+    }
+    Ok(Json(json!(out)))
+}
+
 pub fn range_hours(range: &str) -> ApiResult<i64> {
     match range {
         "1h" => Ok(1),
@@ -753,6 +792,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/hosts/update-all", post(update_all))
         .route("/api/updates", get(updates))
         .route("/api/hosts/{id}", get(host).patch(patch_host).delete(delete_host))
+        .route("/api/hosts/{id}/details", get(host_details))
         .route("/api/hosts/{id}/install", get(install_line))
         .route("/api/hosts/{id}/command", post(command))
         .route("/api/results", get(results))

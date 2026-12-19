@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isOverdue, newerThan, samplesAt, sortRows } from "./lib"
+import { isOverdue, newerThan, sortRows } from "./lib"
 
 describe("newerThan", () => {
   it("compares release numbers, a beta counting as its release", () => {
@@ -30,12 +30,5 @@ describe("isOverdue", () => {
     expect(isOverdue("2020-01-01 00:00:00.000Z")).toBe(true)
     expect(isOverdue(new Date(Date.now() + 864e5 * 2).toISOString())).toBe(false)
     expect(isOverdue("")).toBe(false)
-  })
-})
-
-describe("samplesAt", () => {
-  it("snaps each series to its own nearest sample", () => {
-    const series = [{ values: [{ t: 0, v: 1 }, { t: 10, v: 2 }] }, { values: [{ t: 4, v: 3 }] }]
-    expect(samplesAt(series, 7).map((s) => s.point.v)).toEqual([2, 3])
   })
 })

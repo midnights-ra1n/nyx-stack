@@ -202,9 +202,19 @@ host it runs on, uptime, last report, system), then gives its figures as small t
 temperature, containers, traffic received and sent, and the agent version, in amber when a
 newer agent exists. Then come the history charts, each a panel of its own with a line on
 what it shows: **CPU**, **Memory**, the fullest **Disk**, **Bandwidth** (received and sent)
-and **Temperature**, over the period picked at the top. As separate panels they fill both
-columns, and each can be moved or hidden on its own. Hosts without a sensor say so instead of drawing a flat
-line.
+and **Temperature** (each sensor), over the period picked at the top. Depending on what the
+host reports, there are also its **Load average**, **Disk traffic**, **CPU waiting** (for the
+disks, or taken by the hypervisor), **Graphics card load** and **Battery**, its **TCP
+connections** under *Network*, and the **CPU** and **Memory per container** under *Services*,
+stacked. Containers go back 7 days, the rest as far as the history you keep. As separate
+panels they fill both columns, and each can be moved or hidden on its own; on a page you have
+arranged, new ones wait among the hidden panels of **Customize**. Hosts without a sensor say
+so instead of drawing a flat line. Sensors and TCP connections need an agent newer than 1.5.3.
+
+Point at a chart to read every value at that instant: the other charts of the host show the
+same one. The arrow keys move it, dragging zooms on a period, and a double-click or **Reset
+zoom** comes back. Dashed lines are the levels that alert, and a gap is a time without a
+report.
 
 ### Services
 
@@ -811,8 +821,11 @@ hide them. Alerts and the **Storage** page always cover every file system.
   06:00, as Tempo counts it. Under the days, each month's kWh and cost.
 - **Cost calculator**: type a power in watts and read what it costs per hour, day, week,
   month and year, with a live cost that counts from the moment you type. Until then it takes
-  what the plugs draw, or 100 W without a plug. With EDF Tempo, the hour takes the price now and the longer periods
-  the average of a year. It needs the prices, not a plug.
+  what the plugs draw, or 100 W without a plug. With EDF Tempo, the hour takes the price
+  now, the day the colour of today, and the longer periods the average of a year; a table then
+  gives the cost of the same power on a blue, a white and a red day, in peak and off-peak
+  hours, with today and tomorrow marked. The colours come from RTE and the prices from the CRE,
+  each on its own once [set up](manager.md#electricity-prices). It needs the prices, not a plug.
 - One row per plug: its draw, voltage and current now, and its kWh and cost today, this
   week and this month, then a **Total** row for all of them. A plug that could not be read
   is named on top, with the reason.

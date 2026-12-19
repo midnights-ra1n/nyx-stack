@@ -27,7 +27,7 @@ and are rebuilt from agents and rollups after a restart.
 | Collection | Purpose | Kept |
 | --- | --- | --- |
 | `hosts` | Enrolled hosts, with their token and key, whether they are kept out of alerts (`muted`, until `muted_until` when it is set) or out of the MCP server's answers (`mcp_hidden`), what they alert on (`alerting`, JSON) and their `tags`, comma-separated | Until deleted |
-| `rollups` | Host averages, every five minutes then every hour | Chosen retention |
+| `rollups` | Host averages, every five minutes then every hour. `values` holds the rest by name: load, disk traffic, each temperature, and each container for the first 7 days | Chosen retention |
 | `alerts` | Open and resolved alerts. Status pages show the last 90 days as incidents | Chosen retention once resolved, and at least 90 days |
 | `probes` | Probe definitions, with SNMP items as JSON, the id of their `category` (empty for none), and whether they are paused (`enabled` false), kept out of alerts (`muted`, `muted_until`) or out of the MCP server's answers (`mcp_hidden`). `keyword` is the text a website must hold, `push_token` the secret of a heartbeat's address, `last_push` its last call | Until deleted |
 | `probe_categories` | Categories of the probe list: `name` and `position` | Until deleted |

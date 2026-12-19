@@ -347,7 +347,7 @@ Caddy and Traefik pass WebSockets on as they are. Agent binary downloads still u
 | Uptime, CPU, RAM, swap, network, disk usage | Each report | In an LXC container, CPU comes from its own cgroup, as a share of the cores it may use: `/proc/stat` there is the host's |
 | Load average, CPUs, traffic per interface | Each report | `/proc/loadavg`, and the interfaces the network totals count |
 | Disk activity | Each report | Bytes read and written per second, and busy time, of each whole disk, from `/proc/diskstats`. None in an LXC container |
-| Temperature | Each report | Highest sensor. None in an LXC container, which would only see its host's |
+| Temperature | Each report | The highest sensor, and each one with its name, single cores left out. None in an LXC container, which would only see its host's |
 | Docker containers | When changed | Through `/var/run/docker.sock`, skipped if absent. CPU and memory come from the containers' cgroups, or from Docker where these cannot be read. With the digest of each image, to tell when it has a newer version |
 | systemd services | Once a minute, when changed | Every loaded service: state, since when, main PID, memory, CPU share, restarts, start at boot, type, last result and unit file. At most 400 services. See [Services](#services). Skipped without systemd |
 | VPN tunnels | Each report | Interface, type, address and traffic |

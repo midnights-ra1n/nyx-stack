@@ -67,10 +67,10 @@ export function kwhPrice(cfg: any) {
 
 /** Hours in each period a steady draw is priced over: a month is a twelfth of a year. */
 export const SPANS = [["hour", 1], ["day", 24], ["week", 168], ["month", 730], ["year", 8760]] as const
-/** The kWh and the cost of `watts` drawn without a pause: the hour at the price now, the longer periods at the average one. */
-export const steadyCost = (watts: number, cfg: any, nowPrice: number) => SPANS.map(([span, hours]) => {
+/** The kWh and the cost of `watts` drawn without a pause: the hour at the price now, the day at its Tempo colour when known, the longer periods at the average price. */
+export const steadyCost = (watts: number, cfg: any, nowPrice: number, colour?: string) => SPANS.map(([span, hours]) => {
   const kwh = (watts / 1000) * hours
-  return { span, kwh, cost: kwh * (span === "hour" ? nowPrice : kwhPrice(cfg)) }
+  return { span, kwh, cost: kwh * (span === "hour" ? nowPrice : span === "day" && cfg?.tempo && colour ? tempoDayPrice(cfg, colour) : kwhPrice(cfg)) }
 })
 
 export interface EnergyDay { day: string; hp: number; hc: number }

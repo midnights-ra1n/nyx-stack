@@ -490,6 +490,7 @@ pub struct Live {
     pub truenas: Option<nyx_proto::TrueNas>,
     pub logs: VecDeque<String>,
     pub series: VecDeque<Point>,
+    pub details: Details,
     /// The figures an alert averages, by its key, for as long as it needs and no longer.
     recent: HashMap<String, VecDeque<(i64, f32)>>,
     /// The CVEs and severity of each package update seen, kept after it is installed until the
@@ -528,6 +529,86 @@ impl Live {
         let (sum, n) = w.iter().filter(|(t, _)| *t > from).fold((0.0, 0), |(s, n), (_, v)| (s + v, n + 1));
         (n > 0).then(|| sum / n as f32)
     }
+}
+
+/// Containers and sensors a host keeps the history of, at most.
+const MAX_TRACKED: usize = 40;
+/// The memory of the last hour holds one value a minute of each detail.
+const DETAIL_S: i64 = 55;
+/// Names come from the host. One that made up new ones all the time would grow its row past
+/// what PocketBase takes, and the batch holds the rows of every host.
+const MAX_DETAILS: usize = 400;
+const MAX_DETAIL_NAME: usize = 100;
+
+/// What a host reports besides a [`Point`], by key: `load1`, `read`, `temp:<sensor>`,
+/// `ctcpu:<container>`… The last hour in memory, the rest in the `values` of its rollups.
+#[derive(Default)]
+pub struct Details {
+    ring: HashMap<String, VecDeque<(i64, f32)>>,
+    acc: HashMap<String, (f64, u32)>,
+    last: i64,
+}
+
+impl Details {
+    fn add(&mut self, values: Vec<(String, f32)>, now: i64) {
+        let keep = now - self.last >= DETAIL_S;
+        for (mut k, v) in values {
+            if !v.is_finite() { continue }
+            if let Some((cut, _)) = k.char_indices().nth(MAX_DETAIL_NAME) { k.truncate(cut); }
+            if self.acc.len() >= MAX_DETAILS && !self.acc.contains_key(&k) { continue }
+            if keep { self.ring.entry(k.clone()).or_default().push_back((now, v)); }
+            let a = self.acc.entry(k).or_default();
+            *a = (a.0 + v as f64, a.1 + 1);
+        }
+        if keep {
+            self.last = now;
+            self.ring.retain(|_, r| {
+                while r.front().is_some_and(|(t, _)| now - t > 3600) { r.pop_front(); }
+                !r.is_empty()
+            });
+        }
+    }
+
+    /// The averages since the last call, for a rollup.
+    fn take(&mut self) -> Value {
+        self.acc.drain().map(|(k, (sum, n))| (k, json!((sum / n as f64 * 100.0).round() / 100.0))).collect::<serde_json::Map<_, _>>().into()
+    }
+
+    pub fn since(&self, from: i64) -> impl Iterator<Item = (&String, i64, f32)> {
+        self.ring.iter().flat_map(move |(k, r)| r.iter().filter(move |(t, _)| *t >= from).map(move |(t, v)| (k, *t, *v)))
+    }
+}
+
+fn details(live: &Live) -> Vec<(String, f32)> {
+    let r = &live.report;
+    let mut out: Vec<(String, f32)> = vec![];
+    let mut add = |k: &str, v: f32| out.push((k.into(), v));
+    if r.swap_total > 0 { add("swap", pct(r.swap_used, r.swap_total)); }
+    if r.cpus > 0 {
+        for (k, v) in ["load1", "load5", "load15"].into_iter().zip(r.load) { add(k, v); }
+        if r.kind != HostKind::Lxc {
+            add("iowait", r.iowait_pct);
+            add("steal", r.steal_pct);
+        }
+    }
+    if !r.disk_io.is_empty() {
+        add("read", r.disk_io.iter().map(|d| d.read_bps).sum::<u64>() as f32);
+        add("write", r.disk_io.iter().map(|d| d.write_bps).sum::<u64>() as f32);
+    }
+    if r.tcp[0] > 0 {
+        add("tcp", r.tcp[0] as f32);
+        add("tcp_closing", r.tcp[1] as f32);
+    }
+    if let Some(b) = r.battery_pct { add("battery", b); }
+    for (i, g) in live.gpus.iter().enumerate() {
+        if let Some(v) = g.load_pct { add(&if i == 0 { format!("gpu:{}", g.name) } else { format!("gpu:{} #{}", g.name, i + 1) }, v); }
+    }
+    for s in r.sensors.iter().take(MAX_TRACKED) { add(&format!("temp:{}", s.name), s.temp_c); }
+    for c in live.containers.iter().filter(|c| c.state == "running").take(MAX_TRACKED) {
+        add(&format!("ctcpu:{}", c.name), c.cpu_pct);
+        add(&format!("ctmem:{}", c.name), c.mem_used as f32);
+    }
+    out
 }
 
 /// The kernel and the libraries every process loads: only a restart puts their fixes to work.
@@ -1214,12 +1295,13 @@ impl App {
             let (mut cpu_sum, mut mem_sum, mut reporting) = (0.0, 0.0, 0.0);
             for h in st.hosts.values_mut() {
                 let Some([cpu, mem, disk, temp, rx, tx]) = h.acc.take() else { continue };
+                let values = h.live.as_mut().map(|l| l.details.take());
                 st.uptime.add(&h.id, today, 1, 1);
                 cpu_sum += cpu;
                 mem_sum += mem;
                 reporting += 1.0;
                 reqs.push(json!({"method": "POST", "url": "/api/collections/rollups/records",
-                    "body": {"host": h.id, "t": t, "cpu": cpu, "mem": mem, "disk": disk, "temp": temp, "rx": rx, "tx": tx}}));
+                    "body": {"host": h.id, "t": t, "cpu": cpu, "mem": mem, "disk": disk, "temp": temp, "rx": rx, "tx": tx, "values": values}}));
                 let seen = chrono::DateTime::from_timestamp(h.last_seen, 0).map(pb_date);
                 reqs.push(json!({"method": "PATCH", "url": format!("/api/collections/hosts/records/{}", h.id), "body": {"last_seen": seen}}));
             }
@@ -1504,6 +1586,8 @@ impl State {
         h.kind = kind.to_string();
         h.ct_autoinstall = r.ct_autoinstall;
         live.report = r;
+        let values = details(live);
+        live.details.add(values, now);
         live.remember(&h.alerting.thresholds(&self.thresholds), now);
         let patch = dirty.then(|| {
             json!({"hostname": h.hostname, "ip": h.ip, "os": h.os, "kernel": h.kernel, "arch": h.arch,
@@ -2159,6 +2243,23 @@ mod tests {
         assert_eq!(at(0.1, 15.0, 1460, &HashMap::new()), [("warn", "pve-01: battery at 15%".into(), "Warning under 20%, critical under 10%.".into())], "a battery alerts when low");
         assert_eq!(at(0.1, 9.0, 1520, &HashMap::new())[0].0, "crit");
         assert_eq!(st.hosts["h1"].live.as_ref().unwrap().recent.len(), 2, "only what alerts is remembered");
+    }
+
+    #[test]
+    fn the_details_of_a_host_keep_an_hour_and_average_for_a_rollup() {
+        let mut st = state();
+        let ct = |cpu| vec![Container { name: "web".into(), state: "running".into(), cpu_pct: cpu, ..Container::default() }, Container { name: "old".into(), state: "exited".into(), ..Container::default() }];
+        for (i, t) in (0..=7200).step_by(15).enumerate() {
+            st.apply("h1", Report { cpus: 2, load: [(i % 2) as f32, 0.0, 0.0], containers: (i == 0).then(|| ct(4.0)), ..report(1.0, 1, 1) }, t + 1_000_000);
+        }
+        let d = &mut st.hosts.get_mut("h1").unwrap().live.as_mut().unwrap().details;
+        assert_eq!(d.since(0).filter(|(k, ..)| *k == "ctcpu:web").count(), 61, "an hour, one a minute");
+        let values = d.take();
+        assert_eq!((values["load1"].as_f64(), values["ctcpu:web"].as_f64(), values.get("ctcpu:old")), (Some(0.5), Some(4.0), None));
+        assert_eq!(d.take(), json!({}));
+        for i in 0..5000 { d.add(vec![(format!("ctcpu:{i}{}", "é".repeat(300)), 1.0)], 2_000_000 + i); }
+        let values = d.take();
+        assert!(values.as_object().unwrap().len() == MAX_DETAILS && values.to_string().len() < 200_000, "a host cannot fill the batch of all");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { Empty, ErrorNote, Mono, Panel, Stat, TimeSeries, Variable } from "./components"
+import { Empty, ErrorNote, Mono, Panel, Stat, Variable } from "./components"
+import { TimeSeries } from "./time-chart"
 import { fmt, useApi } from "./lib"
 import { SettingForm } from "./settings"
 import { t, lang } from "./i18n"
@@ -29,7 +30,7 @@ export function NextDns() {
         <Stat label="Blocked" value={data.blocked.toLocaleString(lang)} level={data.blocked ? "warn" : "ok"} />
         <Stat label="Blocked share" value={fmt.pct(data.total ? (data.blocked / data.total) * 100 : 0)} />
       </div>
-      <TimeSeries max={niceMax(Math.max(0, ...data.series_total))} unit="" series={[
+      <TimeSeries unit="" series={[
         { name: t("Queries"), color: "var(--color-s1)", values: points(data.series_total) },
         { name: t("Blocked"), color: "var(--color-crit)", values: points(data.series_blocked) },
       ]} />

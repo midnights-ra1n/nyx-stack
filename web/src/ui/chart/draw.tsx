@@ -1,9 +1,10 @@
 // Charts drawn in SVG from what `data.ts` computes. No library: nothing leaves the page.
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Empty, Table, Td } from "../components"
 import { lang, t } from "../i18n"
 import { fmt, levelOf, type Level } from "../lib"
 import { navigate } from "../shell"
+import { niceTicks, useWidth } from "../time-chart"
 import { compute, dateOf, formatNum, numOf, OTHER, points, records, tagsOf, toCsv, type Field, type Format, type Point, type Query, type Result, type Row } from "./data"
 
 export type ChartType =
@@ -86,28 +87,6 @@ export function formatter(look: Look, field?: Field, share = false): (v: number 
     ? { maximumFractionDigits: Math.abs(v) < 10 ? 2 : Math.abs(v) < 100 ? 1 : 0 }
     : { minimumFractionDigits: look.decimals, maximumFractionDigits: look.decimals })
   return (v) => (v == null || !Number.isFinite(v) ? "—" : `${look.prefix ?? ""}${formatNum(v, f, n)}${look.suffix ?? ""}`)
-}
-
-/** Round steps covering `lo`–`hi`. */
-export function niceTicks(lo: number, hi: number, count = 5): number[] {
-  if (hi <= lo) hi = lo + 1
-  const raw = (hi - lo) / Math.max(1, count), mag = 10 ** Math.floor(Math.log10(raw)), norm = raw / mag
-  const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag
-  const out: number[] = []
-  for (let v = Math.floor(lo / step) * step; v < hi + step * (1 - 1e-9) && out.length < 50; v += step) out.push(Number(v.toPrecision(12)))
-  return out
-}
-
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(0)
-  useEffect(() => {
-    if (!ref.current) return
-    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)))
-    ro.observe(ref.current)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w] as const
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.max(1, n - 1))}…` : s)

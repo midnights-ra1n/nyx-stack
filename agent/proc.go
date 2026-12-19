@@ -299,11 +299,17 @@ func battery(dir string) *float32 {
 
 // --- temperature ---
 
-// hottest reads every hwmon sensor, or the thermal zones where there are none, as on many ARM
-// boards.
-func hottest() *float32 {
-	var top float32
-	read := func(files []string) {
+// maxSensors a report carries: a server with more of them is read by its hottest one anyway.
+const maxSensors = 20
+
+// coreLabel is one core among many: the package they sit in says enough.
+var coreLabel = regexp.MustCompile(`^Core \d+$`)
+
+// temperatures reads every hwmon sensor, or the thermal zones where there are none, as on many
+// ARM boards: the hottest, and each with its chip and its label.
+func temperatures(sys string) (hottest *float32, all []Sensor) {
+	seen := map[string]int{}
+	read := func(files []string, name func(string) string) {
 		for _, f := range files {
 			// Reading the sensor of a sleeping graphics card would wake it.
 			if readFile(filepath.Join(filepath.Dir(f), "device/power/runtime_status")) == "suspended" {
@@ -311,21 +317,68 @@ func hottest() *float32 {
 			}
 			v, err := strconv.ParseInt(readFile(f), 10, 64)
 			// Above 200 °C is an unplugged sensor.
-			if t := float32(v) / 1000; err == nil && t > top && t < 200 {
-				top = t
+			c := float32(v) / 1000
+			if err != nil || c <= 0 || c >= 200 {
+				continue
+			}
+			if hottest == nil || c > *hottest {
+				hottest = &c
+			}
+			n := name(f)
+			if n == "" || len(all) == maxSensors {
+				continue
+			}
+			if seen[n]++; seen[n] > 1 {
+				n += " #" + strconv.Itoa(seen[n])
+			}
+			all = append(all, Sensor{n, c})
+		}
+	}
+	files, _ := filepath.Glob(sys + "/class/hwmon/hwmon*/temp*_input")
+	read(files, func(f string) string {
+		label := readFile(strings.TrimSuffix(f, "_input") + "_label")
+		if coreLabel.MatchString(label) {
+			return ""
+		}
+		return strings.TrimSpace(readFile(filepath.Dir(f)+"/name") + " " + label)
+	})
+	if hottest == nil {
+		zones, _ := filepath.Glob(sys + "/class/thermal/thermal_zone*/temp")
+		read(zones, func(f string) string { return readFile(filepath.Dir(f) + "/type") })
+	}
+	return hottest, all
+}
+
+// --- processor and connections ---
+
+// cpuModel is the processor's name, or the board's on ARM, where the kernel gives no other.
+func cpuModel(cpuinfo, board string) string {
+	for l := range strings.Lines(cpuinfo) {
+		if k, v, ok := strings.Cut(l, ":"); ok && strings.TrimSpace(k) == "model name" {
+			return strings.Join(strings.Fields(v), " ")
+		}
+	}
+	return strings.Trim(board, "\x00 ")
+}
+
+// tcpCounts adds up `/proc/net/sockstat` and `sockstat6`: connections in use, listening ones
+// included, and those closing, which the first file counts for both.
+func tcpCounts(v4, v6 string) (n [2]uint64) {
+	for l := range strings.Lines(v4 + "\n" + v6) {
+		f := strings.Fields(l)
+		if len(f) == 0 || !strings.HasPrefix(f[0], "TCP") || strings.HasPrefix(f[0], "TCP_") {
+			continue
+		}
+		for i := 1; i+1 < len(f); i += 2 {
+			switch f[i] {
+			case "inuse":
+				n[0] += number(f[i+1])
+			case "tw":
+				n[1] += number(f[i+1])
 			}
 		}
 	}
-	sensors, _ := filepath.Glob("/sys/class/hwmon/hwmon*/temp*_input")
-	read(sensors)
-	if top == 0 {
-		zones, _ := filepath.Glob("/sys/class/thermal/thermal_zone*/temp")
-		read(zones)
-	}
-	if top == 0 {
-		return nil
-	}
-	return &top
+	return n
 }
 
 // --- network ---

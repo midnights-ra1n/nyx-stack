@@ -44,7 +44,7 @@ func full() *Report {
 		VPN: []VpnLink{{"wg0", "WireGuard", "10.8.0.2", true, 1, 2}}, Firewall: &Firewall{Backend: "ufw", Active: true, DefaultIn: "drop", Rules: []FwRule{{Action: "allow", Port: "22"}}, Listening: []Listener{{"tcp", 22, "*", "sshd", false}}},
 		Repos: []RepoFile{{"/etc/apt/sources.list", "deb"}}, Services: []Service{{Name: "ssh", Active: "active", Sub: "running", Since: 5, Pid: 1, Mem: 2, CPUPct: 0.5, Restarts: 1, Kind: "notify"}},
 		Pools: []Pool{{Name: "tank", Kind: "zfs", State: "DEGRADED", Health: Crit, FragPct: ptr(uint8(7))}}, Ups: []Ups{{Name: "u", Status: "OL", ChargePct: ptr(float32(97)), RuntimeS: ptr(uint64(60))}}, Gpus: []Gpu{{Name: "g", PowerW: ptr(float32(30))}},
-		Load: [3]float32{1, 0.5, 0.25}, CPUs: 4, IowaitPct: 1.5, StealPct: 2.5, BatteryPct: ptr(float32(80)), Nics: []Nic{{"eth0", 1, 2}}, DiskIO: []DiskIO{{"sda", 1, 2, 3}},
+		Load: [3]float32{1, 0.5, 0.25}, CPUs: 4, IowaitPct: 1.5, StealPct: 2.5, BatteryPct: ptr(float32(80)), CPUModel: "N100", Sensors: []Sensor{{"nvme Composite", 41.5}}, TCP: [2]uint64{12, 3}, Nics: []Nic{{"eth0", 1, 2}}, DiskIO: []DiskIO{{"sda", 1, 2, 3}},
 		Zfs: &Zfs{1, 2, 3, 4, []Dataset{{"tank", "filesystem", 1, 2, 3, 1.5, 0, "/mnt/tank"}}}, TrueNas: &TrueNas{"25.04", []NasAlert{{"WARNING", "k", "t"}}, []NasTask{{"replication", "r", true, "ERROR", 5, "e"}}},
 	}
 }
@@ -337,6 +337,19 @@ func TestProcFiles(t *testing.T) {
 	}
 	eq(t, *battery(dir), float32(50), "the mouse does not count")
 	eq(t, battery(t.TempDir()), (*float32)(nil))
+	sys := t.TempDir()
+	for f, v := range map[string]string{"hwmon0/name": "coretemp", "hwmon0/temp1_input": "52000", "hwmon0/temp1_label": "Package id 0", "hwmon0/temp2_input": "61000", "hwmon0/temp2_label": "Core 0",
+		"hwmon1/name": "nvme", "hwmon1/temp1_input": "40850", "hwmon2/name": "nvme", "hwmon2/temp1_input": "39000", "hwmon3/name": "broken", "hwmon3/temp1_input": "250000"} {
+		p := filepath.Join(sys, "class/hwmon", f)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(v+"\n"), 0o644)
+	}
+	top, all := temperatures(sys)
+	eq(t, *top, float32(61), "a core counts for the hottest")
+	eq(t, all, []Sensor{{"coretemp Package id 0", 52}, {"nvme", 40.85}, {"nvme #2", 39}})
+	eq(t, cpuModel("processor : 0\nmodel name\t: Intel(R)  N100\n", ""), "Intel(R) N100")
+	eq(t, cpuModel("processor : 0\n", "Raspberry Pi 5\x00"), "Raspberry Pi 5")
+	eq(t, tcpCounts("sockets: used 300\nTCP: inuse 12 orphan 0 tw 3 alloc 20 mem 2\nUDP: inuse 9\n", "TCP6: inuse 5\nUDP6: inuse 3\n"), [2]uint64{17, 3})
 	eq(t, cpuTimes{busy: 260, idle: 1320}.since(c), float32(25))
 	eq(t, meminfo("MemTotal:  100 kB\nMemFree: 10 kB\nMemAvailable:   60 kB\nSwapTotal: 8 kB\nSwapFree: 6 kB\n"), memory{40 * 1024, 100 * 1024, 2048, 8192})
 	two, ok := quotaCores("200000 100000")

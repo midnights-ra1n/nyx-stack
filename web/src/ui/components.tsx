@@ -4,7 +4,7 @@ import {
 } from "@heroicons/react/24/outline"
 import { Children, cloneElement, type ComponentType, type CSSProperties, isValidElement, type ReactElement, type ReactNode, type SVGProps, useEffect, useId, useRef, useState } from "react"
 import { t, t as tr, tx, lang } from "./i18n"
-import { fmt, type Level, levelBg, levelOf, levelSoft, levelText, samplesAt } from "./lib"
+import { fmt, type Level, levelBg, levelOf, levelSoft, levelText } from "./lib"
 
 export type Icon = ComponentType<SVGProps<SVGSVGElement>>
 
@@ -200,117 +200,6 @@ export function BarGauge({ rows, warn = 75, crit = 90 }: { rows: { label: string
           </div>
         )
       })}
-    </div>
-  )
-}
-
-export interface Series { name: string; color: string; values: { t: number; v: number }[]; unit?: string }
-
-/**
- * Hairline and readout over a plot. Snaps to the nearest sample and lists every series
- * there, so the pointer never has to land on a line. The arrow keys do the same.
- */
-export function ChartHover({ series, top, unit, colors, format }: { series: { name: string; values: { t: number; v: number }[] }[]; top: number; unit: string; colors: string[]; format?: (v: number) => string }) {
-  const [t, setT] = useState<number>()
-  const times = [...new Set(series.flatMap((s) => s.values.map((p) => p.t)))].sort((a, b) => a - b)
-  const t0 = times[0], t1 = times[times.length - 1]
-  const share = (at: number) => ((at - t0) / (t1 - t0 || 1)) * 100
-  const follow = (e: React.PointerEvent<HTMLDivElement>) => {
-    const box = e.currentTarget.getBoundingClientRect()
-    const at = t0 + ((e.clientX - box.left) / box.width) * (t1 - t0)
-    setT(times.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)))
-  }
-  const step = (e: React.KeyboardEvent) => {
-    const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0
-    if (!by) return
-    e.preventDefault()
-    setT(times[Math.max(0, Math.min(times.length - 1, (t == null ? times.length : times.indexOf(t)) + by))])
-  }
-  const label = (at: number) => new Date(at * 1000).toLocaleString(lang, { ...(t1 - t0 > 86400 ? { day: "numeric", month: "short" } : {}), hour: "2-digit", minute: "2-digit" })
-  const flip = t != null && share(t) > 55
-  return (
-    <div tabIndex={0} role="group" aria-label={tr("Chart values. Use the arrow keys to move in time.")} className="absolute inset-0 touch-pan-y" onPointerMove={follow} onPointerDown={follow} onPointerLeave={(e) => { if (e.pointerType === "mouse") setT(undefined) }} onBlur={() => setT(undefined)} onKeyDown={step}>
-      {t != null && (
-        <>
-          <div className="pointer-events-none absolute inset-y-0 w-px bg-fg3" style={{ left: `${share(t)}%` }} />
-          {samplesAt(series, t).map(({ series: s, point }, i) => <span key={s.name} className="pointer-events-none absolute size-2 -translate-1/2 rounded-full border border-surface" style={{ left: `${share(t)}%`, top: `${100 - (Math.min(point.v, top) / top) * 100}%`, background: colors[i] }} />)}
-          <div role="status" className="pointer-events-none absolute top-1 z-10 min-w-36 rounded-box border border-line2 bg-raised px-3 py-2 text-[13px] whitespace-nowrap" style={flip ? { right: `calc(${100 - share(t)}% + 8px)` } : { left: `calc(${share(t)}% + 8px)` }}>
-            <div className="mb-1 text-xs text-fg3">{label(t)}</div>
-            {samplesAt(series, t).map(({ series: s, point }, i) => (
-              <div key={s.name} className="flex items-center gap-2">
-                <span className="inline-block h-0.5 w-3" style={{ background: colors[i] }} />
-                <span className="mr-auto pr-3 text-fg2">{s.name}</span>
-                <span className="font-medium">{format ? format(point.v) : `${fmt.num(point.v, point.v < 10 ? 1 : 0)}${unit}`}</span>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  )
-}
-
-/**
- * Time series with a legend table: mean, max, last. `max` defaults to 100 for
- * percentages; pass `format` for other units, and `fill={false}` for bare lines.
- */
-export function TimeSeries({ series, max = 100, unit = " %", format, fill = true, compact }: { series: Series[]; max?: number; unit?: string; format?: (v: number) => string; fill?: boolean; compact?: boolean }) {
-  const W = 600, H = 180
-  const [hidden, setHidden] = useState<string[]>([])
-  const show = format ?? ((v: number) => `${v.toFixed(0)}${unit}`)
-  const all = series.flatMap((s) => s.values)
-  const shown = series.filter((s) => !hidden.includes(s.name))
-  const drawn = shown.filter((s) => s.values.length)
-  const names = series.map((s) => s.name)
-  // As in Grafana: a click keeps only that series, or brings every series back; with Ctrl, ⌘ or Shift it toggles just that one.
-  const pick = (name: string, e: React.MouseEvent) => setHidden(e.ctrlKey || e.metaKey || e.shiftKey
-    ? (hidden.includes(name) ? hidden.filter((n) => n !== name) : [...hidden, name])
-    : hidden.length === names.length - 1 && !hidden.includes(name) ? [] : names.filter((n) => n !== name))
-  if (all.length < 2) return <Empty>{t("Not enough data yet.")}</Empty>
-  const t0 = Math.min(...all.map((p) => p.t)), t1 = Math.max(...all.map((p) => p.t))
-  const x = (t: number) => ((t - t0) / (t1 - t0 || 1)) * W, y = (v: number) => H - (Math.min(v, max) / max) * H
-  const clock = (t: number) => t1 - t0 > 2 * 86400 ? new Date(t * 1000).toLocaleDateString(lang, { day: "numeric", month: "short" }) : new Date(t * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })
-  return (
-    <div>
-      <div className={`grid gap-2 ${format ? "grid-cols-[64px_1fr]" : "grid-cols-[32px_1fr]"}`}>
-        <div className="flex h-44 flex-col justify-between text-right text-xs text-fg3" aria-hidden><span>{format ? format(max) : max}</span><span>{format ? format(max / 2) : max / 2}</span><span>0</span></div>
-        <div className="relative h-44">
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-44 w-full" role="img" aria-label={t("Chart of {names}", { names: series.map((s) => s.name).join(", ") })}>
-            {[0, 0.5, 1].map((f) => <line key={f} x1="0" x2={W} y1={f * H} y2={f * H} stroke="var(--color-line)" vectorEffect="non-scaling-stroke" />)}
-            {drawn.map((s) => {
-              const line = s.values.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join(" ")
-              const last = s.values[s.values.length - 1], first = s.values[0]
-              return (
-                <g key={s.name}>
-                  {fill && <path d={`${line} L${x(last.t)} ${H} L${x(first.t)} ${H} Z`} fill={s.color} fillOpacity="0.14" />}
-                  <path d={line} fill="none" stroke={s.color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-                </g>
-              )
-            })}
-          </svg>
-          <ChartHover series={drawn} top={max} unit={unit} format={format} colors={drawn.map((s) => s.color)} />
-        </div>
-      </div>
-      <div className={`mt-2 flex justify-between text-xs text-fg3 ${format ? "ml-[72px]" : "ml-10"}`}><span>{clock(t0)}</span><span>{clock((t0 + t1) / 2)}</span><span>{t("Now")}</span></div>
-      {!compact && <table className="mt-3 w-full border-t border-line text-[13px]">
-        <thead className="text-xs text-fg3"><tr><th className="py-2 text-left font-normal">{t("Series")}</th><th className="text-right font-normal">{t("Mean")}</th><th className="text-right font-normal">{t("Max")}</th><th className="text-right font-normal">{t("Last")}</th></tr></thead>
-        <tbody>
-          {series.map((s) => {
-            const vs = s.values.map((p) => p.v)
-            const off = hidden.includes(s.name)
-            return (
-              <tr key={s.name} className={off ? "opacity-40" : ""}>
-                <td className="py-1">{series.length > 1
-                  ? <button type="button" aria-pressed={!off} title={tr("Click to show only this series, Ctrl-click to hide or show it")} onClick={(e) => pick(s.name, e)} className="text-left hover:text-fg"><span className="mr-2 inline-block h-0.5 w-3 align-middle" style={{ background: s.color }} />{s.name}</button>
-                  : <><span className="mr-2 inline-block h-0.5 w-3 align-middle" style={{ background: s.color }} />{s.name}</>}</td>
-                <td className="text-right text-fg2">{vs.length ? show(vs.reduce((a, b) => a + b, 0) / vs.length) : "—"}</td>
-                <td className="text-right text-fg2">{vs.length ? show(Math.max(...vs)) : "—"}</td>
-                <td className="text-right font-medium">{vs.length ? show(vs[vs.length - 1]) : "—"}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>}
     </div>
   )
 }

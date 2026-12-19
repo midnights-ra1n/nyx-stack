@@ -73,7 +73,9 @@ rollups are only kept for 7 days. Each day, older ones are merged into one row p
 which is all a chart over such a range can show anyway. A host then costs about 10 000
 rows for a year instead of 105 000, so a year takes less room than a month used to. The
 merge reads one hour at a time, and each merged row and the deletion of its sources
-share one transaction, so an interrupted run resumes cleanly.
+share one transaction, so an interrupted run resumes cleanly. The load, disk traffic and
+temperatures of a host are averages in the same row, not rows of their own; those of its
+containers are dropped when the hours are merged.
 
 **Browser.** Polling stops when the tab is hidden and data reloads when it comes
 back, so an idle tab costs nothing.

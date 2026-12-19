@@ -1798,6 +1798,44 @@
         }
       }
     },
+    "/api/hosts/{id}/details": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "History of what a host reports besides the measures of /api/series, by key, each a list of [t, value]: load1, load5, loa",
+        "description": "History of what a host reports besides the measures of /api/series, by key, each a list of [t, value]: load1, load5, load15, iowait, steal, swap, read and write (disks, bytes per second), tcp, tcp_closing, battery, temp:<sensor>, gpu:<card>, ctcpu:<container> and ctmem:<container> (bytes). The same ?range=; containers go back 7 days\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/map": {
       "get": {
         "tags": [

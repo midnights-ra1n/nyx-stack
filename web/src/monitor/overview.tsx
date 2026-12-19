@@ -1,6 +1,7 @@
 import { BoltIcon, CircleStackIcon, CommandLineIcon, CubeIcon, DocumentTextIcon, RectangleGroupIcon, ShieldCheckIcon, SignalIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, Gauge, Meter, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, TimeSeries, Variable, Mono, Skeleton } from "../ui/components"
+import { Button, Empty, ErrorNote, Gauge, Meter, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, Variable, Mono, Skeleton } from "../ui/components"
+import { TimeSeries } from "../ui/time-chart"
 import { fmt, type Level, levelOf, levelSoft, levelText, limits, useApi, useStored } from "../ui/lib"
 import { Link, navigate } from "../ui/shell"
 import { Dashboard } from "../ui/dashboard"

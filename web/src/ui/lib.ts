@@ -265,7 +265,3 @@ export function sortRows<T>(rows: T[], value: (r: T) => unknown, desc = false) {
 
 /** A date PocketBase stores, in the past of today. */
 export const isOverdue = (date?: string | null) => !!date && Date.parse(date.replace(" ", "T")) < new Date().setHours(0, 0, 0, 0)
-
-/** The sample of each series nearest to time `t`. */
-export const samplesAt = <S extends { values: { t: number; v: number }[] }>(series: S[], t: number) =>
-  series.map((s) => ({ series: s, point: s.values.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)) }))

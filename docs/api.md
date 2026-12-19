@@ -109,6 +109,7 @@ Settings: `thresholds` (what every host alerts on: `checks`, the list of `PATCH 
 | GET | `/api/results` | Session | The latest 200 command results of every host |
 | GET | `/api/hosts/{id}/logs/live` | Session | Live log lines after `?after=<seq>`, with the new `seq` and whether the agent is `connected`. Each request keeps the live view running for 15 seconds |
 | GET | `/api/series` | Session | History of a host with `?host=`: `t`, `cpu`, `mem`, `disk` (fullest), `temp`, `rx`, `tx`. With `?hosts=a,b,c`, up to 24 hosts at once, keyed by id. Without either, the fleet average of CPU and memory. `?range=1h\|24h\|7d\|30d\|90d\|180d\|365d` |
+| GET | `/api/hosts/{id}/details` | Session | History of what a host reports besides the measures of `/api/series`, by key, each a list of `[t, value]`: `load1`, `load5`, `load15`, `iowait`, `steal`, `swap`, `read` and `write` (disks, bytes per second), `tcp`, `tcp_closing`, `battery`, `temp:<sensor>`, `gpu:<card>`, `ctcpu:<container>` and `ctmem:<container>` (bytes). The same `?range=`; containers go back 7 days |
 | GET | `/api/map` | Session | Nodes of the [map](monitoring.md#map): name, state, type, parent, saved place, details and link. Places are the `map_layout` setting |
 | GET | `/api/containers` | Session | Docker containers across hosts |
 | GET | `/api/services` | Session | systemd services across hosts, each with `host` and `host_id` |

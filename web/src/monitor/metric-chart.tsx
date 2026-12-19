@@ -2,7 +2,8 @@
 // The Charts page and the dashboards' "Metrics over time" cards share them.
 import { CheckIcon, PlusIcon, PresentationChartLineIcon } from "@heroicons/react/24/outline"
 import { type ReactNode, useState } from "react"
-import { Button, Empty, ErrorNote, Select, Skeleton, TimeSeries } from "../ui/components"
+import { Button, Empty, ErrorNote, Select, Skeleton } from "../ui/components"
+import { TimeSeries } from "../ui/time-chart"
 import type { Query } from "../ui/chart/data"
 import type { ChartCard } from "../ui/chart/draw"
 import { RANGES } from "../ui/chart/editor"
@@ -97,7 +98,7 @@ export function MetricChartView({ chart, range }: { chart: Partial<MetricChart>;
         return (
           <section key={u} aria-label={c.metrics.filter((m) => UNIT[m] === u).map((m) => t(METRICS[m].label)).join(", ")}>
             {units.length > 1 && <h4 className="mb-2 text-[13px] font-medium text-fg2">{c.metrics.filter((m) => UNIT[m] === u).map((m) => t(METRICS[m].label)).join(", ")}</h4>}
-            <TimeSeries series={own.map((l) => ({ name: l.name, values: l.values, color: COLORS[lines.indexOf(l) % COLORS.length] }))} max={a.max} unit={a.unit} format={a.format} fill={c.look === "area"} />
+            <TimeSeries series={own.map((l) => ({ name: l.name, values: l.values, color: COLORS[lines.indexOf(l) % COLORS.length] }))} unit={a.unit} format={a.format} binary={own[0].metric === "rx" || own[0].metric === "tx"} fill={c.look === "area"} />
           </section>
         )
       })}

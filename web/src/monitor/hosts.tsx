@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
 import { urgencyOf } from "./cve"
 import { DistroIcon, distroName, distroOf, osName, ProxmoxIcon } from "../ui/brand-icons"
-import { blinkOf, Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, Modal, Mono, Panel, Progress, RangeSelect, Select, Stat, StateCell, Status, Table, Tabs, Td, TextArea, TimeSeries, Variable, ask, tell, Skeleton, PageSkeleton } from "../ui/components"
+import { blinkOf, Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input, Meter, Modal, Mono, Panel, Progress, RangeSelect, Select, Stat, StateCell, Status, Table, Tabs, Td, TextArea, Variable, ask, tell, Skeleton, PageSkeleton } from "../ui/components"
 import { api, fmt, type Level, type Measure, levelBg, levelOf, levelSoft, levelText, limits, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
@@ -18,7 +18,7 @@ import { HostServices } from "./services"
 import { alertBody, AlertList, ALERTS, NUMBERS, sameChecks } from "./levels"
 import { t, tn } from "../ui/i18n"
 import { allTags, hasTag, splitTags, Tag, TagInput, TagList, tagOptions } from "../ui/tags"
-import { axis, pointsOf } from "./metrics"
+import { chartPanels, type Details } from "./host-charts"
 
 const KINDS = [{ value: "vm", label: "VM" }, { value: "lxc", label: "LXC container" }, { value: "physical", label: "Physical server" }, { value: "proxmox", label: "Physical server (Proxmox)" }, { value: "vps", label: "VPS" }]
 const WATCH_CTS = "Manage LXC containers from this host"
@@ -763,15 +763,6 @@ function IssuesBadge({ level, issues }: { level: Level; issues?: { level: Level;
 }
 
 /** One history chart as a panel of its own, so the board can place each beside the others. */
-function ChartPanel({ title, about, edit, children }: { title: string; about: string; edit: any; children: React.ReactNode }) {
-  return (
-    <Panel title={t(title)} edit={edit}>
-      <p className="-mt-2 mb-2 text-xs text-fg3">{t(about)}</p>
-      {children}
-    </Panel>
-  )
-}
-
 // A layout saved when the charts were one "history" panel would stack all five where it was:
 // forgotten, the board deals the panels over both columns by their height again.
 for (const key of ["nyx.layout.host", "nyx.layout.host.phone"]) {
@@ -828,11 +819,11 @@ function OciImage({ h, edit, reload, send }: { h: any; edit?: any; reload: () =>
 }
 
 const HOST_TABS = [
-  { id: "overview", label: "Overview", cols: [["details", "truenas", "usage", "cpu", "disk", "temperature"], ["disks", "pools", "smart", "ups", "gpus", "memory", "bandwidth"]] },
+  { id: "overview", label: "Overview", cols: [["details", "truenas", "usage", "cpu", "loadavg", "disk", "temperature", "gpuload"], ["disks", "pools", "smart", "ups", "gpus", "memory", "bandwidth", "diskio", "cpuwait", "batterycharge"]] },
   { id: "storage", label: "Storage", cols: [["zfs"], ["io"]] },
-  { id: "services", label: "Services", cols: [["services", "containers"]] },
+  { id: "services", label: "Services", cols: [["ctcpu", "services"], ["ctmem", "containers"]] },
   { id: "logs", label: "Logs", cols: [["logs"]] },
-  { id: "network", label: "Network", cols: [["nics", "vpn", "firewall"]] },
+  { id: "network", label: "Network", cols: [["connections", "nics", "vpn", "firewall"]] },
   { id: "maintenance", label: "Maintenance", cols: [["image", "updates", "repos"], ["agent"]] },
 ]
 
@@ -841,6 +832,7 @@ export function HostDetail({ id }: { id: string }) {
   const [range, setRange] = useState("1h")
   const { data: h, reload, error } = useApi(`/api/hosts/${id}`)
   const series = useApi<any[]>(`/api/series?range=${range}&host=${id}`)
+  const details = useApi<Details>(`/api/hosts/${id}/details?range=${range}`)
   const proxmox = useApi("/api/settings/proxmox", { poll: false })
   const all = useApi<any[]>("/api/hosts", { poll: false }).data ?? []
   const [install, setInstall] = useState(false)
@@ -873,7 +865,6 @@ export function HostDetail({ id }: { id: string }) {
   const parent = all.find((p) => p.id === h.parent)
   // A VM with its own agent opens its noVNC console through the guest it runs as.
   const consoleLink = consoleUrl(proxmox.data?.url ?? "", h, h.kind === "vm" && !h.vmid ? guestOf(h, parent) : undefined)
-  const points = series.data ?? []
   const moveTo = async (to: string) => {
     try { await api(`/api/hosts/${id}`, { method: "PATCH", body: { parent: to } }); reload() } catch (e) { setNote((e as Error).message) }
   }
@@ -882,8 +873,6 @@ export function HostDetail({ id }: { id: string }) {
   const saveTags = async (tags: string[]) => {
     try { await api(`/api/hosts/${id}`, { method: "PATCH", body: { tags } }); reload() } catch (e) { setNote((e as Error).message) }
   }
-  const net = axis("rx", [...pointsOf(points, "rx"), ...pointsOf(points, "tx")].map((p) => p.v))
-  const temps = pointsOf(points, "temp")
   const physical = h.kind === "physical" || h.kind === "proxmox"
   const watched = noAgent(h)
   const panels = [
@@ -892,11 +881,7 @@ export function HostDetail({ id }: { id: string }) {
         <div className="flex justify-around gap-4"><Gauge label="CPU" value={h.cpu} /><Gauge label="Memory" value={h.mem} /></div>
       </Panel>
     ) },
-    { id: "cpu", title: "CPU", render: (edit: any) => <ChartPanel title="CPU" about="Average use of all cores." edit={edit}><TimeSeries compact series={[{ name: t("CPU"), color: "var(--color-s1)", values: pointsOf(points, "cpu") }]} /></ChartPanel> },
-    { id: "memory", title: "Memory", render: (edit: any) => <ChartPanel title="Memory" about="Share of memory in use, cache left out." edit={edit}><TimeSeries compact series={[{ name: t("Memory"), color: "var(--color-s2)", values: pointsOf(points, "mem") }]} /></ChartPanel> },
-    { id: "disk", title: "Disk", render: (edit: any) => <ChartPanel title="Disk" about="The fullest file system at each moment." edit={edit}><TimeSeries compact series={[{ name: t("Fullest disk"), color: "var(--color-s3)", values: pointsOf(points, "disk") }]} /></ChartPanel> },
-    { id: "bandwidth", title: "Bandwidth", render: (edit: any) => <ChartPanel title="Bandwidth" about="Traffic of the physical interfaces." edit={edit}><TimeSeries compact fill={false} max={net.max} format={net.format} series={[{ name: t("Received"), color: "var(--color-s1)", values: pointsOf(points, "rx") }, { name: t("Sent"), color: "var(--color-s4)", values: pointsOf(points, "tx") }]} /></ChartPanel> },
-    { id: "temperature", title: "Temperature", render: (edit: any) => <ChartPanel title="Temperature" about="The hottest sensor." edit={edit}>{temps.length ? <TimeSeries compact {...axis("temp", temps.map((p) => p.v))} series={[{ name: t("Temperature"), color: "var(--color-s3)", values: temps }]} /> : <Empty>{t("No sensor reported.")}</Empty>}</ChartPanel> },
+    ...chartPanels({ h, points: series.data ?? [], details: details.data ?? {}, thresholds }),
     { id: "services", title: "Services", absent: watched, render: (edit: any) => <HostServices host={h} edit={edit} /> },
     { id: "details", title: "Details", render: (edit: any) => {
       // Who the host is first, then its figures as small tiles.
@@ -908,6 +893,7 @@ export function HostDetail({ id }: { id: string }) {
         ["Up for", h.status === "off" ? "—" : fmt.uptime(h.uptime_s)],
         ["Last report", h.last_seen ? fmt.ago(h.last_seen) : t("Never")],
         ["System", h.os || h.kernel ? <OsText os={h.os} name={[osName(h.os), h.kernel, h.arch].filter(Boolean).join(" · ")} /> : "—", true],
+        ...(h.cpu_model ? [["Processor", `${h.cpu_model}${h.cpus ? ` · ${t("{n} cores", { n: h.cpus })}` : ""}`, true] as [string, React.ReactNode, boolean]] : []),
       ]
       const tiles: [string, React.ReactNode, Level?][] = [
         ["Swap", fmt.pct(h.swap), levelOf(h.swap, limits(h.thresholds ?? thresholds, "swap").warn, limits(h.thresholds ?? thresholds, "swap").crit)],

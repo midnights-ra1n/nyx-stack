@@ -65,8 +65,11 @@ fn merge(tier: &Tier, hour: &str, rows: &[Value]) -> Vec<Vec<Value>> {
         for k in tier.sum {
             body[*k] = json!(rows.iter().map(|r| number(r, k)).sum::<f64>());
         }
-        if tier.coll == "probe_rollups" {
-            body["values"] = Value::Object(merge_values(&rows));
+        if tier.coll != "power_samples" {
+            let mut values = merge_values(&rows);
+            // A year of every container would weigh more than the hosts themselves.
+            if tier.coll == "rollups" { values.retain(|k, _| !k.starts_with("ct")); }
+            body["values"] = Value::Object(values);
         }
         let records = format!("/api/collections/{}/records", tier.coll);
         let mut reqs = vec![json!({"method": "POST", "url": records, "body": body})];
@@ -110,11 +113,12 @@ mod tests {
 
     #[test]
     fn an_hour_of_host_rows_becomes_one_row_and_deletes_its_sources() {
-        let rows = [json!({"id": "a", "host": "h", "cpu": 10.0, "mem": 40.0}), json!({"id": "b", "host": "h", "cpu": 30.0, "mem": 60.0}), json!({"id": "c", "host": "other", "cpu": 5.0})];
+        let rows = [json!({"id": "a", "host": "h", "cpu": 10.0, "mem": 40.0, "values": {"load1": 1.0, "ctcpu:web": 5.0}}), json!({"id": "b", "host": "h", "cpu": 30.0, "mem": 60.0}), json!({"id": "c", "host": "other", "cpu": 5.0})];
         let groups = merge(&TIERS[0], "2026-01-01 10:00:00.000Z", &rows);
         assert_eq!(groups.len(), 2, "one transaction per series");
         let h = &groups[0];
         assert_eq!((h[0]["body"]["cpu"].as_f64(), h[0]["body"]["mem"].as_f64(), h[0]["body"]["n"].as_u64()), (Some(20.0), Some(50.0), Some(2)));
+        assert_eq!(h[0]["body"]["values"], json!({"load1": 1.0}), "containers are only kept in full detail");
         assert_eq!(h[0]["body"]["t"], "2026-01-01 10:00:00.000Z");
         assert_eq!(h.iter().filter(|r| r["method"] == "DELETE").count(), 2);
         assert_eq!(h[1]["url"], "/api/collections/rollups/records/a");

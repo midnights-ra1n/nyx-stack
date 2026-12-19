@@ -1,7 +1,8 @@
 import { ArrowDownIcon, ArrowPathIcon, ArrowUpIcon, BellSlashIcon, ChevronRightIcon, DocumentTextIcon, EyeSlashIcon, FolderPlusIcon, GlobeAltIcon, PauseIcon, PencilSquareIcon, PlayIcon, PlusIcon, StopIcon, TrashIcon } from "@heroicons/react/24/outline"
 import { useEffect, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
-import { BarGauge, Button, Check, Copy, Empty, ErrorNote, IconButton, Input, Modal, Meter, Mono, Panel, RangeSelect, Select, Stat, StateCell, Status, Table, Td, Tabs, TextArea, TimeSeries, Variable, ask, SearchInput, Skeleton } from "../ui/components"
+import { BarGauge, Button, Check, Copy, Empty, ErrorNote, IconButton, Input, Modal, Meter, Mono, Panel, RangeSelect, Select, Stat, StateCell, Status, Table, Td, Tabs, TextArea, Variable, ask, SearchInput, Skeleton } from "../ui/components"
+import { TimeSeries } from "../ui/time-chart"
 import { api, fmt, type Level, levelBg, levelSoft, levelText, useApi, useStored } from "../ui/lib"
 import { Link, PageHeader, Section } from "../ui/shell"
 import { uptimeBar } from "./display/model"
@@ -307,7 +308,6 @@ function ProbeView({ def, probe, onEdit, onToggle, onDelete }: { def: any; probe
   const { data } = useApi<any[]>(probe ? `/api/probes/${probe.id}/series?range=${range}&metric=${encodeURIComponent(metric)}` : null)
   const unit = metric ? numeric.find((r: any) => r.label === metric)?.unit ?? "" : "ms"
   const values = (data ?? []).map((p) => ({ t: p.t, v: p.v }))
-  const top = Math.max(1, ...values.map((p) => p.v)) * 1.1
   const avg = !metric && values.length ? values.reduce((t, p) => t + p.v, 0) / values.length : null
   const level = probeLevel(probe, def.enabled)
   const recent = recentUptime(probe?.history)
@@ -366,7 +366,7 @@ function ProbeView({ def, probe, onEdit, onToggle, onDelete }: { def: any; probe
           <RangeSelect value={range} onChange={setRange} />
           {numeric.length > 0 && <Variable label="Value" value={metric} onChange={setMetric} options={[{ value: "", label: "Response time" }, ...numeric.map((r: any) => ({ value: r.label, label: r.label }))]} />}
         </div>
-        <TimeSeries series={[{ name: metric || "Response time", color: "var(--color-s1)", values }]} max={+top.toPrecision(2)} unit={` ${unit}`} />
+        <TimeSeries series={[{ name: metric || "Response time", color: "var(--color-s1)", values }]} unit={` ${unit}`} />
       </>}
     </div>
   )

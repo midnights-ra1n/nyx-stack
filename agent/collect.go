@@ -25,6 +25,7 @@ const (
 )
 
 type collector struct {
+	cpuModel string
 	results  []CommandResult
 	progress *Progress
 	logs     []string
@@ -57,7 +58,8 @@ type collector struct {
 
 func newCollector() *collector {
 	return &collector{
-		slow: every{period: slowPeriod}, rare: every{period: rarePeriod}, smartEvery: every{period: smartPeriod}, guestsEvery: every{period: rarePeriod},
+		cpuModel: cpuModel(readFile("/proc/cpuinfo"), readFile("/proc/device-tree/model")),
+		slow:     every{period: slowPeriod}, rare: every{period: rarePeriod}, smartEvery: every{period: smartPeriod}, guestsEvery: every{period: rarePeriod},
 		firewallEvery: every{period: rarePeriod}, reposEvery: every{period: rarePeriod}, servicesEvery: every{period: rarePeriod}, ctIPsEvery: every{period: rarePeriod},
 		detected: detectKind(), truenas: truenasVersion(), services: newServices(),
 	}
@@ -111,6 +113,7 @@ func (c *collector) report(cfg *Config) *Report {
 		Logs: c.logs, Results: c.results, Progress: c.progress,
 	}
 	r.CPUPct, r.IowaitPct, r.StealPct = c.cpuPct(inCt, secs)
+	r.TCP = tcpCounts(readFile("/proc/net/sockstat"), readFile("/proc/net/sockstat6"))
 	c.logs, c.results = nil, nil
 	if c.truenas != "" {
 		r.OS = "TrueNAS " + c.truenas // it keeps Debian's os-release: its own name tells more
@@ -121,7 +124,8 @@ func (c *collector) report(cfg *Config) *Report {
 		}
 	} else {
 		// A container sees the sensors and the disks of its host, which reports them itself.
-		r.TempC = hottest()
+		r.TempC, r.Sensors = temperatures("/sys")
+		r.CPUModel = c.cpuModel
 		r.BatteryPct = battery("/sys/class/power_supply")
 		stats := diskstats(readFile("/proc/diskstats"))
 		r.DiskIO = diskRates(c.disks, stats, secs)

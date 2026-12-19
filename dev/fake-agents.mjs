@@ -142,6 +142,11 @@ function makeAgent(spec, creds) {
       cpu_pct: +cpu.toFixed(1), mem_used: Math.round(memTotal * mem / 100), mem_total: memTotal, swap_used: Math.round((spec.swap_pct ?? rnd(0, 10)) / 100 * GB), swap_total: GB,
       net_rx_bps: Math.round(rnd(2e3, spec.docker?.length ? 4e6 : 4e5)), net_tx_bps: Math.round(rnd(1e3, 1e6)),
       disks, temp_c: temp == null ? null : +temp.toFixed(1),
+      cpus: spec.cores ?? 2, load: [cpu / 25, cpu / 30, cpu / 35].map((v) => +v.toFixed(2)), iowait_pct: +rnd(0, 6).toFixed(1), steal_pct: spec.kind === "vps" ? +rnd(0, 4).toFixed(1) : 0, tcp: [Math.round(rnd(10, 80)), Math.round(rnd(0, 20))],
+      ...(physical && {
+        cpu_model: "Intel(R) Core(TM) i5-12500", disk_io: [{ device: "nvme0n1", read_bps: Math.round(rnd(0, 4e7)), write_bps: Math.round(rnd(1e5, 2e7)), busy_pct: +rnd(1, 30).toFixed(1) }],
+        sensors: temp == null ? [] : [["coretemp Package id 0", 0], ["nvme Composite", -8], ["acpitz", -20]].map(([name, d]) => ({ name, temp_c: +(temp + d + rnd(-1, 1)).toFixed(1) })),
+      }),
       containers: spec.docker?.length ? spec.docker.map((c, i) => ({ name: c, image: `${c}:latest`, state: c === spec.stopped ? "exited" : "running", status: c === spec.stopped ? "Exited (1) 3 hours ago" : "Up 4 days", id: `a1b2c3d4e5f${i}`, cpu_pct: rnd(0, 20), mem_used: Math.round(rnd(50, 900)) * 1024 ** 2, mem_limit: memTotal })) : null,
       smart: first ? smartOf(spec) : null,
       ...(first && spec.storage && {

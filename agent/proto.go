@@ -90,6 +90,9 @@ type Report struct {
 	IowaitPct      float32         `json:"iowait_pct,omitempty"`
 	StealPct       float32         `json:"steal_pct,omitempty"`
 	BatteryPct     *float32        `json:"battery_pct,omitempty"`
+	CPUModel       string          `json:"cpu_model,omitempty"`
+	Sensors        []Sensor        `json:"sensors,omitempty"`
+	TCP            [2]uint64       `json:"tcp,omitzero"`
 	Nics           []Nic           `json:"nics,omitempty"`
 	DiskIO         []DiskIO        `json:"disk_io,omitempty"`
 	Zfs            *Zfs            `json:"zfs,omitempty"`
@@ -100,6 +103,11 @@ type Nic struct {
 	Name  string `json:"name"`
 	RxBps uint64 `json:"rx_bps"`
 	TxBps uint64 `json:"tx_bps"`
+}
+
+type Sensor struct {
+	Name  string  `json:"name"`
+	TempC float32 `json:"temp_c"`
 }
 
 type DiskIO struct {

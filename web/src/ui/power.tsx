@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react"
-import { Button, Empty, ErrorNote, Input, Panel, Pulse, RangeSelect, Skeleton, Table, Td, TimeSeries, Unavailable } from "./components"
-import { byMonth, dayCost, type EnergyDay, kwhPrice, lastDays, money, type PowerHours, steadyCost, tempoPrice, tempoSlot, today, totals } from "./energy"
+import { Button, Empty, ErrorNote, Input, Panel, Pulse, RangeSelect, Skeleton, Table, Td, Unavailable } from "./components"
+import { TimeSeries } from "./time-chart"
+import { byMonth, dayCost, type EnergyDay, kwhPrice, lastDays, money, type PowerHours, steadyCost, tempoDayPrice, tempoPrice, tempoSlot, today, totals } from "./energy"
 import { lang, t } from "./i18n"
 import { api, fmt, sortRows, tooOld, useApi } from "./lib"
-import { niceMax } from "./nextdns"
 import { SettingForm } from "./settings"
 import { Link, PageHeader, Section } from "./shell"
 import { TempoTiles } from "./tempo"
@@ -83,7 +83,7 @@ export function PowerHistory({ path, compact }: { path: string; compact?: boolea
   const plugs = Object.entries(data.plugs).filter(([, p]) => p.length).sort(([, a], [, b]) => mean(b) - mean(a))
   const several = !compact && plugs.length > 1
   const lines: [string, Draw[]][] = several ? [[t("Total"), data.total], ...plugs.slice(0, MAX_LINES - 1)] : [[plugs.length === 1 ? plugs[0][0] : t("Total"), data.total]]
-  return <TimeSeries compact={compact} fill={!several} format={watts} max={niceMax(Math.max(10, ...data.total.map((p) => p.v)))}
+  return <TimeSeries compact={compact} fill={!several} format={watts}
     series={lines.map(([name, values], i) => ({ name, values, color: `var(--color-s${i + 1})` }))} />
 }
 
@@ -100,6 +100,40 @@ function Big({ label, value, unit, cost, sub }: { label: string; value: ReactNod
 }
 
 const SPAN_LABELS = { hour: "Per hour", day: "Per day", week: "Per week", month: "Per month", year: "Per year" }
+
+const COLOURS = [["BLUE", 300], ["WHITE", 43], ["RED", 22]] as const
+
+/** The same draw on each colour of Tempo, in peak and off-peak hours, with today and tomorrow marked. */
+function TempoCosts({ e, watts, prices }: { e: Energy; watts: number; prices: string }) {
+  const cfg = e.cfg.data, kw = watts / 1000, tempo = e.tempo.data
+  const cell = (colour: string, offPeak: boolean) => {
+    const p = tempoPrice(cfg, colour, offPeak)
+    return <Td className="tabular-nums">{t("{c} per hour", { c: money(kw * p, e.cur, 4) })}<span className="block text-xs text-fg3">{t("{p} per kWh", { p: money(p, e.cur, 4) })}</span></Td>
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <Table head={["Tempo day", "Peak hours", "Off-peak hours", "Per day", "Per year"]}>
+        {COLOURS.map(([c, days]) => {
+          const day = kw * 24 * tempoDayPrice(cfg, c)
+          const when = [tempo?.today === c && t("Today"), tempo?.tomorrow === c && t("Tomorrow")].filter(Boolean).join(", ")
+          return (
+            <tr key={c} className={tempo?.today === c ? "bg-raised/40" : ""}>
+              <Td className="font-medium"><span className="inline-flex items-center gap-2"><span className={`size-2.5 rounded-sm ${TEMPO_BAR[c]}`} aria-hidden />{t(`Tempo ${TEMPO_NAMES[c]} day`)}</span>{when && <span className="block text-xs font-normal text-accent">{when}</span>}</Td>
+              {cell(c, false)}{cell(c, true)}
+              <Td className="font-medium tabular-nums">{money(day, e.cur)}</Td>
+              <Td className="tabular-nums">{money(day * days, e.cur)}<span className="block text-xs text-fg3">{t("{n} days", { n: days })}</span></Td>
+            </tr>
+          )
+        })}
+      </Table>
+      <p className="text-xs text-fg3">
+        {t(tempo?.configured ? "Peak hours run from 06:00 to 22:00. The colour of the day comes from RTE." : "Peak hours run from 06:00 to 22:00. Add your RTE API keys in Settings to know the colour of the day.")}{" "}
+        {cfg.cre_auto ? (cfg.cre_since ? t("Regulated prices of the CRE, in force since {date}.", { date: fmt.date(cfg.cre_since) }) : t("Prices kept up to date from the CRE.")) : t("Prices typed by hand.")}{" "}
+        <Link to={prices} className="text-accent">{t("Electricity prices")}</Link>
+      </p>
+    </div>
+  )
+}
 
 /** What a draw costs, typed in watts or the plugs' own until then: so far, then over each period. */
 function CostCalculator({ e, prices }: { e: Energy; prices: string }) {
@@ -119,7 +153,7 @@ function CostCalculator({ e, prices }: { e: Energy; prices: string }) {
     </div>
   )
   return (
-    <Panel title={t("Cost calculator")} help="What a device costs if it draws this power without a pause. The live cost counts from the moment you type. With EDF Tempo, the hour takes the price now and the longer periods the average of a year; a month is a twelfth of a year.">
+    <Panel title={t("Cost calculator")} help="What a device costs if it draws this power without a pause. The live cost counts from the moment you type. With EDF Tempo, the hour takes the price now, the day the colour of today, and the longer periods the average of a year; a month is a twelfth of a year.">
       {!e.cfg.data ? <Skeleton /> : !e.priced ? <Empty>{t("Enter the prices of your contract to count the electricity.")} <Link to={prices} className="text-accent">{t("Electricity prices")}</Link></Empty> : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3">
@@ -128,8 +162,9 @@ function CostCalculator({ e, prices }: { e: Energy; prices: string }) {
           </div>
           <dl className="grid grid-cols-6 gap-3 max-xl:grid-cols-3 max-sm:grid-cols-2">
             {tile("Live cost", money(run.cost, e.cur, 5), t("in {s} s", { s: Math.round((run.at - run.since) / 1000) }), true)}
-            {steadyCost(watts, e.cfg.data, price).map((s) => tile(SPAN_LABELS[s.span], money(s.cost, e.cur, s.span === "hour" ? 4 : 2), kwh(s.kwh)))}
+            {steadyCost(watts, e.cfg.data, price, e.colours[tempoSlot(Date.now() / 1000).day]).map((s) => tile(SPAN_LABELS[s.span], money(s.cost, e.cur, s.span === "hour" ? 4 : 2), kwh(s.kwh)))}
           </dl>
+          {e.cfg.data.tempo && <TempoCosts e={e} watts={watts} prices={prices} />}
         </div>
       )}
     </Panel>

@@ -126,6 +126,14 @@ pub struct Report {
     /// What is left in the machine's own battery. Absent without one.
     #[serde(default)]
     pub battery_pct: Option<f32>,
+    #[serde(default)]
+    pub cpu_model: String,
+    /// Each temperature with its chip and label, single cores left out.
+    #[serde(default)]
+    pub sensors: Vec<Sensor>,
+    /// TCP connections in use, then those closing.
+    #[serde(default)]
+    pub tcp: [u32; 2],
     /// Traffic of each network interface the totals count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nics: Vec<Nic>,
@@ -145,6 +153,12 @@ pub struct Nic {
     pub name: String,
     pub rx_bps: u64,
     pub tx_bps: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Sensor {
+    pub name: String,
+    pub temp_c: f32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
