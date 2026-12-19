@@ -19,7 +19,7 @@ const kind = (v, seen) =>
   Array.isArray(v) ? v.map((x) => kind(x, seen))
   : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort().map(([k, x]) => [k, k === "shared_database" ? "<setup>" : kind(x, seen)]))
   : typeof v !== "string" ? v
-  : v.replace(/\d{4}-\d\d-\d\d[ T][\d:.]+Z/g, "<date>").replace(/nyx_[0-9a-f]{48}/g, "<token>").replace(/nyx_[0-9a-f]{4}….{4}/g, "<hint>").replace(/[a-z0-9]{15}/g, (x) => (seen.has(x) ? "<id>" : x)).replace(/[a-z0-9]{16,}/g, (x) => [...seen].reduce((t, id) => t.replace(id, "<id>"), x))
+  : v.replace(/\d{4}-\d\d-\d\d[ T][\d:.]+Z/g, "<date>").replace(/(nyx_|\b)[0-9a-f]{48}\b/g, "<token>").replace(/_[a-z0-9]{10}(\.\w+)$/, "_<random>$1").replace(/nyx_[0-9a-f]{4}….{4}/g, "<hint>").replace(/[a-z0-9]{15}/g, (x) => (seen.has(x) ? "<id>" : x)).replace(/[a-z0-9]{16,}/g, (x) => [...seen].reduce((t, id) => t.replace(id, "<id>"), x))
 
 async function send(i, who, method, path, body, headers = {}) {
   const fill = (s) => s.replace(/\$(\w+)/g, (_, k) => vars[i][k] ?? "missing")
@@ -135,6 +135,34 @@ for (const who of ["owner", "guest"]) {
   await both(who, "PUT", "/api/settings/reminders", { warranty_days: 30 })
   for (const k of ["reminders", "link", "session_secret", "costs"]) await both(who, "GET", `/api/settings/${k}`)
 }
+
+// Tasks, events, shares, files and DNS checks.
+await make("dns_records", [{ name: "localhost", type: "A", value: "127.0.0.1" }, { name: "nas.invalid", type: "A", value: "10.0.10.21" }, { name: "x.invalid", type: "TXT", value: "v" }, { name: "bad.invalid", type: "AAAA", value: "nope" }])
+for (const [i, b] of [{ title: "Order disks", tags: " web, ,urgent ", due: "2026-12-24 00:00:00.000Z" }, { title: "Call", kind: "event", due: "2026-12-24 10:00:00.000Z" }, { title: "Old", done: true }, { title: "Off", status: "cancelled" }].entries()) await both("owner", "POST", "/api/tasks", b, { keep: { ["task" + i]: "id" } })
+await both("owner", "POST", "/api/tasks", { title: "x", status: "nonsense" })
+await both("owner", "POST", "/api/tasks", { title: "" }, { textMayDiffer: true })
+await both("guest", "POST", "/api/tasks", { title: "x" })
+await both("owner", "PATCH", "/api/tasks/$task0", { title: "Order disks", status: "doing" })
+await both("owner", "PATCH", "/api/tasks/nothere", { title: "x" })
+await both("owner", "DELETE", "/api/tasks/$task3")
+for (const p of ["/api/tasks", "/api/events", "/api/overview"]) await both("owner", "GET", p)
+await both("owner", "POST", "/api/sync")
+await both("owner", "POST", "/api/dns/check")
+for (const b of [{ coll: "hardware", record: "$hardware0", label: "x", days: 2 }, { coll: "virtual_assets", record: "$virtual_assets0" }, { coll: "map" }, { coll: "users", record: "$hardware0" }, { coll: "hardware", record: "nothere" }, { coll: "map", days: 9999 }]) {
+  await both("owner", "POST", "/api/shares", b, { keep: { share: "token" } })
+  await both("nobody", "GET", "/api/public/$share")
+}
+await both("guest", "POST", "/api/shares", { coll: "map" })
+await both("owner", "GET", "/api/c/shares")
+for (const [kind, name] of [["text/html", "facture%20n%C2%B01.html"], ["image/png", "..%2Fphoto%22.png"], ["image/svg+xml", "logo.svg"]]) {
+  await both("owner", "POST", "/api/attachments/hardware/$hardware0", "<b>", { headers: { "content-type": kind, "x-file-name": name }, keep: { file: "id" } })
+  for (const q of ["", "?download=true"]) await both("owner", "GET", "/api/attachments/$file" + q)
+  await both("nobody", "GET", "/api/attachments/$file")
+}
+await both("guest", "POST", "/api/attachments/hardware/$hardware0", "x")
+await both("owner", "POST", "/api/attachments/users/$hardware0", "x")
+await both("owner", "GET", "/api/attachments/nothere")
+await both("owner", "GET", "/api/qr?text=")
 
 // Passwords, changes to accounts, and the end.
 await both("owner", "POST", "/api/auth/password", { current: "wrong", password: pass + "2" })

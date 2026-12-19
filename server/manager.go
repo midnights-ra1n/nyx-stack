@@ -17,7 +17,7 @@ import (
 var (
 	managerSettings = []string{"link", "nextcloud", "proxmox", "nextdns", "updates", "reminders", "dashboard", "costs"}
 	// Those that already change something here. The others would be saved and do nothing.
-	portedSettings = []string{"reminders", "dashboard", "costs"}
+	portedSettings = []string{"nextcloud", "reminders", "dashboard", "costs"}
 	linkPages      = []string{"overview", "tempo", "pipelines", "hosts", "power", "power_days", "power_hours", "traffic"}
 	linkRange      = regexp.MustCompile(`^[A-Za-z0-9]{1,6}$`)
 )
@@ -222,12 +222,20 @@ func (s *Server) scan(_ http.ResponseWriter, r *http.Request, _ *call) (any, err
 	return row{"alive": alive, "at": now}, nil
 }
 
-func (s *Server) mapExport(w http.ResponseWriter, r *http.Request, _ *call) (any, error) {
+func (s *Server) drawMap(ctx context.Context, format string) (text, kind, ext string, err error) {
 	var nodes, links, vpn, ports, hardware, zones []row
-	if err := s.lists(r.Context(), []wanted{{&nodes, "map_nodes", ""}, {&links, "map_links", ""}, {&vpn, "vpn_links", ""}, {&ports, "ports", ""}, {&hardware, "hardware", ""}, {&zones, "map_zones", ""}}); err != nil {
+	if err = s.lists(ctx, []wanted{{&nodes, "map_nodes", ""}, {&links, "map_links", ""}, {&vpn, "vpn_links", ""}, {&ports, "ports", ""}, {&hardware, "hardware", ""}, {&zones, "map_zones", ""}}); err != nil {
+		return "", "", "", err
+	}
+	text, kind, ext = exportMap(format, nodes, withCables(nodes, withVPN(nodes, links, vpn), ports, hardware), zones)
+	return text, kind, ext, nil
+}
+
+func (s *Server) mapExport(w http.ResponseWriter, r *http.Request, _ *call) (any, error) {
+	text, kind, ext, err := s.drawMap(r.Context(), r.PathValue("format"))
+	if err != nil {
 		return nil, err
 	}
-	text, kind, ext := exportMap(r.PathValue("format"), nodes, withCables(nodes, withVPN(nodes, links, vpn), ports, hardware), zones)
 	if ext == "" {
 		return nil, errNotFound
 	}

@@ -6,6 +6,7 @@ require (
 	ganigeorgiev.com/pocketbase/pocketbase v0.41.1
 	github.com/go-webauthn/webauthn v0.18.2
 	golang.org/x/net v0.62.0
+	rsc.io/qr v0.2.0
 )
 
 require (

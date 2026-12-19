@@ -36,6 +36,7 @@ type Server struct {
 	limiter   limiter
 	flows     flows
 	setupOnce sync.Mutex
+	calendar  calendar
 	// Writes that outlive their request: the database closes after them.
 	work sync.WaitGroup
 }
@@ -92,6 +93,8 @@ func newServer(ctx context.Context, env Env, role string) (*Server, error) {
 	s.auditRoutes()
 	s.crudRoutes()
 	s.managerRoutes()
+	s.taskRoutes()
+	s.recordRoutes()
 	s.mux.Handle("/", app(role))
 	return s, nil
 }
@@ -119,11 +122,20 @@ func run(role, port string) error {
 		}
 		return err
 	}
-	s.work.Go(func() {
-		every(ctx, 24*time.Hour, "audit retention", func(ctx context.Context) error {
+	for _, l := range []struct {
+		period time.Duration
+		name   string
+		f      func(context.Context) error
+	}{
+		{24 * time.Hour, "audit retention", func(ctx context.Context) error {
 			return s.db.prune(ctx, "audit", "created", time.Now().Add(-auditKeep))
-		})
-	})
+		}},
+		{30 * time.Second, "nextcloud", s.syncCalendar},
+		{5 * time.Minute, "repeating interventions", s.repeatInterventions},
+		{time.Hour, "attachment cleanup", s.tidyFiles},
+	} {
+		s.work.Go(func() { every(ctx, l.period, l.name, l.f) })
+	}
 	err = serve(ctx, env, s.mux, 5*time.Second)
 	stop()
 	return errors.Join(err, s.close())

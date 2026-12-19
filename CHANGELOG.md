@@ -54,6 +54,8 @@ What users notice in each stable release. Files and betas are on the
 
 ### Fixed
 
+- A database that did not answer during the hourly cleanup could make the manager delete files
+  attached to records that still exist. It now deletes a file only when its record is gone.
 - Cards of the overviews say why they could not load, instead of "No host yet." or grey bars
   that never end.
 - **Overviews**: figures that are still loading or cannot be read show a dash, not a green

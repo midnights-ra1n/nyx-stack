@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -57,9 +58,19 @@ type pbError struct {
 
 func (e *pbError) Error() string { return fmt.Sprintf("PocketBase %d: %s", e.status, e.text) }
 
+// form is a body that is not JSON.
+type form struct {
+	kind string
+	data []byte
+}
+
+// call sends one request. The answer is read as JSON, or as it is into a *[]byte.
 func (s *store) call(ctx context.Context, method, path string, query url.Values, body any, token string, out any) error {
 	var in io.Reader
-	if body != nil {
+	kind := "application/json"
+	if f, ok := body.(form); ok {
+		in, kind = bytes.NewReader(f.data), f.kind
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return err
@@ -73,7 +84,7 @@ func (s *store) call(ctx context.Context, method, path string, query url.Values,
 	if err != nil {
 		return err
 	}
-	r.Header.Set("content-type", "application/json")
+	r.Header.Set("content-type", kind)
 	if token != "" {
 		r.Header.Set("authorization", token)
 	}
@@ -88,6 +99,10 @@ func (s *store) call(ctx context.Context, method, path string, query url.Values,
 	}
 	if res.StatusCode >= 300 {
 		return &pbError{res.StatusCode, string(data)}
+	}
+	if raw, ok := out.(*[]byte); ok {
+		*raw = data
+		return nil
 	}
 	if out == nil || len(data) == 0 {
 		return nil
@@ -209,6 +224,37 @@ func (s *store) delete(ctx context.Context, coll, id string) error {
 func (s *store) create(ctx context.Context, coll string, body row) (row, error) {
 	var out row
 	err := s.req(ctx, "POST", "/api/collections/"+coll+"/records", nil, body, &out)
+	return out, err
+}
+
+// upload creates a record that holds a file.
+func (s *store) upload(ctx context.Context, coll string, fields map[string]string, field, name string, data []byte) (row, error) {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for k, v := range fields {
+		if err := w.WriteField(k, v); err != nil {
+			return nil, err
+		}
+	}
+	part, err := w.CreateFormFile(field, name)
+	if err == nil {
+		_, err = part.Write(data)
+	}
+	if err == nil {
+		err = w.Close()
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out row
+	err = s.req(ctx, "POST", "/api/collections/"+coll+"/records", nil, form{w.FormDataContentType(), b.Bytes()}, &out)
+	return out, err
+}
+
+// file reads a file of a record.
+func (s *store) file(ctx context.Context, coll, id, name string) ([]byte, error) {
+	var out []byte
+	err := s.req(ctx, "GET", filePath(coll, id, name), nil, nil, &out)
 	return out, err
 }
 

@@ -109,7 +109,8 @@ pub async fn tidy_attachments(app: &App) -> anyhow::Result<()> {
     for a in pb.list("attachments", "", "").await? {
         let key = (a["coll"].as_str().unwrap_or_default().to_string(), a["record"].as_str().unwrap_or_default().to_string());
         if !known.contains_key(&key) {
-            let exists = ATTACHABLE.contains(&key.0.as_str()) && is_id(&key.1) && pb.get(&key.0, &key.1).await.is_ok();
+            // A failure must not read as "gone": the files would be deleted.
+            let exists = ATTACHABLE.contains(&key.0.as_str()) && is_id(&key.1) && pb.first(&key.0, &format!("id = {}", pb_quote(&key.1))).await?.is_some();
             known.insert(key.clone(), exists);
         }
         if !known[&key] {

@@ -88,7 +88,11 @@ func (s *Server) route(who access, pattern string, h handler) {
 		c := &call{}
 		out, err := s.admit(who, r, c)
 		if err == nil {
-			if pattern != setupRoute { // reads its own, larger
+			switch pattern {
+			case setupRoute: // reads its own, larger
+			case uploadRoute:
+				r.Body = http.MaxBytesReader(w, r.Body, maxFile+1)
+			default:
 				r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 			}
 			out, err = h(w, r, c)

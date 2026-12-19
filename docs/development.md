@@ -130,7 +130,8 @@ so there is no second program and no database port.
 | Done | Still only in Rust |
 | --- | --- |
 | Accounts, roles, sessions, passkeys, API tokens, audit log | The whole monitor |
-| The manager's records (`/api/c/…`) and their history, IPAM, routing simulation, network map, overview | The manager's writes to tasks, shares, reminders, imports of hosts, DNS sync |
+| The manager's records (`/api/c/…`) and their history, IPAM, routing simulation, network map, overview | Reminders, imports of hosts, DNS sync |
+| Tasks and events with Nextcloud, files attached to records, shares, QR codes, DNS checks, repeating interventions | The link to a monitor can be read, not set |
 | First-start database choice, sealed passwords, TLS, the web interface, reading a linked monitor | Notifications, MCP, backups, updates, integrations, the Cloudflare relay |
 
 Settings of what is not there yet are refused with a 501, rather than saved without effect.
