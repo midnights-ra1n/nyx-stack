@@ -87,6 +87,9 @@ type Report struct {
 	Gpus           []Gpu           `json:"gpus,omitzero"`
 	Load           [3]float32      `json:"load"`
 	CPUs           uint32          `json:"cpus"`
+	IowaitPct      float32         `json:"iowait_pct,omitempty"`
+	StealPct       float32         `json:"steal_pct,omitempty"`
+	BatteryPct     *float32        `json:"battery_pct,omitempty"`
 	Nics           []Nic           `json:"nics,omitempty"`
 	DiskIO         []DiskIO        `json:"disk_io,omitempty"`
 	Zfs            *Zfs            `json:"zfs,omitempty"`
@@ -251,11 +254,13 @@ type Progress struct {
 }
 
 type Disk struct {
-	Mount  string `json:"mount"`
-	Used   uint64 `json:"used"`
-	Total  uint64 `json:"total"`
-	Fs     string `json:"fs"`
-	Device string `json:"device"`
+	Mount       string `json:"mount"`
+	Used        uint64 `json:"used"`
+	Total       uint64 `json:"total"`
+	Fs          string `json:"fs"`
+	Device      string `json:"device"`
+	InodesUsed  uint64 `json:"inodes_used,omitempty"`
+	InodesTotal uint64 `json:"inodes_total,omitempty"`
 }
 
 type Container struct {

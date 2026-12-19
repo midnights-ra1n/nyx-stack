@@ -129,7 +129,7 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
         let st = &mut *guard;
         st.images.latest = found;
         if daily {
-            for h in st.hosts.values().filter(|h| !h.muted && h.alerting.on("updates") && h.online(Utc::now().timestamp())) {
+            for h in st.hosts.values().filter(|h| !h.muted && h.alerting.on("updates", &st.thresholds) && h.online(Utc::now().timestamp())) {
                 let Some(live) = &h.live else { continue };
                 let mut names = vec![];
                 for c in &live.containers {
@@ -143,7 +143,7 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
             }
             // Proxmox OCI containers report through their host, and may have no agent of their own.
             let images = &mut st.images;
-            for h in st.hosts.values().filter(|h| !h.muted && h.alerting.on("updates")) {
+            for h in st.hosts.values().filter(|h| !h.muted && h.alerting.on("updates", &st.thresholds)) {
                 if images.oci_outdated(h) && images.told.insert((h.id.clone(), images.latest[&h.oci_image].clone())) {
                     news.push((h.name.clone(), vec![h.oci_image.clone()]));
                 }

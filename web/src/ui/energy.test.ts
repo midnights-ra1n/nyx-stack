@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { starts, tempoSlot, today, totals } from "./energy"
+import { starts, steadyCost, tempoSlot, today, totals } from "./energy"
 
 const at = (s: string) => new Date(s).getTime() / 1000
 
@@ -35,5 +35,20 @@ describe("energy over periods", () => {
     expect(tempoSlot(at("2026-12-09T05:00:00"))).toEqual({ day: "2026-12-08", offPeak: true })
     expect(tempoSlot(at("2026-12-09T12:00:00"))).toEqual({ day: "2026-12-09", offPeak: false })
     expect(tempoSlot(at("2026-12-09T22:30:00"))).toEqual({ day: "2026-12-09", offPeak: true })
+  })
+})
+
+describe("the cost of a draw typed in watts", () => {
+  const of = (cfg: any, now: number) => Object.fromEntries(steadyCost(100, cfg, now).map((s) => [s.span, s]))
+  it("prices each period from one rate", () => {
+    const c = of({ price_kwh: 0.2 }, 0.2)
+    expect([c.hour, c.day, c.week, c.month, c.year].map((s) => Number(s.cost.toFixed(4)))).toEqual([0.02, 0.48, 3.36, 14.6, 175.2])
+    expect(c.year.kwh).toBe(876)
+  })
+  it("with Tempo, prices the hour at the rate now and the rest at the yearly average", () => {
+    const cfg = { tempo: true, blue: 0.1, white: 0.1, red: 0.1 + 365 / 220 }
+    const c = of(cfg, 0.7)
+    expect(c.hour.cost).toBeCloseTo(0.07)
+    expect(c.day.cost).toBeCloseTo(2.4 * 0.2)
   })
 })

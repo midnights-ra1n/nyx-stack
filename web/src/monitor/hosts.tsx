@@ -15,7 +15,7 @@ import { HostLogs } from "./logs"
 import { hostLevel, hostTrouble } from "./overview"
 import { VpnTable } from "./vpn"
 import { HostServices } from "./services"
-import { LevelTable, MEASURES } from "./levels"
+import { alertBody, AlertList, ALERTS, NUMBERS, sameChecks } from "./levels"
 import { t, tn } from "../ui/i18n"
 import { allTags, hasTag, splitTags, Tag, TagInput, TagList, tagOptions } from "../ui/tags"
 import { axis, pointsOf } from "./metrics"
@@ -27,14 +27,8 @@ const WATCH_CTS_HINT = "Every container gets the agent, installed from this host
 const UNINSTALL = 'sudo "$(command -v nyx-agent)" uninstall'
 const kindLabel = (k: string) => KINDS.find((x) => x.value === k)?.label ?? k
 
-/** What a host can alert on, as the monitor names its checks. CPU, swap and restarts are off until picked. */
-export const CHECKS: [string, string][] = [
-  ["offline", "Not responding"], ["cpu", "CPU, averaged over 5 minutes"], ["mem", "Memory"], ["swap", "Swap"],
-  ["disk", "Disk space"], ["temp", "Temperature"], ["smart", "Disk health (SMART, ZFS, RAID, Btrfs)"], ["ups", "UPS on battery"], ["services", "Failed services"],
-  ["containers", "Containers stopped with an error, restarting or unhealthy"], ["vpn", "VPN tunnels down"],
-  ["updates", "Updates available"], ["reboot", "Restart required"],
-]
-const DEFAULT_CHECKS = ["offline", "mem", "disk", "temp", "smart", "ups", "services", "containers", "vpn", "updates"]
+/** Where a level saved up to 1.5 is read from: one pair then covered these four. */
+const OLD_PAIR: Record<string, string> = Object.fromEntries(["cpu", "mem", "swap", "disk"].flatMap((m) => ["warn", "crit"].map((l) => [`${m}_${l}`, l])))
 
 /** Alerts of one host: whether it alerts at all, on what, from which thresholds, and whether the MCP server tells about it. */
 function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: () => void; onSaved: () => void }) {
@@ -42,14 +36,15 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
   const [mute, setMute] = useState({ muted: !!h.muted, until: h.muted_until ?? 0 })
   const muted = mute.muted
   const [hidden, setHidden] = useState(!!h.mcp_hidden)
-  const [checks, setChecks] = useState<string[]>(a.checks ?? DEFAULT_CHECKS)
-  const [num, setNum] = useState<Record<string, string>>(Object.fromEntries([["offline_min", a.offline_min], ...MEASURES.flatMap(([m]) => ["warn", "crit"].map((l) => [`${m}_${l}`, a[`${m}_${l}`] || (m !== "temp" && a[l])]))].map(([k, v]) => [k, v ? String(v) : ""])))
+  const [checks, setChecks] = useState<string[]>(a.checks ?? th?.checks ?? [])
+  const [num, setNum] = useState<Record<string, string>>(Object.fromEntries(NUMBERS.map((k) => [k, a[k] || OLD_PAIR[k] && a[OLD_PAIR[k]]]).map(([k, v]) => [k, v ? String(v) : ""])))
   const [ignore, setIgnore] = useState((a.ignore ?? []).join("\n"))
   const [error, setError] = useState("")
   const physical = h.kind === "physical" || h.kind === "proxmox"
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
-    const alerting = { checks, ...Object.fromEntries(Object.entries(num).map(([k, v]) => [k, Number(v) || 0])), ignore: ignore.split("\n").map((l: string) => l.trim()).filter(Boolean) }
+    // The same alerts as everywhere: the host keeps following the settings.
+    const alerting = { ...alertBody(checks, num), checks: sameChecks(checks, th?.checks ?? []) ? null : checks, ignore: ignore.split("\n").map((l: string) => l.trim()).filter(Boolean) }
     try { await api(`/api/hosts/${h.id}`, { method: "PATCH", body: { muted, muted_until: mute.until, mcp_hidden: hidden, alerting } }); onSaved(); onClose() } catch (err) { setError((err as Error).message) }
   }
   return (
@@ -62,21 +57,10 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
         <fieldset disabled={muted} className="flex flex-col gap-5 disabled:opacity-50">
           <div>
             <legend className="mb-2 font-medium">{t("Alert on")}</legend>
-            <div className="grid grid-cols-2 gap-x-6 max-sm:grid-cols-1">
-              {CHECKS.filter(([k]) => k !== "smart" || physical || h.pools?.length).map(([k, label]) => (
-                <Check key={k} label={t(label)} checked={checks.includes(k)} onChange={(e) => setChecks(e.target.checked ? [...checks, k] : checks.filter((x) => x !== k))} />
-              ))}
-            </div>
+            <AlertList checks={checks} onChecks={setChecks} num={num} onNum={(v) => setNum(v)} inherited={th ?? {}} shown={ALERTS.filter((c) => c.key !== "smart" || physical || h.pools?.length)} />
+            <p className="mt-2 text-[13px] text-fg3">{t("Empty fields follow the settings, shown in grey. What differs from them stays on this host when they change.")}</p>
           </div>
-          <div>
-            <p className="mb-2 font-medium">{t("Thresholds")}</p>
-            <LevelTable value={num} onChange={setNum} inherited={th} />
-            <p className="mt-2 text-[13px] text-fg3">{t("Empty fields follow the settings, shown in grey.")}</p>
-          </div>
-          <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
-            <Input label="Down after (minutes)" type="number" min={0} max={10080} value={num.offline_min} placeholder="0" onChange={(e) => setNum({ ...num, offline_min: e.target.value })} hint="0: after two missed reports, about a minute. More for a host that sleeps or reboots often." />
-            <TextArea label="Never alert on" rows={4} value={ignore} placeholder={"/boot/efi\nnginx.service\nwatchtower"} onChange={(e) => setIgnore(e.target.value)} hint="One per line, as named in Nyx: a mount point, a disk, a service, a container or a VPN interface." />
-          </div>
+          <TextArea label="Never alert on" rows={4} value={ignore} placeholder={"/boot/efi\nnginx.service\nwatchtower"} onChange={(e) => setIgnore(e.target.value)} hint="One per line, as named in Nyx: a mount point, a disk, a service, a container or a VPN interface." />
         </fieldset>
         <ErrorNote>{error}</ErrorNote>
         <div className="flex gap-3 border-t border-line pt-4">
@@ -1058,7 +1042,7 @@ export function HostDetail({ id }: { id: string }) {
         </Modal>
       )}
       {h.mcp_hidden && <p role="note" className="mb-4 flex items-center gap-2 rounded-panel bg-raised px-5 py-2.5 text-fg2"><EyeSlashIcon className="size-5 shrink-0" aria-hidden />{t("Hidden from the MCP server: assistants do not see this host.")}</p>}
-      {alerting && <AlertSettings h={h} th={thresholds} onClose={() => setAlerting(false)} onSaved={reload} />}
+      {alerting && thresholds.checks && <AlertSettings h={h} th={thresholds} onClose={() => setAlerting(false)} onSaved={reload} />}
       {watched && <p role="note" className="mb-4 rounded-panel bg-raised px-5 py-2.5 text-fg2">{t("Measured by its Proxmox host, with no agent inside. Logs, updates and Docker state need an agent.")}</p>}
       {h.oci && !watched && <p role="note" className="mb-4 rounded-panel bg-warn-soft px-5 py-2.5 text-warn">{t("This container runs an OCI image: logs, updates and Docker state stay empty when the image lacks journald, a package manager or Docker.")}</p>}
       {tabs.length > 1 && <div className="mb-4"><Tabs line tabs={tabs} value={shown.id} onChange={pick} /></div>}

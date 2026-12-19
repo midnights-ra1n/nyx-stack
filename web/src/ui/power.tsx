@@ -1,6 +1,6 @@
-import { type ReactNode, useState } from "react"
-import { Button, Empty, ErrorNote, Panel, Pulse, RangeSelect, Skeleton, Table, Td, TimeSeries, Unavailable } from "./components"
-import { byMonth, dayCost, type EnergyDay, kwhPrice, lastDays, money, type PowerHours, tempoPrice, tempoSlot, today, totals } from "./energy"
+import { type ReactNode, useEffect, useState } from "react"
+import { Button, Empty, ErrorNote, Input, Panel, Pulse, RangeSelect, Skeleton, Table, Td, TimeSeries, Unavailable } from "./components"
+import { byMonth, dayCost, type EnergyDay, kwhPrice, lastDays, money, type PowerHours, steadyCost, tempoPrice, tempoSlot, today, totals } from "./energy"
 import { lang, t } from "./i18n"
 import { api, fmt, sortRows, tooOld, useApi } from "./lib"
 import { niceMax } from "./nextdns"
@@ -96,6 +96,43 @@ function Big({ label, value, unit, cost, sub }: { label: string; value: ReactNod
       {cost && <p className="mt-1.5 text-lg font-medium tabular-nums text-accent">{cost}</p>}
       {sub && <p className="mt-0.5 text-xs text-fg3">{sub}</p>}
     </section>
+  )
+}
+
+const SPAN_LABELS = { hour: "Per hour", day: "Per day", week: "Per week", month: "Per month", year: "Per year" }
+
+/** What a draw costs, typed in watts or the plugs' own until then: so far, then over each period. */
+function CostCalculator({ e, prices }: { e: Energy; prices: string }) {
+  const [typed, setTyped] = useState<string>()
+  const value = typed ?? (e.plugs.length ? String(Math.round(e.watts)) : "100")
+  const watts = Math.max(0, Number(value) || 0), price = e.nowPrice
+  const [run, setRun] = useState({ since: Date.now(), at: Date.now(), cost: 0 })
+  useEffect(() => setRun({ since: Date.now(), at: Date.now(), cost: 0 }), [typed])
+  useEffect(() => {
+    const id = setInterval(() => setRun((r) => { const at = Date.now(); return { ...r, at, cost: r.cost + ((watts / 1000) * price * (at - r.at)) / 3_600_000 } }), 1000)
+    return () => clearInterval(id)
+  }, [watts, price])
+  const tile = (label: string, amount: string, sub: string, live = false) => (
+    <div key={label} className="rounded-box border border-line px-4 py-3">
+      <dt className="text-[13px] text-fg2">{t(label)}</dt>
+      <dd className={`mt-1 text-lg font-medium tabular-nums ${live ? "text-accent" : ""}`}>{amount}<span className="block text-xs font-normal text-fg3">{sub}</span></dd>
+    </div>
+  )
+  return (
+    <Panel title={t("Cost calculator")} help="What a device costs if it draws this power without a pause. The live cost counts from the moment you type. With EDF Tempo, the hour takes the price now and the longer periods the average of a year; a month is a twelfth of a year.">
+      {!e.cfg.data ? <Skeleton /> : !e.priced ? <Empty>{t("Enter the prices of your contract to count the electricity.")} <Link to={prices} className="text-accent">{t("Electricity prices")}</Link></Empty> : (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-44"><Input label="Power, in watts" type="number" min={0} step="any" inputMode="decimal" value={value} onChange={(ev) => setTyped(ev.target.value)} /></div>
+            {typed !== undefined && e.plugs.length > 0 && <Button onClick={() => setTyped(undefined)}>{t("Use what the plugs draw")}</Button>}
+          </div>
+          <dl className="grid grid-cols-6 gap-3 max-xl:grid-cols-3 max-sm:grid-cols-2">
+            {tile("Live cost", money(run.cost, e.cur, 5), t("in {s} s", { s: Math.round((run.at - run.since) / 1000) }), true)}
+            {steadyCost(watts, e.cfg.data, price).map((s) => tile(SPAN_LABELS[s.span], money(s.cost, e.cur, s.span === "hour" ? 4 : 2), kwh(s.kwh)))}
+          </dl>
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -262,6 +299,7 @@ export function PowerPage({ src, title, extra, empty }: { src: PowerSource; titl
           <Big label="This month" value={figure(energy.month.toFixed(energy.month < 100 ? 2 : 1))} unit="kWh" cost={priced && counted && money(cost.month, cur)} sub={t("since the 1st")} />
         </div>
         {tempo.data?.configured && <TempoTiles tempo={tempo.data} className="auto-rows-[112px]" />}
+        <CostCalculator e={e} prices={src.prices} />
         <Panel title={t("Power over time")}><PowerHistory path={src.series(range)} /></Panel>
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <Panel title={t("Today, hour by hour")} help="Each hour's kWh, priced at that hour: with EDF Tempo, at the day's colour, peak hours from 06:00 to 22:00 and off-peak from 22:00 to 06:00.">

@@ -105,11 +105,12 @@ func (c *collector) report(cfg *Config) *Report {
 	net := readNetwork(c.net, nets, secs)
 	r := &Report{
 		AgentVersion: version, Hostname: hostname(), OS: osName(readFile("/etc/os-release")), Kernel: readFile("/proc/sys/kernel/osrelease"), Arch: arch(),
-		IP: net.ip, Kind: kind, CtAutoinstall: cfg.ctAutoinstall, DNS: cfg.dnsNames(), UptimeS: uptime(), CPUPct: c.cpuPct(inCt, secs),
+		IP: net.ip, Kind: kind, CtAutoinstall: cfg.ctAutoinstall, DNS: cfg.dnsNames(), UptimeS: uptime(),
 		MemUsed: sub(mem.used, arcShrinkable(readFile("/proc/spl/kstat/zfs/arcstats"))), MemTotal: mem.total, SwapUsed: mem.swapUsed, SwapTotal: mem.swapTotal,
 		NetRxBps: net.rx, NetTxBps: net.tx, Nics: net.nics, VPN: net.vpn, Disks: disks(), Load: loadAverage(), CPUs: uint32(max(cores(), 1)),
 		Logs: c.logs, Results: c.results, Progress: c.progress,
 	}
+	r.CPUPct, r.IowaitPct, r.StealPct = c.cpuPct(inCt, secs)
 	c.logs, c.results = nil, nil
 	if c.truenas != "" {
 		r.OS = "TrueNAS " + c.truenas // it keeps Debian's os-release: its own name tells more
@@ -121,6 +122,7 @@ func (c *collector) report(cfg *Config) *Report {
 	} else {
 		// A container sees the sensors and the disks of its host, which reports them itself.
 		r.TempC = hottest()
+		r.BatteryPct = battery("/sys/class/power_supply")
 		stats := diskstats(readFile("/proc/diskstats"))
 		r.DiskIO = diskRates(c.disks, stats, secs)
 		c.disks = stats
@@ -185,28 +187,29 @@ func (c *collector) metrics(r *Report) string {
 	return renderMetrics(&m)
 }
 
-// cpuPct is the busy share since the last report, 0 on the first. `/proc/stat` in a container is
+// cpuPct is the busy share since the last report, 0 on the first, then what `lost` tells. `/proc/stat` in a container is
 // the host's: its own cgroup says what it used, as a share of the cores it may use, like Proxmox
 // shows it.
-func (c *collector) cpuPct(inCt bool, secs float64) float32 {
+func (c *collector) cpuPct(inCt bool, secs float64) (busy, iowait, steal float32) {
 	if used, ok := field(readFile("/sys/fs/cgroup/cpu.stat"), "usage_usec"); inCt && ok {
 		before := c.cgroup
 		c.cgroup = used
 		if before == 0 {
-			return 0
+			return 0, 0, 0
 		}
-		return float32(min(float64(sub(used, before))/1e6/secs/cores()*100, 100))
+		return float32(min(float64(sub(used, before))/1e6/secs/cores()*100, 100)), 0, 0
 	}
 	now, ok := parseCPU(readFile("/proc/stat"))
 	if !ok {
-		return 0
+		return 0, 0, 0
 	}
 	before := c.cpu
 	c.cpu = now
 	if before == (cpuTimes{}) {
-		return 0
+		return 0, 0, 0
 	}
-	return now.since(before)
+	iowait, steal = now.lost(before)
+	return now.since(before), iowait, steal
 }
 
 // detectKind is what the machine is, according to systemd. Empty where it cannot say, as in the

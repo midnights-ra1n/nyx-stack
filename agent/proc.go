@@ -150,7 +150,7 @@ func cgroupMemory(hostTotal uint64) (used, total uint64, ok bool) {
 	return min(sub(current, inactive), total), total, true
 }
 
-type cpuTimes struct{ busy, idle uint64 }
+type cpuTimes struct{ busy, idle, iowait, steal uint64 }
 
 // parseCPU reads the `cpu` line of `/proc/stat`: user (guests included), nice, system, irq and
 // softirq are busy; idle and iowait are idle. Steal is neither: it is the hypervisor's use.
@@ -160,7 +160,11 @@ func parseCPU(stat string) (t cpuTimes, ok bool) {
 	if len(f) < 8 || f[0] != "cpu" {
 		return t, false
 	}
-	return cpuTimes{number(f[1]) + number(f[2]) + number(f[3]) + number(f[6]) + number(f[7]), number(f[4]) + number(f[5])}, true
+	var stolen uint64 // absent from the oldest kernels
+	if len(f) > 8 {
+		stolen = number(f[8])
+	}
+	return cpuTimes{number(f[1]) + number(f[2]) + number(f[3]) + number(f[6]) + number(f[7]), number(f[4]) + number(f[5]), number(f[5]), stolen}, true
 }
 
 func (t cpuTimes) since(before cpuTimes) float32 {
@@ -169,6 +173,16 @@ func (t cpuTimes) since(before cpuTimes) float32 {
 		return 0
 	}
 	return float32(float64(busy) * 100 / float64(busy+idle))
+}
+
+// lost is the share of all CPU time spent waiting for disks, and taken by the hypervisor.
+func (t cpuTimes) lost(before cpuTimes) (iowait, steal float32) {
+	stolen := sub(t.steal, before.steal)
+	all := sub(t.busy, before.busy) + sub(t.idle, before.idle) + stolen
+	if all == 0 {
+		return 0, 0
+	}
+	return float32(float64(sub(t.iowait, before.iowait)) * 100 / float64(all)), float32(float64(stolen) * 100 / float64(all))
 }
 
 // quotaCores reads `cpu.max`: `200000 100000` is two cores; `max` is no limit.
@@ -246,8 +260,9 @@ func mounts(text string) []mount {
 func disks() []Disk {
 	out := []Disk{}
 	for _, m := range mounts(readFile("/proc/mounts")) {
-		if used, total, ok := statfs(m.path); ok && total > 0 {
-			out = append(out, Disk{m.path, used, total, m.fs, m.device})
+		if d, ok := statfs(m.path); ok && d.Total > 0 {
+			d.Mount, d.Fs, d.Device = m.path, m.fs, m.device
+			out = append(out, d)
 		}
 	}
 	return out
@@ -258,6 +273,28 @@ func disks() []Disk {
 func dfSpace(blocks, free, avail, size uint64) (used, total uint64) {
 	used = sub(blocks, free) * size
 	return used, used + avail*size
+}
+
+// --- battery ---
+
+// battery is what is left in the machine's own, as a laptop has: the average of several. Those
+// of a mouse or a headset say `Device`.
+func battery(dir string) *float32 {
+	var sum, n float32
+	supplies, _ := filepath.Glob(dir + "/*")
+	for _, p := range supplies {
+		if readFile(p+"/type") != "Battery" || readFile(p+"/scope") == "Device" {
+			continue
+		}
+		if v, ok := readNumber(p + "/capacity"); ok {
+			sum, n = sum+float32(min(v, 100)), n+1
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	sum /= n
+	return &sum
 }
 
 // --- temperature ---

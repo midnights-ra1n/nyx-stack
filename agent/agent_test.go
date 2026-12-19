@@ -35,7 +35,7 @@ func js(v any) string { b, _ := json.Marshal(v); return string(b) }
 func full() *Report {
 	return &Report{
 		AgentVersion: "1", Hostname: "h", OS: "Linux (Debian GNU/Linux 13)", Kernel: "6", Arch: "x86_64", IP: "10.0.0.2", Kind: kindProxmox, CtAutoinstall: true, DNS: []string{"1.1.1.1"},
-		UptimeS: 1, CPUPct: 12.5, MemUsed: 1, MemTotal: 2, SwapUsed: 1, SwapTotal: 2, NetRxBps: 1, NetTxBps: 2, Disks: []Disk{{"/", 1, 2, "ext4", "/dev/sda1"}}, TempC: ptr(float32(48)),
+		UptimeS: 1, CPUPct: 12.5, MemUsed: 1, MemTotal: 2, SwapUsed: 1, SwapTotal: 2, NetRxBps: 1, NetTxBps: 2, Disks: []Disk{{"/", 1, 2, "ext4", "/dev/sda1", 3, 4}}, TempC: ptr(float32(48)),
 		Containers: []Container{{"web", "nginx", "running", "Up", "0123456789ab", 1.5, 1, 2, "sha256:a"}},
 		Smart:      []SmartDisk{{"/dev/sda", "m", Warn, ptr(uint8(15)), ptr(int32(30)), ptr(uint64(1)), "r", "SSD", "s", ptr(uint64(2)), 3, ptr(uint64(4)), ptr(uint64(5))}},
 		Updates:    []PackageUpdate{{"openssl", "3", true, []string{"CVE-2024-5535"}, "high"}, {Name: "curl", Version: "8"}},
@@ -44,7 +44,7 @@ func full() *Report {
 		VPN: []VpnLink{{"wg0", "WireGuard", "10.8.0.2", true, 1, 2}}, Firewall: &Firewall{Backend: "ufw", Active: true, DefaultIn: "drop", Rules: []FwRule{{Action: "allow", Port: "22"}}, Listening: []Listener{{"tcp", 22, "*", "sshd", false}}},
 		Repos: []RepoFile{{"/etc/apt/sources.list", "deb"}}, Services: []Service{{Name: "ssh", Active: "active", Sub: "running", Since: 5, Pid: 1, Mem: 2, CPUPct: 0.5, Restarts: 1, Kind: "notify"}},
 		Pools: []Pool{{Name: "tank", Kind: "zfs", State: "DEGRADED", Health: Crit, FragPct: ptr(uint8(7))}}, Ups: []Ups{{Name: "u", Status: "OL", ChargePct: ptr(float32(97)), RuntimeS: ptr(uint64(60))}}, Gpus: []Gpu{{Name: "g", PowerW: ptr(float32(30))}},
-		Load: [3]float32{1, 0.5, 0.25}, CPUs: 4, Nics: []Nic{{"eth0", 1, 2}}, DiskIO: []DiskIO{{"sda", 1, 2, 3}},
+		Load: [3]float32{1, 0.5, 0.25}, CPUs: 4, IowaitPct: 1.5, StealPct: 2.5, BatteryPct: ptr(float32(80)), Nics: []Nic{{"eth0", 1, 2}}, DiskIO: []DiskIO{{"sda", 1, 2, 3}},
 		Zfs: &Zfs{1, 2, 3, 4, []Dataset{{"tank", "filesystem", 1, 2, 3, 1.5, 0, "/mnt/tank"}}}, TrueNas: &TrueNas{"25.04", []NasAlert{{"WARNING", "k", "t"}}, []NasTask{{"replication", "r", true, "ERROR", 5, "e"}}},
 	}
 }
@@ -325,8 +325,19 @@ func TestProcFiles(t *testing.T) {
 	eq(t, arcShrinkable("size 4 500\nc_min 4 1000\n"), uint64(0))
 	// user nice system idle iowait irq softirq steal guest guest_nice
 	c, _ := parseCPU("cpu  100 5 50 1000 20 3 2 400 30 0\ncpu0 1\n")
-	eq(t, c, cpuTimes{160, 1020}, "steal is not use")
-	eq(t, cpuTimes{260, 1320}.since(c), float32(25))
+	eq(t, c, cpuTimes{160, 1020, 20, 400}, "steal is not use")
+	iowait, steal := cpuTimes{210, 1060, 30, 410}.lost(c)
+	eq(t, []float32{iowait, steal}, []float32{10, 10})
+	dir := t.TempDir()
+	for name, files := range map[string][3]string{"BAT0": {"Battery", "", "40"}, "BAT1": {"Battery", "System", "60"}, "hid-mouse": {"Battery", "Device", "5"}, "AC": {"Mains", "", ""}} {
+		os.Mkdir(filepath.Join(dir, name), 0o755)
+		for i, f := range []string{"type", "scope", "capacity"} {
+			os.WriteFile(filepath.Join(dir, name, f), []byte(files[i]+"\n"), 0o644)
+		}
+	}
+	eq(t, *battery(dir), float32(50), "the mouse does not count")
+	eq(t, battery(t.TempDir()), (*float32)(nil))
+	eq(t, cpuTimes{busy: 260, idle: 1320}.since(c), float32(25))
 	eq(t, meminfo("MemTotal:  100 kB\nMemFree: 10 kB\nMemAvailable:   60 kB\nSwapTotal: 8 kB\nSwapFree: 6 kB\n"), memory{40 * 1024, 100 * 1024, 2048, 8192})
 	two, ok := quotaCores("200000 100000")
 	_, none := quotaCores("max 100000")

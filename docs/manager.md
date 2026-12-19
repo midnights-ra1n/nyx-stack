@@ -328,7 +328,8 @@ What the homelab costs, counted live from what the Meross plugs of the
 [linked monitor](deployment.md#linking-manager-and-monitor) measure. It is the same page as
 the monitor's [Power use](monitoring.md#power-use): the big figures **Now**, **Today**,
 **This week** and **This month** in kWh and in money, the Tempo tiles, the power over time,
-today hour by hour and the last 31 days (hover a bar for its detail), one row per plug with
+a **cost calculator** (type watts, read the cost live and per hour, day, week, month and
+year), today hour by hour and the last 31 days (hover a bar for its detail), one row per plug with
 a **Total** row, and the daily history. Each hour is priced at the rate it was drawn at:
 with **EDF Tempo**, its day's colour and whether it falls in peak or off-peak hours. What
 the plugs drew since their last sample counts too, so the figures move as the page

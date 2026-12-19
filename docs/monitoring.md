@@ -673,20 +673,47 @@ community in clear text.
 
 ## Alerts and thresholds
 
-Each measure has its own warning and critical level, in **Settings, Monitoring**:
+**Settings, Monitoring, Alerts of all hosts** lists everything a host can alert on. Each line
+has a switch and, for a measure, a warning level, a critical level and the minutes it is
+averaged over (1 to 60): *CPU from 85 %, on average over 5 minutes*. At 1, the last report
+is enough.
 
-| Measure | Warning | Critical | Judged on |
-| --- | --- | --- | --- |
-| CPU | 85 % | 95 % | The average of the last five minutes |
-| Memory | 85 % | 95 % | The same average; past the critical level, at once |
-| Swap | 60 % | 85 % | The last report |
-| Disk space | 80 % | 90 % | The last report, for each file system |
-| Temperature | 80 °C | 90 °C | The last report, hottest sensor |
+| Alert | On | Warning | Critical | Average over |
+| --- | --- | --- | --- | --- |
+| Not responding | Yes | | | After two missed reports, or the minutes you set |
+| CPU | | 85 % | 95 % | 5 min |
+| CPU waiting for disks (I/O wait) | | 30 % | 60 % | 10 min |
+| CPU taken by the hypervisor (steal) | | 10 % | 30 % | 10 min |
+| Memory | Yes | 85 % | 95 % | 5 min; past the critical level, at once |
+| Swap | | 60 % | 85 % | 1 min |
+| Disk space, each file system | Yes | 80 % | 90 % | 1 min |
+| Inodes, each file system | | 80 % | 90 % | 1 min |
+| Network, received and sent together | | 100 MB/s | 200 MB/s | 10 min |
+| GPU, the busiest | | 90 % | 98 % | 10 min |
+| Temperature, hottest sensor | Yes | 80 °C | 90 °C | 1 min |
+| Load over 1, 5 and 15 minutes | | 10 | 20 | 10 min |
+| Battery of the machine or of its UPS | | under 20 % | under 10 % | 1 min |
+| Disk health, UPS, failed services, containers, VPN tunnels, updates | Yes | | | |
+| Restart required | | | | |
 
-These are the defaults. Up to 1.5 one pair covered CPU, memory, swap and disks: if you had
-changed it, it still applies to the four until you save new levels.
+These are the defaults. I/O wait, steal, inodes and the machine's battery come from agents
+newer than 1.5.3-beta.1: older ones never alert on them. A load counts processes, so compare
+it to the number of cores. An LXC container shows no I/O wait, steal, temperature or battery,
+which belong to its host.
 
-An alert closes once the value is three points under the level, or has stayed under it for
+An average needs its minutes first: after a restart of the monitor or a silence of the host,
+nothing new opens until then, and an alert already open waits for the answer.
+
+The levels of CPU, memory, swap, disks and temperature also colour the pages, alert on or
+off; the other measures count in the state of a host only with their alert on. Up to 1.5 one
+pair covered CPU, memory, swap and disks: if you had changed it, it still applies to the
+four until you save new levels.
+
+**Overwrite what hosts set for themselves**, ticked when saving, makes every host follow this
+list again. The names each one ignores stay.
+
+An alert closes once the value is three points under the level (5 % of it for a low one, such
+as a load), or has stayed under it for
 five minutes, even by a hair: this prevents flapping.
 
 **Alerts** lists the open ones and those resolved over the last 90 days. Resolved alerts
@@ -699,13 +726,11 @@ Open a host and press **Alert settings**:
 
 | Setting | Effect |
 | --- | --- |
-| Alert on | The checks that alert: not responding, CPU, memory, swap, disk space, temperature, disk health (SMART and pools), UPS, failed services, containers, VPN tunnels, updates available, restart required |
-| Thresholds | This host's own warning and critical level for each measure. Empty fields keep those of the settings |
-| Down after | Minutes of silence before *not responding* opens, for a host that sleeps or reboots often. 0 is after two missed reports |
+| Alert on | The same list as in the settings, for this host: switches, levels and minutes. Empty fields keep those of the settings, shown in grey, and so do the switches until one differs |
+| Not responding, for | Minutes of silence before it opens, for a host that sleeps or reboots often. Empty or 0 follows the settings |
 | Never alert on | Mount points, disks, services, containers or VPN interfaces to leave out, one per line, as Nyx names them |
 
-CPU, swap and *restart required* are off until you tick them. A CPU alert needs five
-minutes above the threshold, averaged, so a busy minute stays quiet. Turning a check off
+Turning a check off, here or in the settings,
 closes its open alert without a notice. The host's own thresholds and ignored names also
 decide the colour of its state badge; a check turned off is still measured and shown.
 
@@ -784,6 +809,10 @@ hide them. Alerts and the **Storage** page always cover every file system.
 - **Today, hour by hour**, and **Last 31 days**: hover or focus a bar for its kWh, the price
   of a kWh then and what it cost. Days take their Tempo colour; a day runs from 06:00 to
   06:00, as Tempo counts it. Under the days, each month's kWh and cost.
+- **Cost calculator**: type a power in watts and read what it costs per hour, day, week,
+  month and year, with a live cost that counts from the moment you type. Until then it takes
+  what the plugs draw, or 100 W without a plug. With EDF Tempo, the hour takes the price now and the longer periods
+  the average of a year. It needs the prices, not a plug.
 - One row per plug: its draw, voltage and current now, and its kWh and cost today, this
   week and this month, then a **Total** row for all of them. A plug that could not be read
   is named on top, with the reason.

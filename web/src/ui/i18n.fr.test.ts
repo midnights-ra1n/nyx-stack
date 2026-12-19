@@ -14,6 +14,8 @@ describe("text built by the server, in French", () => {
     expect(tn("Back to normal: nas: /srv/data 91% full")).toBe("Rétabli : nas : /srv/data rempli à 91 %")
     expect(tn("nas-01: disk /dev/sdb, 8 bad sectors")).toBe("nas-01 : disque /dev/sdb, 8 secteurs défectueux")
     expect(tn("Lasted 3 days.")).toBe("A duré 3 jours.")
+    expect(tn("web: CPU at 97% for 5 minutes")).toBe("web : CPU à 97 % depuis 5 minutes")
+    expect(tn("web: load over 5 min at 12.5 for 10 minutes")).toBe("web : charge sur 5 min à 12.5 depuis 10 minutes")
     expect(tn("SMART /dev/sdb: 8 bad sectors")).toBe("SMART /dev/sdb : 8 secteurs défectueux")
   })
   it("keeps names, and text no key fits, as they are", () => {

@@ -2,15 +2,17 @@ package main
 
 import "golang.org/x/sys/unix"
 
-func statfs(path string) (used, total uint64, ok bool) {
+// statfs fills the space and the inodes of a mounted file system.
+func statfs(path string) (d Disk, ok bool) {
 	var st unix.Statfs_t
 	if unix.Statfs(path, &st) != nil {
-		return 0, 0, false
+		return d, false
 	}
 	size := uint64(st.Frsize)
 	if size == 0 {
 		size = uint64(st.Bsize)
 	}
-	used, total = dfSpace(st.Blocks, st.Bfree, st.Bavail, size)
-	return used, total, true
+	d.Used, d.Total = dfSpace(st.Blocks, st.Bfree, st.Bavail, size)
+	d.InodesUsed, d.InodesTotal = sub(st.Files, st.Ffree), st.Files
+	return d, true
 }

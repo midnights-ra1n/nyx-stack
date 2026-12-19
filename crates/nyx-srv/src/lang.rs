@@ -6,12 +6,16 @@
 const FR: &[(&str, &str)] = &[
     ("Back to normal: {msg}", "Rétabli : {msg}"),
     ("Resolved: {msg}", "Résolu : {msg}"),
+    ("{msg} for {n} minutes", "{msg} depuis {n} minutes"),
     // What happened, under the title.
     ("Lasted {d}.", "A duré {d}."),
     ("{n} days", "{n} jours"),
     ("less than a minute", "moins d'une minute"),
     ("Warning from {p}%, critical from {c}%.", "Attention à partir de {p} %, critique à partir de {c} %."),
     ("Warning from {t} °C, critical from {c} °C.", "Attention à partir de {t} °C, critique à partir de {c} °C."),
+    ("Warning under {p}%, critical under {c}%.", "Attention sous {p} %, critique sous {c} %."),
+    ("Warning from {p} MB/s, critical from {c} MB/s.", "Attention à partir de {p} Mo/s, critique à partir de {c} Mo/s."),
+    ("Warning from {p}, critical from {c}.", "Attention à partir de {p}, critique à partir de {c}."),
     ("No report from its agent since {time}. It runs: {guests}.", "Aucun rapport de son agent depuis {time}. Il héberge : {guests}."),
     ("No report from its agent since {time}.", "Aucun rapport de son agent depuis {time}."),
     ("A kernel or system library update waits for a restart.", "Une mise à jour du noyau ou d'une bibliothèque système attend un redémarrage."),
@@ -56,7 +60,15 @@ const FR: &[(&str, &str)] = &[
     ("no call for {d}", "aucun appel depuis {d}"),
     ("the job said it failed", "la tâche a signalé un échec"),
     ("{host}: memory at {p}%", "{host} : mémoire à {p} %"),
-    ("{host}: CPU at {p}% for 5 minutes", "{host} : CPU à {p} % depuis 5 minutes"),
+    ("{host}: CPU at {p}%", "{host} : CPU à {p} %"),
+    ("{host}: CPU waiting for disks at {p}%", "{host} : CPU en attente des disques à {p} %"),
+    ("{host}: CPU taken by the hypervisor at {p}%", "{host} : CPU pris par l'hyperviseur à {p} %"),
+    ("{host}: {mount} inodes at {p}%", "{host} : inodes de {mount} à {p} %"),
+    ("{host}: network at {p} MB/s", "{host} : réseau à {p} Mo/s"),
+    ("{host}: load over {n} min at {p}", "{host} : charge sur {n} min à {p}"),
+    ("{host}: GPU at {p}%", "{host} : GPU à {p} %"),
+    ("{host}: battery at {p}%", "{host} : batterie à {p} %"),
+    ("{host}: UPS {name} charged at {p}%", "{host} : onduleur {name} chargé à {p} %"),
     ("{host}: swap at {p}%", "{host} : swap à {p} %"),
     ("{host}: restart required", "{host} : redémarrage requis"),
     ("{host}: VPN {iface} ({kind}) is down", "{host} : VPN {iface} ({kind}) coupé"),
@@ -174,6 +186,8 @@ mod tests {
         assert_eq!(tr("fr", "Resolved: web: container nginx keeps restarting"), "Résolu : web : le conteneur nginx redémarre en boucle");
         assert_eq!(tr("fr", "web: memory at 91%"), "web : mémoire à 91 %");
         assert_eq!(tr("fr", "web: CPU at 97% for 5 minutes"), "web : CPU à 97 % depuis 5 minutes");
+        assert_eq!(tr("fr", "Back to normal: web: load over 5 min at 12.5 for 10 minutes"), "Rétabli : web : charge sur 5 min à 12.5 depuis 10 minutes");
+        assert_eq!(tr("fr", "web: /srv inodes at 91%"), "web : inodes de /srv à 91 %");
         assert_eq!(tr("fr", "web: restart required"), "web : redémarrage requis");
         assert_eq!(tr("fr", "nas: /srv/data at 87%"), "nas : /srv/data à 87 %");
         assert_eq!(tr("fr", "docker-01: 12 updates available"), "docker-01 : 12 mises à jour disponibles");
@@ -190,6 +204,7 @@ mod tests {
         assert_eq!(tr("fr", "nas-01: disk /dev/sdb, 8 bad sectors"), "nas-01 : disque /dev/sdb, 8 secteurs défectueux");
         assert_eq!(tr("fr", "pve: temperature at 84 °C"), "pve : température à 84 °C");
         assert_eq!(tr("fr", "Warning from 80%, critical from 95%."), "Attention à partir de 80 %, critique à partir de 95 %.");
+        assert_eq!(tr("fr", "Warning from 10, critical from 20.5."), "Attention à partir de 10, critique à partir de 20.5.");
         assert_eq!(tr("fr", "No report from its agent since 14:02."), "Aucun rapport de son agent depuis 14:02.");
         assert_eq!(tr("fr", "No report from its agent since 14:02. It runs: db, web."), "Aucun rapport de son agent depuis 14:02. Il héberge : db, web.");
         assert_eq!(tr("fr", "pve: fullest disk full in 6 days"), "pve : disque le plus rempli plein dans 6 jours");

@@ -696,8 +696,9 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
     if key == "probe_dns" || key == "agent_dns" {
         crate::probes::parse_servers(v["servers"].as_str().unwrap_or_default()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     }
+    let overwrite = key == "thresholds" && v.as_object_mut().and_then(|o| o.remove("overwrite")) == Some(json!(true));
     if key == "thresholds" {
-        serde_json::from_value::<crate::state::Thresholds>(v.clone()).map_err(|_| ApiError::bad_request("thresholds are numbers"))?.check().map_err(ApiError::bad_request)?;
+        serde_json::from_value::<crate::state::Thresholds>(v.clone()).map_err(|e| ApiError::bad_request(e.to_string()))?.check().map_err(ApiError::bad_request)?;
     }
     if key == "log_ignore" {
         crate::state::LogRule::parse(&v).map_err(ApiError::bad_request)?;
@@ -719,6 +720,9 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
         app.lock().tempo = None; // New keys must be tried right away.
     }
     app.reload_settings().await?;
+    if key == "thresholds" {
+        app.apply_thresholds(overwrite).await?;
+    }
     if key == "maintenance" {
         ingest::refresh_beta_agents(&app).await.map_err(|e| ApiError::bad_request(format!("Saved, but the beta agents could not be fetched: {e:#}")))?;
     }

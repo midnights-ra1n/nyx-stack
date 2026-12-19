@@ -47,8 +47,8 @@ export function tempoSlot(t: number): { day: string; offPeak: boolean } {
   return { day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, offPeak: h < 6 || h >= 22 }
 }
 
-/** An amount with two decimals and its currency, as the language writes it. */
-export const money = (n: number, cur: string) => `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`
+/** An amount with two decimals, or `digits`, and its currency, as the language writes it. */
+export const money = (n: number, cur: string, digits = 2) => `${n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${cur}`
 
 const TEMPO_NAMES: Record<string, string> = { BLUE: "blue", WHITE: "white", RED: "red" }
 
@@ -64,6 +64,14 @@ export function kwhPrice(cfg: any) {
   if (cfg?.tempo) return (tempoDayPrice(cfg, "BLUE") * 300 + tempoDayPrice(cfg, "WHITE") * 43 + tempoDayPrice(cfg, "RED") * 22) / 365
   return Number(cfg?.price_kwh) || 0
 }
+
+/** Hours in each period a steady draw is priced over: a month is a twelfth of a year. */
+export const SPANS = [["hour", 1], ["day", 24], ["week", 168], ["month", 730], ["year", 8760]] as const
+/** The kWh and the cost of `watts` drawn without a pause: the hour at the price now, the longer periods at the average one. */
+export const steadyCost = (watts: number, cfg: any, nowPrice: number) => SPANS.map(([span, hours]) => {
+  const kwh = (watts / 1000) * hours
+  return { span, kwh, cost: kwh * (span === "hour" ? nowPrice : kwhPrice(cfg)) }
+})
 
 export interface EnergyDay { day: string; hp: number; hc: number }
 /** What a Tempo day cost: its peak and off-peak kWh at its colour's prices, or at the average price when its colour is unknown. */

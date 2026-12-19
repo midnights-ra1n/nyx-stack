@@ -92,7 +92,7 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
     o.gauge("nyx_monitor_uptime_seconds", "Seconds since this monitor started.", &[], monitor_uptime_s as f64);
     o.gauge("nyx_hosts", "Hosts known to the monitor.", &[], st.hosts.len() as f64);
     o.gauge("nyx_hosts_online", "Hosts that reported recently.", &[], st.hosts.values().filter(|h| h.online(now)).count() as f64);
-    for (key, (warn, crit)) in [("cpu", th.cpu()), ("memory", th.mem()), ("swap", th.swap()), ("disk", th.disk()), ("temperature", th.temp()), ("percent", th.disk())] {
+    for (key, (warn, crit)) in [("cpu", th.cpu()), ("memory", th.mem()), ("swap", th.swap()), ("disk", th.disk()), ("temperature", th.temp()), ("percent", th.disk())].into_iter().chain(crate::state::MEASURES.iter().zip(&th.levels).skip(5).map(|(m, l)| (m.key, (l.warn, l.crit)))) {
         o.gauge("nyx_threshold_warning", "Warning threshold set in the monitor.", &[("metric", key)], warn as f64);
         o.gauge("nyx_threshold_critical", "Critical threshold set in the monitor.", &[("metric", key)], crit as f64);
     }

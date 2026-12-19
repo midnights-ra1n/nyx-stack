@@ -105,7 +105,7 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
         let th = st.thresholds;
         let h = st.hosts.get(id).ok_or_else(ApiError::not_found)?;
         let wanted = if h.muted { vec![] } else { evaluate(h, &th, &st.alerts, now) };
-        (applied, wanted, h.name.clone(), !h.muted && h.alerting.on("updates"))
+        (applied, wanted, h.name.clone(), !h.muted && h.alerting.on("updates", &th))
     };
     if let Some(patch) = &applied.patch {
         app.core.pb.update("hosts", id, patch).await?;

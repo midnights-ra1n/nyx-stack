@@ -7,6 +7,12 @@ What users notice in each stable release. Files and betas are on the
 
 ### Changed
 
+- **Alert settings like Beszel's**: one list for all hosts, and one per host, where each alert
+  has a switch, its levels and the minutes it is averaged over. New alerts: CPU waiting for
+  disks, CPU taken by the hypervisor, inodes, network, GPU, load over 1, 5 and 15 minutes, and
+  battery. They are off until you turn them on, and your settings stay.
+- **Electricity cost calculator**, on the power and costs pages: type watts and read the cost
+  live, per hour, day, week, month and year, at your contract's prices.
 - **Alert thresholds**: CPU, memory, swap, disk space and temperature each have their own
   warning and critical level, for all hosts and for one host, in a single table. New defaults
   raise fewer needless alerts (85/95 % for CPU and memory, 80/90 % for disks, instead of

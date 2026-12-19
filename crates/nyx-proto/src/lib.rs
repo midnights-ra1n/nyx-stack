@@ -118,6 +118,14 @@ pub struct Report {
     pub load: [f32; 3],
     #[serde(default)]
     pub cpus: u32,
+    /// CPU time spent waiting for disks, and taken by the hypervisor for other machines.
+    #[serde(default)]
+    pub iowait_pct: f32,
+    #[serde(default)]
+    pub steal_pct: f32,
+    /// What is left in the machine's own battery. Absent without one.
+    #[serde(default)]
+    pub battery_pct: Option<f32>,
     /// Traffic of each network interface the totals count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nics: Vec<Nic>,
@@ -504,6 +512,11 @@ pub struct Disk {
     /// Backing device, such as /dev/sda1. Empty from older agents.
     #[serde(default)]
     pub device: String,
+    /// 0 from older agents and file systems that count none, such as Btrfs.
+    #[serde(default)]
+    pub inodes_used: u64,
+    #[serde(default)]
+    pub inodes_total: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
