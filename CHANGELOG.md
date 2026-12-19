@@ -3,7 +3,7 @@
 What users notice in each stable release. Files and betas are on the
 [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
-## Unreleased
+## 1.5.3 (2026-12-19)
 
 ### Changed
 

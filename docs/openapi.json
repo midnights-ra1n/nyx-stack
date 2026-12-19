@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nyx API",
-    "version": "1.5.2",
+    "version": "1.5.3",
     "description": "The HTTP API of the Nyx monitor (port 8081) and manager (port 8082). Generated from docs/api.md: see it for the details, and docs/security.md for the tokens.\n\nAnswers are JSON; errors are `{\"error\": \"message\"}`. Not versioned yet: expect changes before 2.0."
   },
   "servers": [
