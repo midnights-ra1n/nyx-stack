@@ -7,8 +7,10 @@ import (
 	"time"
 )
 
-func net4(name, cidr, gw string) row { return row{"id": name, "name": name, "cidr": cidr, "gateway": gw} }
-func addr(ip, device string) row     { return row{"id": ip + device, "address": ip, "device": device} }
+func net4(name, cidr, gw string) row {
+	return row{"id": name, "name": name, "cidr": cidr, "gateway": gw}
+}
+func addr(ip, device string) row { return row{"id": ip + device, "address": ip, "device": device} }
 
 func messages(r row) string {
 	var out []string
