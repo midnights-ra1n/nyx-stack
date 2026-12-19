@@ -91,6 +91,7 @@ func newServer(ctx context.Context, env Env, role string) (*Server, error) {
 	s.tokenRoutes()
 	s.auditRoutes()
 	s.crudRoutes()
+	s.managerRoutes()
 	s.mux.Handle("/", app(role))
 	return s, nil
 }

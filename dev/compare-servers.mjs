@@ -10,11 +10,16 @@ if (urls.length !== 2) throw new Error("usage: compare-servers.mjs <manager in R
 const HEADERS = ["content-security-policy", "x-content-type-options", "referrer-policy", "cache-control", "content-encoding"]
 
 const jars = urls.map(() => ({})), vars = urls.map(() => ({}))
-const kind = (v) =>
-  Array.isArray(v) ? v.map(kind)
-  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort().map(([k, x]) => [k, k === "id" && typeof x === "string" ? "<id>" : k === "shared_database" ? "<setup>" : kind(x)]))
+/** The ids each server gave, wherever they come back: in a path, an export, the audit log. */
+const ids = urls.map(() => new Set())
+function learn(v, seen) {
+  if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) k === "id" && typeof x === "string" && x ? seen.add(x) : learn(x, seen)
+}
+const kind = (v, seen) =>
+  Array.isArray(v) ? v.map((x) => kind(x, seen))
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort().map(([k, x]) => [k, k === "shared_database" ? "<setup>" : kind(x, seen)]))
   : typeof v !== "string" ? v
-  : v.replace(/\d{4}-\d\d-\d\d[ T][\d:.]+Z/g, "<date>").replace(/nyx_[0-9a-f]{48}/g, "<token>").replace(/nyx_[0-9a-f]{4}….{4}/g, "<hint>").replace(/\b(?=[a-z0-9]*\d)[a-z0-9]{15}\b/g, "<id>")
+  : v.replace(/\d{4}-\d\d-\d\d[ T][\d:.]+Z/g, "<date>").replace(/nyx_[0-9a-f]{48}/g, "<token>").replace(/nyx_[0-9a-f]{4}….{4}/g, "<hint>").replace(/[a-z0-9]{15}/g, (x) => (seen.has(x) ? "<id>" : x)).replace(/[a-z0-9]{16,}/g, (x) => [...seen].reduce((t, id) => t.replace(id, "<id>"), x))
 
 async function send(i, who, method, path, body, headers = {}) {
   const fill = (s) => s.replace(/\$(\w+)/g, (_, k) => vars[i][k] ?? "missing")
@@ -34,12 +39,13 @@ let asked = 0, differ = 0
 /** One request on both. `keep` names what later ones use: `{ hw: "id" }` then `$hw`. */
 async function both(who, method, path, body, { keep, headers, textMayDiffer } = {}) {
   const [a, b] = await Promise.all(urls.map((_, i) => send(i, who, method, path, body, headers)))
+  for (const [i, r] of [a, b].entries()) learn(r.json, ids[i])
   for (const [i, r] of [a, b].entries()) for (const [name, field] of Object.entries(keep ?? {})) vars[i][name] = r.json?.[field]
   const bad = []
   if (a.status !== b.status) bad.push(`status ${a.status} / ${b.status}`)
   if (a.cookie !== b.cookie) bad.push(`cookie ${a.cookie} / ${b.cookie}`)
   for (const h of HEADERS) if (path[1] !== "a" && a.headers.get(h) !== b.headers.get(h) || h[0] !== "c" && a.headers.get(h) !== b.headers.get(h)) bad.push(`${h}: ${a.headers.get(h)} / ${b.headers.get(h)}`)
-  if (!(textMayDiffer && a.status >= 400) && !isDeepStrictEqual(kind(a.json), kind(b.json))) bad.push(`${JSON.stringify(kind(a.json))?.slice(0, 500)}\n    ${JSON.stringify(kind(b.json))?.slice(0, 500)}`)
+  if (!(textMayDiffer && a.status >= 400) && !isDeepStrictEqual(kind(a.json, ids[0]), kind(b.json, ids[1]))) bad.push(`${JSON.stringify(kind(a.json, ids[0]))?.slice(0, 500)}\n    ${JSON.stringify(kind(b.json, ids[1]))?.slice(0, 500)}`)
   asked++
   if (bad.length) { differ++; console.log(`${who} ${method} ${path}\n  ${bad.join("\n  ")}`) }
 }
@@ -94,6 +100,41 @@ for (const [who, t] of [["reader", "$read"], ["writer", "$write"], ["liar", "nyx
 }
 await both("owner", "DELETE", "/api/tokens/$readId")
 await both("reader", "GET", "/api/c/hardware", undefined, { headers: { authorization: "Bearer $read" } })
+
+// A plan with everything wrong in it, the simulator, the map and the overview.
+const make = async (coll, rows) => { for (const [i, r] of rows.entries()) await both("owner", "POST", `/api/c/${coll}`, r, { keep: { [coll + i]: "id" } }) }
+await make("subnets", [
+  { name: "site", cidr: "10.0.0.0/16" }, { name: "servers", cidr: "10.0.10.0/24", gateway: "10.0.10.1", dhcp_start: "10.0.10.100", dhcp_end: "10.0.10.200", threshold: 2 },
+  { name: "lab", cidr: "10.0.20.0/24", gateway: "10.0.20.1" }, { name: "twin", cidr: "10.0.20.0/24", gateway: "10.9.0.1" }, { name: "vrf", cidr: "10.0.20.0/24", vrf: "lab" },
+  { name: "v6", cidr: "2001:db8::/64", gateway: "2001:db8::1" }, { name: "pair", cidr: "10.1.0.0/31" }, { name: "wrong", cidr: "nope" }, { name: "pool", cidr: "10.2.0.0/24", dhcp_start: "10.2.0.9", dhcp_end: "10.2.0.3" },
+])
+await make("ip_addresses", [
+  { address: "10.0.10.1", device: "fw" }, { address: "10.0.20.1", device: "fw" }, { address: "10.0.10.20", device: "nextcloud", mac: "AA:BB:CC:00:00:01" }, { address: "10.0.10.21", device: "gitea" },
+  { address: "10.0.10.21", device: "Forge", hostname: "gitea" }, { address: "10.0.20.30", device: "k3s" }, { address: "10.0.20.30", device: "printer", mac: "aa:bb:cc:00:00:01" }, { address: "10.0.10.150", device: "nas" },
+  { address: "10.0.10.255", device: "odd" }, { address: "192.0.2.7", device: "lost" }, { address: "2001:db8::5", device: "k3s" }, { address: "what", device: "typo" }, { address: "10.3.0.1", device: "a", shared: true }, { address: "10.3.0.1", device: "b", shared: true },
+])
+await make("routes", [{ device: "fw", destination: "0.0.0.0/0", next_hop: "192.0.2.7", metric: 5 }, { device: "lost", destination: "0.0.0.0/0", next_hop: "10.0.10.1", metric: 1 }])
+await make("hardware", [{ name: "fw", category: "Firewall", mgmt_ip: "10.0.10.1", status: "In service" }, { name: "sw <1>", category: "Switch", mgmt_ip: "10.0.10.2", warranty_until: "2020-01-01 00:00:00.000Z" }, { name: "old", category: "Server", status: "Retired" }, { name: "panel", category: "Patch panel" }])
+await make("virtual_assets", [{ name: "web", type: "vm", ip: "10.0.10.40", parent: "fw" }, { name: "dns", type: "container", parent: "fw" }, { name: "redis", type: "docker", ip: "10.0.10.41", parent: "web" }])
+await make("ports", [{ device: "$hardware0", name: "1" }, { device: "$hardware1", name: "eth0", peer: "$ports0" }])
+await make("vpn_links", [{ name: "tunnel", side_a: "web", side_b: "dns" }])
+await make("map_zones", [{ name: "DMZ & <co>", color: "red", x: -30, y: 12.5, w: 400, h: 10 }])
+await make("deployments", [{ name: "blog", status: "running" }])
+for (const p of ["/api/ipam/report", "/api/ipam/topology", "/api/overview", "/api/tasks", "/api/events"]) await both("owner", "GET", p)
+for (let i = 0; i < 9; i++) for (const p of ["subnet", "next"]) await both("owner", "GET", `/api/ipam/${p}/$subnets${i}`)
+for (const c of ["10.0.0.7/22", "10.0.0.0/31", "10.0.0.1/32", "2001:db8::/56", "0.0.0.0/0", "10.0.0.0", ""]) await both("owner", "GET", `/api/ipam/calc?cidr=${encodeURIComponent(c)}`)
+for (const [from, destination] of [["nextcloud", "k3s"], ["nextcloud", "10.0.10.21"], ["10.0.10.20", "8.8.8.8"], ["nextcloud", "10.0.10.99"], ["nextcloud", "10.0.10.255"], ["nobody", "k3s"], ["k3s", "FW"], ["lost", "nextcloud"], ["k3s", "2001:db8::5"], ["typo", "fw"], ["a", "b"]]) await both("owner", "POST", "/api/ipam/simulate", { from, destination })
+await both("guest", "POST", "/api/ipam/simulate", { from: "k3s", destination: "fw" })
+await both("guest", "POST", "/api/ipam/scan/$subnets1")
+for (const i of [0, 5, 7]) await both("owner", "POST", `/api/ipam/scan/$subnets${i}`)
+for (const when of ["first", "again"]) await both("owner", "POST", "/api/map/import")
+for (const c of ["map_nodes", "map_links"]) await both("owner", "GET", `/api/c/${c}`)
+for (const f of ["svg", "dot", "mermaid", "drawio", "json", "pdf"]) await both("owner", "GET", `/api/map/export/${f}`)
+for (const p of ["overview", "nothing", "power_series/24h", "power_series/a.b"]) await both("owner", "GET", `/api/monitor/${p}`)
+for (const who of ["owner", "guest"]) {
+  await both(who, "PUT", "/api/settings/reminders", { warranty_days: 30 })
+  for (const k of ["reminders", "link", "session_secret", "costs"]) await both(who, "GET", `/api/settings/${k}`)
+}
 
 // Passwords, changes to accounts, and the end.
 await both("owner", "POST", "/api/auth/password", { current: "wrong", password: pass + "2" })

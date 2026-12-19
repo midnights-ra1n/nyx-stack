@@ -130,8 +130,10 @@ so there is no second program and no database port.
 | Done | Still only in Rust |
 | --- | --- |
 | Accounts, roles, sessions, passkeys, API tokens, audit log | The whole monitor |
-| The manager's records (`/api/c/…`) and their history | The manager's other routes: settings, network map, IPAM, imports, shares |
-| First-start database choice, sealed passwords, TLS, the web interface | Notifications, MCP, backups, updates, integrations, the Cloudflare relay |
+| The manager's records (`/api/c/…`) and their history, IPAM, routing simulation, network map, overview | The manager's writes to tasks, shares, reminders, imports of hosts, DNS sync |
+| First-start database choice, sealed passwords, TLS, the web interface, reading a linked monitor | Notifications, MCP, backups, updates, integrations, the Cloudflare relay |
+
+Settings of what is not there yet are refused with a 501, rather than saved without effect.
 
 It opens the data folder of a Rust server as it is: same accounts, sessions, passkeys and sealed
 passwords, and the Rust server can take it back. Never run both on one data folder at once.
