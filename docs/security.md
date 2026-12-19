@@ -22,7 +22,8 @@ as that site's user.
 - A UPS can shut hosts down, when an administrator asks for it: see
   [what starts it](integrations.md#shut-down-hosts-before-the-battery-is-empty). Readings in clear
   text can be faked by someone on the network, so prefer an encrypted UPS for that.
-- Agent updates are signed the same way, and verified before replacing the binary.
+- Agent updates are signed the same way, and verified before replacing the binary. A signature
+  made more than five minutes from the request is refused, so an old agent cannot be sent again.
 - **Use HTTPS.** Signing protects integrity both ways, but over plain HTTP metrics and the
   install line's token and key can be read on the network.
 

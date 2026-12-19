@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -596,5 +597,26 @@ func TestCommandsNeedTheMonitorsSignature(t *testing.T) {
 			t.Error(c.name, r, err)
 		}
 		srv.Close()
+	}
+}
+
+func TestAnOldAgentIsNotTakenAgain(t *testing.T) {
+	cfg := Config{token: "t", key: "k"}
+	age := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		at, sum := uint64(time.Now().Unix()-int64(age)), sha256Hex([]byte("agent"))
+		w.Header().Set("x-nyx-sha256", sum)
+		w.Header().Set("x-nyx-ts", strconv.FormatUint(at, 10))
+		w.Header().Set("x-nyx-sig", sign(cfg.key, at, []byte(sum)))
+		w.Write([]byte("agent"))
+	}))
+	defer srv.Close()
+	cfg.url = srv.URL
+	if b, err := newLink(nil).agentBinary(&cfg); err != nil || string(b) != "agent" {
+		t.Fatal(string(b), err)
+	}
+	age = 3600
+	if _, err := newLink(nil).agentBinary(&cfg); err == nil {
+		t.Fatal("a signature of an hour ago was accepted")
 	}
 }

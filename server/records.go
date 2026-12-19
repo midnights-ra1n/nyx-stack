@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -37,7 +38,8 @@ var (
 	inline    = []string{"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"}
 	shareable = []string{"hardware", "virtual_assets", "map"}
 	// Never in a share: money, notes and management access.
-	unshared   = []string{"price", "supplier", "order_number", "invoice_number", "notes", "mgmt_ip", "plug", "imei", "phone_number", "collectionId", "collectionName"}
+	// All a share says of a record, as PUBLIC_FIELDS on its page: a field added later stays private.
+	public     = []string{"name", "tags", "category", "type", "manufacturer", "model", "serial", "status", "location", "cpu", "ram", "storage", "ports", "firmware", "parent", "hostname", "vcpu", "ram_mb", "disk_gb", "warranty_until"}
 	shareToken = regexp.MustCompile(`^[0-9a-f]{48}$`)
 	errGone    = refuse(http.StatusNotFound, "this link does not exist or has expired")
 )
@@ -242,9 +244,7 @@ func (s *Server) shared(w http.ResponseWriter, r *http.Request, _ *call) (any, e
 		return nil, err
 	}
 	name := str(rec, "name")
-	for _, f := range unshared {
-		delete(rec, f)
-	}
+	maps.DeleteFunc(rec, func(k string, _ any) bool { return !slices.Contains(public, k) })
 	out := row{"kind": coll, "label": share["label"], "record": rec}
 	related := []struct {
 		key, coll, filter, sort string

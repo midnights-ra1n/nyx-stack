@@ -216,6 +216,10 @@ func (a *agent) updateAgent(cfg *Config) (string, error) {
 //go:embed install.sh
 var installSh []byte
 
+// Where the container gets them: not in its /tmp, where any of its users could put a file of
+// that name first, then change what root is about to run.
+const ctInstall, ctBinary = "/root/.nyx-install.sh", "/root/.nyx-agent.bin"
+
 // installInCt puts the agent in a container from the host: the binary and the installer are
 // pushed first, as the container may have no curl. Arguments go straight to `pct`, never
 // through a shell.
@@ -234,13 +238,13 @@ func (a *agent) installInCt(cfg *Config, vmid uint32, token, key string) (string
 	if err := errors.Join(os.WriteFile(script, installSh, 0o600), os.WriteFile(bin, data, 0o600)); err != nil {
 		return "", err
 	}
-	defer sh("pct", "exec", id, "--", "rm", "-f", "/tmp/nyx-install.sh", "/tmp/nyx-agent.bin")
-	for from, to := range map[string]string{script: "/tmp/nyx-install.sh", bin: "/tmp/nyx-agent.bin"} {
+	defer sh("pct", "exec", id, "--", "rm", "-f", ctInstall, ctBinary)
+	for from, to := range map[string]string{script: ctInstall, bin: ctBinary} {
 		if _, err := sh("pct", "push", id, from, to, "--perms", "0755"); err != nil {
 			return "", err
 		}
 	}
-	args := []string{"exec", id, "--", "sh", "/tmp/nyx-install.sh", "--url", cfg.url, "--token", token, "--key", key, "--kind", "lxc", "--binary", "/tmp/nyx-agent.bin"}
+	args := []string{"exec", id, "--", "sh", ctInstall, "--url", cfg.url, "--token", token, "--key", key, "--kind", "lxc", "--binary", ctBinary}
 	if cfg.relayKey != "" {
 		args = append(args, "--relay-key", cfg.relayKey)
 	}

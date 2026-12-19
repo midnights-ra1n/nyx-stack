@@ -137,8 +137,8 @@ async fn qr(_: Session, Query(q): Query<QrQuery>) -> ApiResult<Response> {
 
 /// What a share may show.
 const SHAREABLE: [&str; 3] = ["hardware", "virtual_assets", "map"];
-/// Never shown through a share: money, notes and management access.
-const PRIVATE: [&str; 11] = ["price", "supplier", "order_number", "invoice_number", "notes", "mgmt_ip", "plug", "imei", "phone_number", "collectionId", "collectionName"];
+/// All a share says of a record, as `PUBLIC_FIELDS` on its page: a field added later stays private.
+const PUBLIC: [&str; 20] = ["name", "tags", "category", "type", "manufacturer", "model", "serial", "status", "location", "cpu", "ram", "storage", "ports", "firmware", "parent", "hostname", "vcpu", "ram_mb", "disk_gb", "warranty_until"];
 
 #[derive(Deserialize)]
 struct NewShare {
@@ -167,9 +167,9 @@ async fn create_share(_: Session, State(app): State<Arc<App>>, Json(b): Json<New
     Ok(Json(json!({"id": rec["id"], "token": token})))
 }
 
-fn strip_private(mut v: Value) -> Value {
+fn public_part(mut v: Value) -> Value {
     if let Some(o) = v.as_object_mut() {
-        PRIVATE.iter().for_each(|k| drop(o.remove(*k)));
+        o.retain(|k, _| PUBLIC.contains(&k.as_str()));
     }
     v
 }
@@ -200,7 +200,7 @@ async fn public(State(app): State<Arc<App>>, Path(token): Path<String>) -> ApiRe
         }
         "hardware" | "virtual_assets" => {
             let rec = pb.get(coll, id).await.map_err(|_| gone())?;
-            let mut out = json!({"kind": coll, "label": share["label"], "record": strip_private(rec.clone())});
+            let mut out = json!({"kind": coll, "label": share["label"], "record": public_part(rec.clone())});
             if coll == "hardware" {
                 let of = format!("device = {}", pb_quote(id));
                 out["components"] = json!(pb.list("components", &of, "type,name").await?.into_iter().map(|c| json!({"name": c["name"], "type": c["type"], "model": c["model"], "capacity": c["capacity"], "slot": c["slot"], "status": c["status"]})).collect::<Vec<_>>());
@@ -405,8 +405,8 @@ mod tests {
     }
 
     #[test]
-    fn shares_never_show_money_notes_or_management_access() {
-        let v = strip_private(json!({"name": "nas", "price": 900, "notes": "root pw", "mgmt_ip": "10.0.0.2", "model": "DS920+"}));
+    fn shares_show_only_what_their_page_does() {
+        let v = public_part(json!({"name": "nas", "price": 900, "notes": "root pw", "mgmt_ip": "10.0.0.2", "ip": "10.0.0.3", "sip_server": "pbx", "id": "x", "added_later": 1, "model": "DS920+"}));
         assert_eq!(v, json!({"name": "nas", "model": "DS920+"}));
     }
 }

@@ -45,6 +45,7 @@ const (
 	// that a flapping link does not flood the DNS server.
 	dnsReuse    = time.Minute
 	binaryLimit = 100 << 20
+	binaryAge   = 300 // seconds, as for the requests
 	answerLimit = 16 << 20
 )
 
@@ -469,6 +470,10 @@ func (l *link) agentBinary(cfg *Config) ([]byte, error) {
 	at, err := strconv.ParseUint(headers.Get("x-nyx-ts"), 10, 64)
 	if err != nil || sha256Hex(data) != sum || !verify(cfg.key, at, []byte(sum), headers.Get("x-nyx-sig")) {
 		return nil, errors.New("binary signature mismatch")
+	}
+	// Signed for this download: on plain HTTP, an older agent and its signature could be sent again.
+	if max(at, ts)-min(at, ts) > binaryAge {
+		return nil, errors.New("binary signature too old")
 	}
 	return data, nil
 }

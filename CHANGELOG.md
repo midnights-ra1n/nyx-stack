@@ -72,6 +72,13 @@ What users notice in each stable release. Files and betas are on the
   have slipped a command into one. An agent now takes none without the signature.
 - Changing a password signs out the account's other browsers at once, instead of 7 days later
   at most.
+- **A shared link gives only what its page shows.** Its answer also held fields the page left
+  out, such as the IP address of a VM or the SIP server of a phone.
+- An agent refuses an update signed more than five minutes away from its request: over plain
+  HTTP, an older agent could have been sent in place of the new one.
+- The agent's installer is no longer copied to `/tmp` of a Proxmox container, where one of the
+  container's users could have prepared a file of that name.
+- The agent is built with Go 1.27.5, and the Go programs with it, for the flaws fixed there.
 - Many sign-in attempts sent at the same moment no longer get past the limit of five.
 - A change sent by another app of the same domain is refused, even with the session cookie.
 - The monitor, manager and database **Docker images no longer contain BusyBox** (they
