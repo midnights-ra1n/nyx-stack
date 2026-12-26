@@ -164,7 +164,7 @@ A [release](https://github.com/midnights-ra1n/nyx-stack/releases/latest) holds f
 - **Works on a phone:** every page is responsive and installable as a PWA. It refreshes
   when you come back to the tab and stops polling while hidden. A native iOS client, in
   SwiftUI with Liquid Glass, covers the monitor and the manager, with Home Screen
-  widgets: see [apple/README.md](apple/README.md).
+  widgets and an Apple Watch app: see [apple/README.md](apple/README.md).
 - **Windows agent (beta):** a tray app that holds the agent's configuration and type,
   set from its menu. Metrics come in a later beta: see
   [agent.md](docs/agent.md#windows-beta).

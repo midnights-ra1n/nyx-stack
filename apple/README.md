@@ -11,7 +11,7 @@ interface itself, with native notifications and a tray icon.
 
 ## Requirements
 
-- Xcode 26 or later, with the iOS 26 SDK.
+- Xcode 26 or later, with the iOS 26 and watchOS 26 SDKs.
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 - An iPhone on iOS 26 or later, or the simulator.
 
@@ -25,7 +25,8 @@ open Nyx.xcodeproj
 
 Pick the `Nyx` scheme and your iPhone, then Run. Set your
 own team in `project.yml` (`DEVELOPMENT_TEAM`) or in the target's Signing & Capabilities
-tab. The bundle identifiers `fr.ngrt.nyx` and `fr.ngrt.nyx.widgets` are development ones: replace them with yours, and change the
+tab. The bundle identifiers `fr.ngrt.nyx`, `fr.ngrt.nyx.widgets` and `fr.ngrt.nyx.watchkitapp`
+are development ones: replace them with yours (also in `WKCompanionAppBundleIdentifier`), and change the
 `group.fr.ngrt.nyx` app group in `Nyx/Nyx.entitlements`.
 
 On first launch, enter the monitor's address (`http://192.168.1.10:8081`), your
@@ -66,6 +67,20 @@ and reads the latest snapshot.
 A free Personal Team accepts the app group and the extension, so widgets install without
 a paid developer account. The widget shows the last state the app saw; opening Nyx
 refreshes it.
+
+### Apple Watch
+
+The `NyxWatch` app (watchOS 26 or later) is embedded in the iPhone app and installs with it, or
+from the **Watch** app on the iPhone. It shows the hosts online, the alerts, the probes down,
+the containers, the open alerts and the busiest hosts.
+
+The watch never holds the address or the session. Opening its app, or pulling the list down,
+wakes Nyx on the iPhone, which reads the monitor and sends back the same snapshot as the
+widgets. When the iPhone is out of reach, the watch says so and keeps the last figures, with
+their age. It needs the monitor: with the manager alone it stays empty.
+
+Building needs the watchOS SDK (Xcode, Settings, Components). To install on a watch from
+Xcode, turn on Developer Mode on the watch.
 
 ## Language
 
@@ -122,6 +137,7 @@ Nyx/
   Data/        demo data
   Features/    auth, dashboard, hosts, probes, map, manager, settings
 NyxWidgets/    the WidgetKit extension (small, medium, large)
+NyxWatch/      the Apple Watch app, fed by the iPhone app
 ```
 
 - `NyxStore` polls on the interval chosen in Settings (off by default when set to
@@ -146,7 +162,7 @@ NyxWidgets/    the WidgetKit extension (small, medium, large)
 
 ## Checks
 
-The iOS target compiles with the iOS SDK:
+The iOS app and the watch app it embeds compile together:
 
 ```sh
 xcodebuild -project Nyx.xcodeproj -scheme Nyx -destination 'generic/platform=iOS' build

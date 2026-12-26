@@ -2,6 +2,7 @@ import Foundation
 
 /// What the Home Screen widgets show. The app writes it after every refresh into the shared
 /// app group; the widgets only read it, so they never need the session or the network.
+/// `WatchBridge` sends the same one to the Apple Watch.
 struct WidgetSnapshot: Codable {
     struct HostLine: Codable, Identifiable {
         var id: String
@@ -36,9 +37,12 @@ struct WidgetSnapshot: Codable {
     static let suiteName = "group.fr.ngrt.nyx"
     static let key = "nyx.widget.snapshot"
 
+    static func data() -> Data? {
+        UserDefaults(suiteName: suiteName)?.data(forKey: key)
+    }
+
     static func load() -> WidgetSnapshot? {
-        guard let data = UserDefaults(suiteName: suiteName)?.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+        data().flatMap { try? JSONDecoder().decode(WidgetSnapshot.self, from: $0) }
     }
 
     func save() {

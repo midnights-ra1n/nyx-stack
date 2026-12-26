@@ -4,6 +4,7 @@ options:
   developmentLanguage: fr
   deploymentTarget:
     iOS: "26.0"
+    watchOS: "26.0"
   createIntermediateGroups: true
   groupSortPosition: top
   xcodeVersion: "27.0"
@@ -35,6 +36,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Nyx/Nyx.entitlements
     dependencies:
       - target: NyxWidgets
+        embed: true
+      - target: NyxWatch
         embed: true
     info:
       path: Nyx/Info.plist
@@ -89,6 +92,32 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  NyxWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: NyxWatch
+      - path: Nyx/State/WidgetSnapshot.swift
+      - path: Nyx/Design/Theme.swift
+      - path: Nyx/Assets.xcassets
+      - path: Nyx/Localizable.xcstrings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.ngrt.nyx.watchkitapp
+        PRODUCT_NAME: NyxWatch
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SKIP_INSTALL: YES
+    info:
+      path: NyxWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Nyx
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: fr.ngrt.nyx
 
 schemes:
   Nyx:

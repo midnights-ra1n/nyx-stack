@@ -45,6 +45,7 @@ enum WidgetBridge {
         ).save()
         // Without this the widget keeps what it read at its last timeline refresh, up to 15 minutes old.
         WidgetCenter.shared.reloadAllTimelines()
+        WatchBridge.shared.push()
         #endif
     }
 
@@ -52,6 +53,7 @@ enum WidgetBridge {
         #if os(iOS)
         WidgetSnapshot.clear()
         WidgetCenter.shared.reloadAllTimelines()
+        WatchBridge.shared.push()
         #endif
     }
 }

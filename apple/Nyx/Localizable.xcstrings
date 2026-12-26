@@ -1170,6 +1170,16 @@
         }
       }
     },
+    "Connectez le monitoring dans Nyx sur l'iPhone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to the monitor in Nyx on the iPhone."
+          }
+        }
+      }
+    },
     "Connectez-vous au manager pour ouvrir cette fiche." : {
       "localizations" : {
         "en" : {
@@ -1301,6 +1311,7 @@
         }
       }
     },
+    "CPU %@ · RAM %@" : {},
     "Critique" : {
       "localizations" : {
         "en" : {
@@ -2051,6 +2062,16 @@
         }
       }
     },
+    "iPhone injoignable : derniers chiffres reçus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone out of reach: last figures received."
+          }
+        }
+      }
+    },
     "J-%lld" : {
       "localizations" : {
         "en" : {
@@ -2217,6 +2238,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This probe warns %lld days ahead."
+          }
+        }
+      }
+    },
+    "Les plus chargés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busiest"
           }
         }
       }
@@ -2857,6 +2888,16 @@
         }
       }
     },
+    "Relevé il y a %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %@ ago"
+          }
+        }
+      }
+    },
     "Relier" : {
       "localizations" : {
         "en" : {
@@ -2957,12 +2998,32 @@
         }
       }
     },
+    "Rien à afficher" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to show"
+          }
+        }
+      }
+    },
     "Rien à faire. Profitez-en." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing to do. Enjoy."
+          }
+        }
+      }
+    },
+    "Rien à signaler." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to report."
           }
         }
       }
@@ -3305,6 +3366,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "probes"
+          }
+        }
+      }
+    },
+    "Sondes HS" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probes down"
           }
         }
       }

@@ -383,6 +383,13 @@ final class NyxStore {
         }
     }
 
+    /// Leaves `phase` alone: the watch can wake the app away from the servers, and the next
+    /// opening must still start from the saved session, not from a failed one.
+    func refreshForWatch() async {
+        guard !isDemo else { return }
+        await refreshMonitor()
+    }
+
     private func refreshMonitor() async {
         guard let api else {
             overview = nil
