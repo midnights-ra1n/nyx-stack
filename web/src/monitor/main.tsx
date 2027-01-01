@@ -15,6 +15,7 @@ import { Power } from "./power"
 import { CostPrices } from "../ui/power"
 import { Pipelines } from "./pipelines"
 import { Reports } from "./reports"
+import { Maintenance } from "./windows"
 import { Charts } from "./charts"
 import { Updates } from "./updates"
 import { ServiceDetail, ServicesPage } from "./services"
@@ -42,6 +43,7 @@ function route(path: string) {
   if (path === "/power") return <Power />
   if (path === "/power/prices") return <CostPrices />
   if (path === "/alerts") return <Alerts />
+  if (path === "/maintenance") return <Maintenance />
   if (path === "/reports") return <Reports />
   if (path === "/pipelines") return <Pipelines />
   if (path === "/logs") return <Logs />
@@ -71,7 +73,7 @@ function useNav(): NavConfig {
         { to: "/power", label: "Power use", icon: BoltIcon, sub: [{ to: "/power/prices", label: "Electricity prices" }] },
       ] },
       { label: "Operations", items: [
-        { to: "/alerts", label: "Alerts", icon: BellIcon, badge: data && data.alerts - (data.alerts_acked ?? 0) },
+        { to: "/alerts", label: "Alerts", icon: BellIcon, badge: data && data.alerts - (data.alerts_acked ?? 0), sub: [{ to: "/maintenance", label: "Planned maintenance" }] },
         { to: "/reports", label: "Reports", icon: DocumentChartBarIcon },
         { to: "/updates", label: "Updates", icon: ArrowPathIcon, badge: data?.hosts_to_update || undefined, sub: [{ to: "/pipelines", label: "Pipelines" }] },
         { to: "/logs", label: "Logs", icon: CommandLineIcon },

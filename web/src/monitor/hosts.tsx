@@ -434,7 +434,7 @@ function Flags({ h }: { h: any }) {
       {h.services_failed > 0 && <Chip level="crit" icon={XCircleIcon} to={`/services?host=${h.id}`} label={t("{n} failed", { n: h.services_failed })}>{h.services_failed}</Chip>}
       {h.updates > 0 && <Chip level={h.security ? "crit" : "info"} icon={ArrowUpIcon} to="/updates" label={h.security ? t("{n} security fixes", { n: h.security }) : t("Pending updates")}>{h.updates}</Chip>}
       {h.reboot_required && <Chip level="warn" icon={ArrowPathIcon} label={t("Restart needed")} />}
-      {h.muted && <BellSlashIcon className="size-4 text-fg3" aria-label={t("Excluded from alerts")} />}
+      {(h.muted || h.maintained) && <BellSlashIcon className="size-4 text-fg3" title={t(h.muted ? "Excluded from alerts" : "Under maintenance")} aria-label={t(h.muted ? "Excluded from alerts" : "Under maintenance")} />}
       {h.mcp_hidden && <EyeSlashIcon className="size-4 text-fg3" aria-label={t("Hidden from the MCP server")} />}
     </span>
   )

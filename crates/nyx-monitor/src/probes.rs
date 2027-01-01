@@ -139,6 +139,8 @@ impl ProbeDef {
 
 pub struct ProbeLive {
     pub def: ProbeDef,
+    /// Covered by planned maintenance now, see [`crate::windows`].
+    pub maintained: bool,
     pub next: Instant,
     pub running: bool,
     pub up: Option<bool>,
@@ -177,7 +179,7 @@ impl ProbeLive {
         let offset = def.id.bytes().map(u64::from).sum::<u64>() % spread;
         let last_push = def.last_push;
         Self {
-            last_push, push_failed: false, saved_push: last_push, def, next: Instant::now() + Duration::from_secs(offset), running: false, up: None, latency_ms: 0.0, message: String::new(), cert_days: None,
+            last_push, push_failed: false, saved_push: last_push, maintained: false, def, next: Instant::now() + Duration::from_secs(offset), running: false, up: None, latency_ms: 0.0, message: String::new(), cert_days: None,
             fails: 0, checked_at: 0, from: String::new(), heard_at: 0, up_at: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(),
             window_up: 0, window_total: 0, window_latency: 0.0, window_timed: 0, window_values: HashMap::new(),
         }
@@ -249,7 +251,7 @@ impl ProbeLive {
         json!({"id": self.def.id, "name": self.def.name, "type": self.def.kind, "target": self.def.target, "up": self.up,
             "latency_ms": self.latency_ms, "message": self.message, "cert_days": self.cert_days, "warn_days": self.def.warn_days,
             "from": self.from, "run_from": self.def.run_from, "checked_at": self.checked_at,
-            "last_push": self.last_push, "readings": self.readings, "history": self.history.iter().collect::<Vec<_>>(), "muted": self.def.muted, "mcp_hidden": self.def.mcp_hidden})
+            "last_push": self.last_push, "readings": self.readings, "history": self.history.iter().collect::<Vec<_>>(), "muted": self.def.muted, "maintained": self.maintained, "mcp_hidden": self.def.mcp_hidden})
     }
 }
 
@@ -449,7 +451,7 @@ async fn conclude(app: &App, def: &ProbeDef, round: Round) -> anyhow::Result<()>
 fn alerts_for(p: &ProbeLive, cluster: &crate::cluster::Cluster, now: i64) -> Vec<Wanted> {
     let d = &p.def;
     let mut out = vec![];
-    if d.muted {
+    if d.muted || p.maintained {
         return out;
     }
     // Another site of the cluster sees it up, or saw it up before its own site went silent.

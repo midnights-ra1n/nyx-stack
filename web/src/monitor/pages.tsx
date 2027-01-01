@@ -435,7 +435,7 @@ function ProbeList({ rows, cats, current, onPick, onAdd, reload }: { rows: any[]
           className={`flex h-9 max-sm:h-11 w-full min-w-0 items-center gap-2.5 border-l-2 pl-3.5 pr-3 text-left text-[13px] hover:bg-raised ${current === d.id ? "border-accent bg-raised" : "border-transparent"}`}>
           <span className={`size-2 shrink-0 rounded-full ${levelBg[level as Level]}`} aria-hidden /><span className="sr-only">{t(WORD[level as Level])}</span>
           <span className="min-w-0 flex-1 truncate"><span className="font-medium">{d.name}</span> <span className="font-mono text-xs text-fg3">{d.target}</span></span>
-          {d.muted && <BellSlashIcon className="size-4 shrink-0 text-fg3" aria-label={t("Excluded from alerts")} />}
+          {(d.muted || p?.maintained) && <BellSlashIcon className="size-4 shrink-0 text-fg3" aria-label={t(d.muted ? "Excluded from alerts" : "Under maintenance")} />}
           {d.mcp_hidden && <EyeSlashIcon className="size-4 shrink-0 text-fg3" aria-label={t("Hidden from the MCP server")} />}
           <span className="w-12 shrink-0 text-right text-xs tabular-nums text-fg2">{d.enabled && p?.up ? `${fmt.num(p.latency_ms, 0)} ms` : "—"}</span>
           <span className={`w-12 shrink-0 text-right text-xs tabular-nums ${up == null ? "text-fg3" : levelText[uptimeLevel(up)]}`}>{pct(up, 1)}</span>

@@ -44,6 +44,8 @@ What users notice in each stable release. Files and betas are on the
   the count in the menu.
 - **A second call when nobody reacts**: a notification rule can tell another channel of the alerts
   nobody took care of after some minutes, and say it again until someone does.
+- **Planned maintenance**: hosts, tags and probes that raise no alert at set times, once or every
+  day, week or month.
 - **Automatic backups** of each server to a folder, S3 storage or Nextcloud, at the hour you choose,
   with a notification when one fails.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and

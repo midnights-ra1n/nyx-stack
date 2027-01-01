@@ -26,7 +26,7 @@ fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
     let r = live.map(|l| &l.report);
     json!({
         "id": h.id, "name": h.name, "kind": h.kind, "parent": h.parent, "vmid": h.vmid, "guest_vmid": h.guest_vmid, "hostname": h.hostname, "ip": h.ip,
-        "os": h.os, "kernel": h.kernel, "arch": h.arch, "agent_version": h.agent_version, "pve_node": h.pve_node, "muted": h.muted, "muted_until": h.muted_until, "full_days": h.full_days, "mcp_hidden": h.mcp_hidden, "tags": h.tags,
+        "os": h.os, "kernel": h.kernel, "arch": h.arch, "agent_version": h.agent_version, "pve_node": h.pve_node, "muted": h.muted, "muted_until": h.muted_until, "maintained": h.maintained, "full_days": h.full_days, "mcp_hidden": h.mcp_hidden, "tags": h.tags,
         "ct_autoinstall": h.ct_autoinstall, "dns": r.map(|r| &r.dns), "last_seen": h.last_seen, "status": host_status(h, now, th),
         "issues": host_issues(h, now, th).into_iter().map(|(level, message)| json!({"level": level, "message": message})).collect::<Vec<_>>(),
         "installed": h.last_seen > 0,

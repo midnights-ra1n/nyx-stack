@@ -27,6 +27,7 @@ mod snmp;
 mod standin;
 mod state;
 mod ups;
+mod windows;
 
 use axum::{middleware::from_fn_with_state, routing::get, Router};
 use nyx_srv::{auth, autobackup, backup, crud, interface, mcp, notify, system, web, Core, Env};
@@ -44,6 +45,7 @@ const COLLECTIONS: &[crud::Spec] = &[
     crud::Spec { name: "probes", hidden: &[], history: false },
     crud::Spec { name: "probe_categories", hidden: &[], history: false },
     crud::Spec { name: "pipelines", hidden: &[], history: false },
+    crud::Spec { name: "maintenance_windows", hidden: &[], history: false },
     crud::Spec { name: "mcp_tokens", hidden: &["token_hash"], history: false },
     crud::Spec { name: "notif_channels", hidden: &[], history: false },
     crud::Spec { name: "notif_rules", hidden: &[], history: false },
@@ -79,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(shared)
         .merge(api::router(app.clone()))
         .merge(alerts::router(app.clone()))
+        .merge(windows::router(app.clone()))
         .merge(ingest::router(app.clone()))
         .merge(link::router(app.clone()))
         .merge(cluster::router(app.clone()))
@@ -122,6 +125,8 @@ fn spawn_loops(app: Arc<App>) {
             task!($secs, $name, |a: Arc<App>| async move { if a.lock().cluster.passive() { Ok(()) } else { $body(a).await } })
         };
     }
+    // Before what alerts, so that a window already covers it.
+    own!(windows::EVERY_S, "maintenance windows", |a: Arc<App>| async move { windows::tick(&a).await });
     own!(15, "offline sweep", |a: Arc<App>| async move { a.sweep_offline().await });
     task!(300, "rollup flush", |a: Arc<App>| async move { a.flush().await });
     task!(60, "maintenance", |a: Arc<App>| async move { a.maintenance().await });

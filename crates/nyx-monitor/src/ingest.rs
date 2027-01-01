@@ -115,9 +115,9 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
         let applied = st.apply(id, report, now).ok_or_else(ApiError::not_found)?;
         let th = st.thresholds;
         let h = st.hosts.get(id).ok_or_else(ApiError::not_found)?;
-        let wanted = if h.muted { vec![] } else { evaluate(h, &th, &st.alerts, now) };
+        let wanted = if h.quiet() { vec![] } else { evaluate(h, &th, &st.alerts, now) };
         // A stand-in meets every host anew: the primary already told of these updates.
-        (applied, wanted, h.name.clone(), !h.muted && h.alerting.on("updates", &th) && st.cluster.standin.is_none())
+        (applied, wanted, h.name.clone(), !h.quiet() && h.alerting.on("updates", &th) && st.cluster.standin.is_none())
     };
     if let Some(patch) = &applied.patch {
         app.core.pb.update("hosts", id, patch).await?;

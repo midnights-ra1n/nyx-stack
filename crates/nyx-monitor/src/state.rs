@@ -691,6 +691,8 @@ pub struct Host {
     pub muted: bool,
     /// Epoch seconds it alerts again at, 0 for a mute without an end.
     pub muted_until: i64,
+    /// Covered by planned maintenance now, see [`crate::windows`]. Memory only.
+    pub maintained: bool,
     /// Left out of what the MCP server answers.
     pub mcp_hidden: bool,
     pub alerting: Alerting,
@@ -724,11 +726,16 @@ impl Host {
         now - self.last_seen <= offline_after(pace)
     }
 
+    /// Raises no alert now: kept out of them by hand, or under planned maintenance.
+    pub fn quiet(&self) -> bool {
+        self.muted || self.maintained
+    }
+
     /// Silent for long enough to alert about, as this host is set up.
     pub fn down_for_alerts(&self, now: i64, global: &Thresholds) -> bool {
         let th = self.alerting.thresholds(global);
         let wait = th.offline_min as i64 * 60;
-        !self.muted && th.on("offline") && !self.online(now) && now - self.last_seen > wait
+        !self.quiet() && th.on("offline") && !self.online(now) && now - self.last_seen > wait
     }
 }
 
@@ -738,7 +745,7 @@ fn explained_by(parent: &Host, now: i64, global: &Thresholds) -> bool {
     let pace = if parent.interval_s == 0 { IDLE_INTERVAL_S } else { parent.interval_s.max(REPORT_INTERVAL_S) };
     // A single late report is enough: the guest may cross its own delay a few seconds earlier.
     let late = now - parent.last_seen > pace as i64 + 10;
-    parent.last_seen > 0 && !parent.muted && parent.alerting.on("offline", global) && (late || now - parent.back_at < GUESTS_BOOT_S)
+    parent.last_seen > 0 && !parent.quiet() && parent.alerting.on("offline", global) && (late || now - parent.back_at < GUESTS_BOOT_S)
 }
 
 /// The latest update sent to a host. In memory only, like the commands themselves.
@@ -823,6 +830,7 @@ impl Host {
             pve_node: s("pve_node"),
             muted: r["muted"].as_bool().unwrap_or(false),
             muted_until: epoch(&r["muted_until"]),
+            maintained: false,
             mcp_hidden: r["mcp_hidden"].as_bool().unwrap_or(false),
             alerting: serde_json::from_value(r["alerting"].clone()).unwrap_or_default(),
             tags: parse_tags(r["tags"].as_str().unwrap_or_default().split(',')),
@@ -1047,6 +1055,8 @@ pub struct State {
     pub by_token: HashMap<String, String>,
     pub alerts: HashMap<String, OpenAlert>,
     pub probes: HashMap<String, crate::probes::ProbeLive>,
+    /// Planned maintenance, whether under way or not.
+    pub windows: Vec<crate::windows::Window>,
     pub pipelines: HashMap<String, crate::pipelines::Live>,
     /// What the registries last said about the images running here.
     pub images: crate::images::Images,
@@ -1171,7 +1181,9 @@ impl App {
         let probe_dns = self.core.pb.setting("probe_dns").await?.unwrap_or_default();
         *self.probes.dns.write().unwrap() = crate::probes::parse_servers(probe_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
         let agent_dns = self.core.pb.setting("agent_dns").await?.unwrap_or_default();
+        let windows = crate::windows::load(&self.core.pb).await?;
         let mut st = self.lock();
+        st.windows = windows;
         st.agent_dns = crate::probes::parse_servers(agent_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
         st.map_layout = map_layout;
         st.log_ignore = log_ignore;
@@ -1257,7 +1269,7 @@ impl App {
         let (wanted, offline): (Vec<String>, bool) = {
             let st = self.lock();
             let Some(h) = st.hosts.get(id) else { return Ok(()) };
-            let w = if h.muted { vec![] } else { evaluate(h, &st.thresholds, &st.alerts, Utc::now().timestamp()) };
+            let w = if h.quiet() { vec![] } else { evaluate(h, &st.thresholds, &st.alerts, Utc::now().timestamp()) };
             (w.into_iter().map(|w| w.key).collect(), h.down_for_alerts(Utc::now().timestamp(), &st.thresholds))
         };
         let (state, prefix) = (format!("offline:{id}"), format!("host:{id}:"));

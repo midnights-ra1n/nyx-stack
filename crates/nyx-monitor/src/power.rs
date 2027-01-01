@@ -136,9 +136,9 @@ async fn summary(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<J
     }
     let (st, now) = (app.lock(), chrono::Utc::now().timestamp());
     let mut offline: Vec<&str> =
-        st.hosts.values().filter(|h| h.last_seen > 0 && !h.muted && crate::state::host_status(h, now, &st.thresholds) == "off").map(|h| h.name.as_str()).collect();
+        st.hosts.values().filter(|h| h.last_seen > 0 && !h.quiet() && crate::state::host_status(h, now, &st.thresholds) == "off").map(|h| h.name.as_str()).collect();
     offline.sort_unstable_by_key(|n| n.to_lowercase());
-    let mut down: Vec<&str> = st.probes.values().filter(|p| p.up == Some(false)).map(|p| p.def.name.as_str()).collect();
+    let mut down: Vec<&str> = st.probes.values().filter(|p| p.up == Some(false) && !p.maintained).map(|p| p.def.name.as_str()).collect();
     down.sort_unstable_by_key(|n| n.to_lowercase());
     let mut alerts: Vec<_> = st.alerts.values().collect();
     // Critical first, then the newest.

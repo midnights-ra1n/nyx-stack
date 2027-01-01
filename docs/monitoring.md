@@ -874,6 +874,21 @@ without a notice, as no check would ever close them.
 
 Excluding a Proxmox node does not exclude its containers: each host has its own switch.
 
+### Planned maintenance
+
+**Alerts, Planned maintenance** keeps hosts and probes out of alerts at set times: the nightly reboot
+of a server, the first Sunday you update everything, the evening you move the switch. Pick when it
+starts, how long it lasts, and whether it comes back every day, week or month. Times are those of the
+server, and keep their hour when the clocks change. A monthly one on the 31st falls on the last day
+of shorter months.
+
+It covers everything, or the hosts, tags and probes you choose. A server covers the guests that run
+on it. What is covered shows a muted bell.
+
+It works as [excluding a host](#excluding-a-host), on its own: nothing stops being measured, open
+alerts close without a notice at the start, and what is still wrong at the end alerts then. An outage
+during maintenance still counts in the uptime.
+
 ### Hiding from the MCP server
 
 **Hide from the MCP server**, in a host's alert settings or a probe's settings, is a

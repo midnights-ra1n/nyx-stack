@@ -2433,6 +2433,34 @@
         }
       }
     },
+    "/api/maintenance": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Planned maintenance, with until when one is under way and the next start, in Unix seconds",
+        "description": "Planned maintenance, with until when one is under way and the next start, in Unix seconds. Edit it through /api/c/maintenance_windows; a GET here applies a change at once, else it takes up to a minute\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/push/{token}/fail": {
       "get": {
         "tags": [
