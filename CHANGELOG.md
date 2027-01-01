@@ -11,6 +11,10 @@ What users notice in each stable release. Files and betas are on the
   an administrator of Nyx. Only the servers can now. If you use a shared database, update, then check
   **Settings, Security, Accounts** for accounts you do not know. The database inside each server was
   never reachable.
+- **PocketBase** 0.43.3, which fixes a security issue in how it handles files.
+- **Grafana profile** of the Docker setup: Grafana 13.4.1 and VictoriaMetrics 1.159, as the versions
+  it named had known flaws. Download `compose.yaml` again to get them, and back up the `grafana-data`
+  volume first: Grafana cannot go back to an older version.
 
 ### Changed
 

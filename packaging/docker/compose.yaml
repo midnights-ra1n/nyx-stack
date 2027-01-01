@@ -90,7 +90,7 @@ services:
   victoriametrics:
     <<: *server
     profiles: [grafana]
-    image: victoriametrics/victoria-metrics:v1.106.1
+    image: victoriametrics/victoria-metrics:v1.159.0
     command:
       - -promscrape.config=/etc/nyx/scrape.yml
       - -retentionPeriod=${NYX_METRICS_RETENTION:-90d}
@@ -103,7 +103,8 @@ services:
   grafana:
     restart: unless-stopped
     profiles: [grafana]
-    image: grafana/grafana-oss:11.3.0
+    # Not grafana-oss: Grafana no longer updates that name.
+    image: grafana/grafana:13.4.1
     environment:
       # Empty: admin / admin, and Grafana asks for a new one at first sign-in.
       GF_SECURITY_ADMIN_PASSWORD: ${NYX_GRAFANA_PASSWORD:-admin}

@@ -65,7 +65,7 @@ services:
     networks: [nyx-metrics]
 
   grafana:
-    image: grafana/grafana-oss:latest
+    image: grafana/grafana:latest
     restart: unless-stopped
     ports:
       - 3000:3000

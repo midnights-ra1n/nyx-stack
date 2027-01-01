@@ -1,7 +1,7 @@
 # `make bins` needs a static-friendly toolchain: CI runs it inside rust:alpine.
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-PB_VERSION := 0.41.1
+PB_VERSION := 0.43.3
 PB_DOWNLOAD := https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v$(PB_VERSION)
 LICENSE ?= GPL-3.0-or-later
 # GitHub rewrites the `~` of default package names, so files are named by hand.
