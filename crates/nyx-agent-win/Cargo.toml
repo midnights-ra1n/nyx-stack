@@ -8,7 +8,7 @@ description = "Nyx Windows tray agent (beta): configuration and status in the no
 [dependencies]
 serde.workspace = true
 anyhow.workspace = true
-tray-icon = "0.28"
+tray-icon = "0.29"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "json"] }
 
 [profile.release]
