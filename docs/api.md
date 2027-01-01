@@ -86,6 +86,8 @@ use a token from a server, a script or an app.
 | GET | `/api/system/update` | Session | `version`, and the `steps` of the last upgrade: `time`, `state` (`run`, `ok`, `fail`), `text` |
 | GET, PUT | `/api/interface` | Session, Browser to change | The [look](monitoring.md#look-and-menu) shared with every device: `theme`, `accent`, `size`, `compact`, `still`, `start`, `hidden`, `order`, `tabs`, `name`. All are optional |
 | GET | `/api/backup?history=true` | Browser | Download a full backup, with the metrics history when asked |
+| GET, PUT | `/api/backup/auto` | Browser | [Automatic backups](deployment.md#automatic-backups): `enabled`, `schedule` (`daily`, `weekly`, `monthly`), `hour`, `day`, `keep`, `history`, `target` (`folder`, `s3`, `webdav`) and its fields. GET adds `state`: `last`, `tried`, `file`, `size`, `error`. Secrets read as `********` |
+| POST | `/api/backup/auto/run` | Browser | Make one now, and answer once it is put away |
 | POST | `/api/mcp/tokens` | Browser | Create an MCP token |
 | POST | `/mcp`, `/mcp/{token}` | Token, HTTPS | MCP endpoint |
 

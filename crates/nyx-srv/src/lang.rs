@@ -37,6 +37,7 @@ const FR: &[(&str, &str)] = &[
     ("To decide by {date}.", "À décider avant le {date}."),
     ("Ends on {date}.", "Se termine le {date}."),
     ("Ended on {date}.", "Terminé le {date}."),
+    ("Automatic backup of the {role} failed", "La sauvegarde automatique du {role} a échoué"),
     ("{host} is not responding", "{host} ne répond plus"),
     ("Cluster node {host} is not calling", "Le nœud {host} du cluster n'appelle plus"),
     ("Silent since {time}. Its site may have lost its internet connection: the probes it last saw up, and the hosts tagged {name}, wait for it instead of alerting.", "Silencieux depuis {time}. Son site a peut-être perdu sa connexion internet : les sondes qu'il voyait en ligne et les hôtes portant l'étiquette {name} l'attendent au lieu d'alerter."),

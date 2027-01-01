@@ -52,15 +52,15 @@ struct ExportQuery {
     history: bool,
 }
 
+/// The whole backup, with the personal keys of the account `me`, or of none when empty.
 /// Written page by page into one buffer, so memory holds the file once and never
 /// the whole history as JSON values.
-async fn export(Person(me): Person, State(core): State<Arc<Core>>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
-    let now = chrono::Utc::now();
-    let mut buf = serde_json::to_vec(&json!({"format": FORMAT, "version": env!("CARGO_PKG_VERSION"), "created": pb_date(now)}))?;
+pub async fn dump(pb: &Pb, history: bool, me: &str) -> anyhow::Result<Vec<u8>> {
+    let mut buf = serde_json::to_vec(&json!({"format": FORMAT, "version": env!("CARGO_PKG_VERSION"), "created": pb_date(chrono::Utc::now())}))?;
     buf.pop(); // reopen the object for "collections"
     buf.extend(br#","collections":{"#);
-    let names = collections(&core.pb).await?;
-    for (i, name) in names.iter().filter(|n| q.history || !HISTORY.contains(&n.as_str())).enumerate() {
+    let names = collections(pb).await?;
+    for (i, name) in names.iter().filter(|n| history || !HISTORY.contains(&n.as_str())).enumerate() {
         if i > 0 {
             buf.push(b',');
         }
@@ -68,9 +68,9 @@ async fn export(Person(me): Person, State(core): State<Arc<Core>>, Query(q): Que
         buf.extend(b":[");
         let mut first = true;
         let mut failed = None;
-        core.pb
+        pb
             .each(name, "", "", "*", |mut r| {
-                if !kept(name, &r, &me) {
+                if !kept(name, &r, me) {
                     return;
                 }
                 if let Some(o) = r.as_object_mut() {
@@ -91,7 +91,12 @@ async fn export(Person(me): Person, State(core): State<Arc<Core>>, Query(q): Que
         buf.push(b']');
     }
     buf.extend(b"}}");
-    let file = format!("attachment; filename=\"nyx-backup-{}.json\"", now.format("%Y%m%d-%H%M"));
+    Ok(buf)
+}
+
+async fn export(Person(me): Person, State(core): State<Arc<Core>>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
+    let buf = dump(&core.pb, q.history, &me).await?;
+    let file = format!("attachment; filename=\"nyx-backup-{}.json\"", chrono::Utc::now().format("%Y%m%d-%H%M"));
     Ok(([(header::CONTENT_TYPE, "application/json".to_string()), (header::CONTENT_DISPOSITION, file)], buf).into_response())
 }
 

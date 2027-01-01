@@ -14,7 +14,7 @@ mod sim;
 mod sync;
 
 use axum::{middleware::from_fn_with_state, routing::get, Router};
-use nyx_srv::{auth, backup, crud, interface, mcp, notify, system, web, Core, Env};
+use nyx_srv::{auth, autobackup, backup, crud, interface, mcp, notify, system, web, Core, Env};
 use rust_embed::Embed;
 use std::{sync::Arc, time::Duration};
 
@@ -72,7 +72,7 @@ async fn main() -> anyhow::Result<()> {
     notify::spawn(core.clone());
     spawn_loops(app.clone());
 
-    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(nyx_srv::prices::router()).merge(backup::router()).merge(interface::router("interface_manager")).with_state(core.clone());
+    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(nyx_srv::prices::router()).merge(backup::router()).merge(autobackup::router("manager")).merge(interface::router("interface_manager")).with_state(core.clone());
     let router = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .merge(shared)
@@ -84,6 +84,7 @@ async fn main() -> anyhow::Result<()> {
         .layer(from_fn_with_state(app.clone(), mirror::guard))
         .layer(from_fn_with_state(core.clone(), auth::inject));
     nyx_srv::audit::spawn(core.clone());
+    autobackup::spawn(core.clone(), "manager");
     nyx_srv::relay::spawn(router.clone(), &core.env);
     let served = web::serve(router, &core).await;
     core.stop_db().await;

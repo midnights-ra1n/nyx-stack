@@ -319,6 +319,7 @@ export function BackupSettings() {
   const [history, setHistory] = useState(true)
   const [error, setError] = useState("")
   return (
+    <>
     <Panel title={t("Backup")}>
       <div className="flex flex-col gap-3">
         <p className="text-fg2">{t("One file with everything this server knows: hosts with their agent tokens and keys, probes, integrations, notification channels, pages and settings. Accounts are not in it.")}</p>
@@ -327,6 +328,76 @@ export function BackupSettings() {
         <Check label="Include metrics history" hint="Charts, uptime and past events. Makes the file much larger." checked={history} onChange={(e) => setHistory(e.target.checked)} />
         <div><Button variant="primary" onClick={() => { setError(""); download(`/api/backup?history=${history}`).catch((e) => setError(e.message)) }}>{t("Download backup")}</Button></div>
         <ErrorNote>{error}</ErrorNote>
+      </div>
+    </Panel>
+    <AutoBackup />
+    </>
+  )
+}
+
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+const BACKUP_DEFAULTS = { enabled: false, schedule: "daily", hour: 3, day: 1, keep: 14, history: false, target: "folder", folder: "", url: "", region: "", bucket: "", prefix: "", access_key: "", secret_key: "", user: "", password: "" }
+
+/** The same file, made by the server itself and put away. */
+function AutoBackup() {
+  const { data, reload } = useApi("/api/backup/auto", { poll: false })
+  const [form, setForm] = useState<typeof BACKUP_DEFAULTS>()
+  const [note, setNote] = useState("")
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  if (!data) return null
+  // A server never set up answers with empty fields: the defaults stand in for them.
+  const f = form ?? (data.target ? { ...BACKUP_DEFAULTS, ...data } : BACKUP_DEFAULTS)
+  const set = (part: Partial<typeof BACKUP_DEFAULTS>) => setForm({ ...f, ...part })
+  const text = (key: keyof typeof BACKUP_DEFAULTS, label: string, more: object = {}) => <Input label={label} value={String(f[key])} onChange={(e) => set({ [key]: e.target.value })} {...more} />
+  const save = async (now: boolean) => {
+    setError(""); setNote(""); setBusy(true)
+    try {
+      await api("/api/backup/auto", { method: "PUT", body: f })
+      if (now) await api("/api/backup/auto/run", { method: "POST" })
+      setForm(undefined); setNote(now ? "Backup made." : "Saved.")
+    } catch (e) { setError((e as Error).message) }
+    setBusy(false); reload()
+  }
+  const s = data.state
+  return (
+    <Panel title={t("Automatic backups")} badge={data.enabled && s.tried ? <Status level={s.error ? "crit" : "ok"} label={s.error ? "Failing" : "Up to date"} /> : undefined}>
+      <div className="flex flex-col gap-4">
+        <p className="text-fg2">{t("The same file, made on its own and kept elsewhere. Deleting something by mistake, or losing this machine, is then undone from the last one. If it fails, a State notification says so.")}</p>
+        <Check label="Back up automatically" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Select label="How often" value={f.schedule} onChange={(e) => set({ schedule: e.target.value })} options={[{ value: "daily", label: "Every day" }, { value: "weekly", label: "Every week" }, { value: "monthly", label: "Every month" }]} />
+          <Input label="Hour" type="number" min={0} max={23} value={f.hour} onChange={(e) => set({ hour: Number(e.target.value) })} />
+          {f.schedule === "weekly" && <Select label="Day" value={String(f.day)} onChange={(e) => set({ day: Number(e.target.value) })} options={WEEKDAYS.map((d, i) => ({ value: String(i + 1), label: d }))} />}
+          {f.schedule === "monthly" && <Input label="Day of month" type="number" min={1} max={28} value={f.day} onChange={(e) => set({ day: Number(e.target.value) })} />}
+          <Input label="Backups to keep" type="number" min={1} max={365} value={f.keep} onChange={(e) => set({ keep: Number(e.target.value) })} hint="Older ones are deleted. Other files there are never touched." />
+          <Select label="Destination" value={f.target} onChange={(e) => set({ target: e.target.value })} options={[{ value: "folder", label: "A folder of this server" }, { value: "s3", label: "S3 storage" }, { value: "webdav", label: "Nextcloud or WebDAV" }]} />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {f.target === "folder" && <div className="sm:col-span-2">{text("folder", "Folder", { placeholder: "/mnt/nas/nyx", hint: "Empty: backups, in the data folder. On the same disk, it does not survive the loss of that disk. With Docker or the packages, another folder must first be opened to the server: see the documentation." })}</div>}
+          {f.target === "s3" && <>
+            {text("url", "S3 address", { placeholder: "https://s3.example.org", hint: "MinIO, Garage, Backblaze, Scaleway, AWS… without the bucket." })}
+            {text("bucket", "Bucket")}
+            {text("region", "Region", { placeholder: "us-east-1" })}
+            {text("prefix", "Folder in the bucket", { placeholder: "nyx" })}
+            {text("access_key", "Access key", { autoComplete: "off" })}
+            {text("secret_key", "Secret key", { type: "password", autoComplete: "off" })}
+          </>}
+          {f.target === "webdav" && <>
+            <div className="sm:col-span-2">{text("url", "Address of the folder", { placeholder: "https://cloud.example.org/remote.php/dav/files/me/nyx", hint: "In Nextcloud: Files settings, WebDAV, then the name of a folder. It is made when missing." })}</div>
+            {text("user", "User", { autoComplete: "off" })}
+            {text("password", "Password", { type: "password", autoComplete: "off", hint: "In Nextcloud, make an app password in the security settings." })}
+          </>}
+        </div>
+        <Check label="Include metrics history" hint="Charts, uptime and past events. Makes the file much larger." checked={f.history} onChange={(e) => set({ history: e.target.checked })} />
+        {s.last > 0 && <p className="text-[13px] text-fg2">{t("Last backup {ago}: {file}, {size}", { ago: fmt.ago(new Date(s.last * 1000).toISOString()), file: s.file, size: fmt.bytes(s.size) })}</p>}
+        {s.error && <p className="text-[13px] text-crit">{s.error}</p>}
+        <ErrorNote>{error}</ErrorNote>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="primary" disabled={busy} onClick={() => save(false)}>{t("Save")}</Button>
+          <Button disabled={busy} onClick={() => save(true)}>{t("Save and back up now")}</Button>
+          <span role="status" className="text-[13px] text-fg2">{busy ? t("Under way…") : t(note)}</span>
+        </div>
       </div>
     </Panel>
   )

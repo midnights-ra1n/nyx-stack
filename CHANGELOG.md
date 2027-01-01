@@ -31,6 +31,8 @@ What users notice in each stable release. Files and betas are on the
   name for your install. Kept on each device, or shared with all of them.
 - **A read-only copy of the manager** on another machine, brought up to date every 15 minutes, which
   can take its place by hand. See [the docs](docs/deployment.md#a-read-only-copy-of-the-manager).
+- **Automatic backups** of each server to a folder, S3 storage or Nextcloud, at the hour you choose,
+  with a notification when one fails.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and
   every host and probe, next to the period before. A notification rule can send them.
 - **MCP server**: twice as many tools on the monitor (history of hosts and probes, past alerts,

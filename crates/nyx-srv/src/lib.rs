@@ -4,6 +4,7 @@
 
 pub mod audit;
 pub mod auth;
+pub mod autobackup;
 pub mod backup;
 pub mod copy;
 pub mod crud;

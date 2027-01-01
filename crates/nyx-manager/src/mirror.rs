@@ -274,7 +274,8 @@ async fn stop(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> 
 }
 
 /// What a copy still takes: what is its own, and questions that are sent as a POST.
-const OPEN: [&str; 15] = [
+const OPEN: [&str; 16] = [
+    "/api/backup/auto",
     "/api/auth/", "/api/accounts", "/api/tokens", "/api/mirror", "/api/system/", "/api/settings/updates", "/api/ipam/simulate",
     "/api/notify/preview", "/api/notify/translate", "/api/dns/check", "/api/proxmox/", "/mcp", "/api/monitor/", "/api/map/export", "/api/qr",
 ];

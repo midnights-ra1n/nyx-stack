@@ -1379,6 +1379,99 @@
         }
       }
     },
+    "/api/backup/auto": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Automatic backups",
+        "description": "Automatic backups: enabled, schedule (daily, weekly, monthly), hour, day, keep, history, target (folder, s3, webdav) and its fields. GET adds state: last, tried, file, size, error. Secrets read as ********\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Automatic backups",
+        "description": "Automatic backups: enabled, schedule (daily, weekly, monthly), hour, day, keep, history, target (folder, s3, webdav) and its fields. GET adds state: last, tried, file, size, error. Secrets read as ********\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/backup/auto/run": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Make one now, and answer once it is put away",
+        "description": "Make one now, and answer once it is put away\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/mcp/tokens": {
       "post": {
         "tags": [

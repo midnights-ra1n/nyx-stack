@@ -705,12 +705,46 @@ After restoring, the server stops so that its service manager starts it again wi
 restored data. systemd and Docker do this on their own; a server started by hand has to
 be started again.
 
+Files attached to records in the manager are not in it: [copy the data
+directory](#copying-the-data-directory) for those, or keep [a read-only
+copy](#a-read-only-copy-of-the-manager).
+
 Accounts are not in the file, as PocketBase never hands out password hashes, and neither
 is the secret that signs sessions. Restoring is only offered while the server has no
 account: to restore over an install in use, start from an empty data directory.
 
 The file holds secrets in clear: agent keys, integration and
 notification passwords. Store it like a password vault export.
+
+### Automatic backups
+
+The same page makes that file on its own, **every day, week or month** at the hour you pick, and
+keeps the last ones, 14 by default. Each server has its own setting. **Save and back up now** tries
+it at once.
+
+| Destination | To fill in |
+| --- | --- |
+| A folder of this server | A full path, or nothing for `backups` in the data folder. Files are readable by the server only |
+| S3 storage | The address of the service without the bucket, the bucket, both keys, and the region if it has one. Works with AWS, MinIO, Garage, Backblaze, Scaleway and others |
+| Nextcloud or WebDAV | The address of a folder, such as `https://cloud.example.org/remote.php/dav/files/me/nyx`, and an app password |
+
+Files are named `nyx-backup-monitor-20270102-0300.json`, in UTC. Only files of that name and of the
+same server are deleted, so others can share the place. Two monitors, as in a cluster, need a folder
+each. The keys to the destination are [sealed](security.md) in the database.
+
+A failure sends one `state` [notification](notifications.md), then another when it works again. It
+is tried again every hour. A backup made this way holds no passkey nor API token, as they belong to
+an account.
+
+A folder outside the data folder must be opened to the server first. With Docker, mount it and let
+user 10001 write in it. With the packages, for the monitor:
+
+```sh
+sudo systemctl edit nyx-monitor      # add the two lines below
+# [Service]
+# ReadWritePaths=/mnt/nas/nyx
+sudo chown nyx /mnt/nas/nyx && sudo systemctl restart nyx-monitor
+```
 
 ### A read-only copy of the manager
 
