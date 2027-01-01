@@ -135,7 +135,7 @@ with cards becomes the styled mail, and one without is taken as your own HTML.
 | `events` | The list, each with the fields below |
 | `e.title`, `e.message` | What happened and its details, in the channel's language |
 | `e.icon` | 🔴 critical, 🟠 warning, 🔵 information, 🟢 resolved |
-| `e.type_icon` | 📡 state, 📦 update, 💽 SMART, 🌡️ temperature, 📋 task, ⚡ EDF Tempo, 🔧 CI/CD pipeline |
+| `e.type_icon` | 📡 state, 📦 update, 💽 SMART, 🌡️ temperature, 📋 task, ⚡ EDF Tempo, 🔧 CI/CD pipeline, 📊 report |
 | `e.type_label`, `e.severity_label` | The type and the severity in words |
 | `e.when`, `e.time` | Local date and time, and time alone |
 | `e.rank` | 0 critical to 3 resolved, to sort by |
@@ -163,6 +163,7 @@ A rule sends some events to one channel, on a schedule.
 | `temperature` | High temperature |
 | `tempo` | EDF Tempo colour of tomorrow |
 | `pipeline` | A CI/CD pipeline fails, and recovers |
+| `report` | A [weekly or monthly report](monitoring.md#reports) is written: its figures, those of the period before and the longest incident |
 | `task` | Reminders of tasks, interventions, deployments and decisions to take, licences and subscriptions about to end, and backups whose restore test is due |
 
 **Severities** narrows a rule to critical events, warnings, information or resolved

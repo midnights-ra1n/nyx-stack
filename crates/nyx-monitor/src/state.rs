@@ -1085,6 +1085,8 @@ pub struct State {
     pub history_day: Option<NaiveDate>,
     /// Until when someone is using the monitor, see [`VIEW_S`].
     pub viewed_until: i64,
+    /// The report of the week and of the month under way, and when each was worked out.
+    pub live_reports: HashMap<&'static str, (std::time::Instant, Value)>,
     pub cluster: crate::cluster::Cluster,
 }
 

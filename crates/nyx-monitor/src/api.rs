@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 17] = ["apps", "costs", "thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
+const SETTINGS: [&str; 18] = ["reports", "apps", "costs", "thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
 const MAX_POINTS: usize = 400;
 
 fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
@@ -730,6 +730,7 @@ async fn get_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
         }
         (Some(v), _) => v,
         (None, "maintenance") => json!(crate::state::Maintenance::default()),
+        (None, "reports") => json!(crate::reports::Settings::default()),
         _ => json!({}),
     }))
 }

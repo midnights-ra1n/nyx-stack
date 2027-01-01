@@ -332,7 +332,7 @@ internet and may insist on OAuth, which Nyx does not implement.
 
 | Server | Tools |
 | --- | --- |
-| Monitor | `infrastructure_status`, `list_hosts` (by state, type or tag), `get_host`, `host_history`, `list_alerts`, `alert_history`, `list_probes`, `probe_history`, `list_containers`, `list_updates`, `storage_report`, `search_logs`, `list_pipelines`, `list_ups`, `power_use` |
+| Monitor | `infrastructure_status`, `list_hosts` (by state, type or tag), `get_host`, `host_history`, `list_alerts`, `alert_history`, `list_probes`, `probe_history`, `list_containers`, `list_updates`, `storage_report`, `search_logs`, `get_report`, `list_pipelines`, `list_ups`, `power_use` |
 | Manager | `lab_overview`, `search`, `get_asset` (a device with its parts, addresses, guests, backups and work), `list_work` (by kind, state, category or tag), `list_hardware`, `list_virtual`, `ipam_report`, `list_vpn_links`, `list_subscriptions` (without licence keys), `list_backups`, `list_relations`, `list_runbooks`, `list_dns_records`, `trace_route` |
 
 `list_work` replaces the `list_tasks`, `list_interventions`, `list_deployments` and
@@ -346,7 +346,7 @@ Clients that show prompts, such as Claude, also offer ready-made ones:
 
 | Server | Prompts |
 | --- | --- |
-| Monitor | `health_check`, `triage_alerts`, `capacity_review`, `patch_plan` |
+| Monitor | `health_check`, `triage_alerts`, `weekly_review`, `capacity_review`, `patch_plan` |
 | Manager | `plan_week`, `audit_documentation`, `prepare_intervention` |
 
 ### Through the Cloudflare relay

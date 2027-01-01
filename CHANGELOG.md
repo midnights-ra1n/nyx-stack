@@ -19,6 +19,8 @@ What users notice in each stable release. Files and betas are on the
 - **Categories for the work** in the manager: sort tasks, interventions, deployments and
   decisions into categories of your own, with a colour. The page shows what is left and late in
   each, and filters, groups and changes many at once.
+- **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and
+  every host and probe, next to the period before. A notification rule can send them.
 - **MCP server**: twice as many tools on the monitor (history of hosts and probes, past alerts,
   containers, updates, storage, logs, power) and, on the manager, a search, everything known of
   one device and all the work in one list. Answers are shorter, and ready-made prompts such as

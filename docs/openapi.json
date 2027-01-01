@@ -2158,6 +2158,80 @@
         }
       }
     },
+    "/api/reports": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Reports written so far, latest first",
+        "description": "Reports written so far, latest first: [{\"kind\", \"start\"}], kind being week or month and start its first day\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/reports/{kind}/{start}": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "One report",
+        "description": "One report: {\"kind\", \"start\", \"end\", \"complete\", \"now\", \"before\", \"before_start\", \"before_end\"}. start may be current for the period under way, null when nothing was measured in it. now and before hold hosts_availability and probes_availability (percent), incidents (count, crit, seconds, longest, recurring), kwh, rx, tx (bytes), and hosts and probes by id\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/pipelines": {
       "get": {
         "tags": [

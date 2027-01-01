@@ -213,6 +213,32 @@ fn logs(app: &App, args: &Value) -> anyhow::Result<Value> {
     Ok(json!({"format": "unix seconds, <syslog priority>, text. Newest first.", "lines": lines.iter().take(limit(args, 50)).map(|(h, l)| json!({"host": h, "line": l})).collect::<Vec<_>>()}))
 }
 
+/// A weekly or monthly report, without the hosts and probes an assistant must not know of.
+async fn report(app: &App, args: &Value) -> anyhow::Result<Value> {
+    let kind = if text(args, "period") == "month" { "month" } else { "week" };
+    let found = if text(args, "which") == "current" { Some(crate::reports::current(app, kind).await?) } else { crate::reports::last(app, kind).await? };
+    let Some(mut r) = found.filter(|r| r.is_object()) else { bail!("no {kind} is over yet with something measured in it: ask for the current one") };
+    let st = app.lock();
+    for part in ["now", "before"] {
+        let p = &mut r[part];
+        if !p.is_object() {
+            continue; // nothing was measured before
+        }
+        if let Some(h) = p["hosts"].as_object_mut() {
+            h.retain(|id, _| st.hosts.get(id).is_some_and(|h| !h.mcp_hidden));
+        }
+        if let Some(l) = p["probes"].as_object_mut() {
+            l.retain(|id, _| st.probes.get(id).is_some_and(|p| !p.def.mcp_hidden));
+        }
+        for list in ["longest", "recurring"] {
+            if let Some(l) = p["incidents"][list].as_array_mut() {
+                l.retain(|i| !st.mcp_hides(i["key"].as_str().unwrap_or_default()));
+            }
+        }
+    }
+    Ok(r)
+}
+
 fn power(app: &App) -> Value {
     let (st, now) = (app.lock(), crate::power::now());
     let plugs: Vec<_> = st.power.iter().filter(|(_, p)| p.live(now)).collect();
@@ -243,6 +269,7 @@ pub fn tools(app: Arc<App>) -> mcp::Tools {
             mcp::Prompt { name: "health_check", description: "The state of the homelab in a few lines, worst first.", text: "Give me the state of my homelab. Call infrastructure_status and list_alerts, then look at each host and probe in trouble. Answer in a few lines: what is broken, what will be soon, what can wait, and the first thing to do. Do not list what is fine." },
             mcp::Prompt { name: "triage_alerts", description: "Why each open alert is there, and what to do about it.", text: "Go through the open alerts (list_alerts). Group those that share a cause, such as guests of a server that is down. For each group, look for the cause with get_host, search_logs, host_history or probe_history, then say what you know, what you suppose, and the command or the check to run next." },
             mcp::Prompt { name: "capacity_review", description: "What is running short of disk, memory or life.", text: "Review the capacity of my homelab: storage_report for file systems, pools and disk health, list_hosts for memory and swap, and host_history over 30d for the hosts that look tight. Say what will run short, when, and the cheapest way out of each." },
+            mcp::Prompt { name: "weekly_review", description: "What happened last week, and what changed since the one before.", text: "Tell me what happened on my homelab last week, from get_report. Say what got better and what got worse than the week before, which incidents came back and likely why, and the two or three things worth fixing this week. Skip what did not change." },
             mcp::Prompt { name: "patch_plan", description: "In which order to update and restart the hosts.", text: "Plan the updates of my hosts from list_updates and list_hosts. Security first, with the CVEs that matter. Order them so that guests are done before the server they run on, and say which hosts need a restart and what goes down with them." },
         ],
         list: vec![
@@ -258,6 +285,7 @@ pub fn tools(app: Arc<App>) -> mcp::Tools {
             ("list_updates", "Pending package updates by host, with the CVEs they fix, and hosts that wait for a restart.", schema(&[], &[("host", on_host()), ("security_only", json!({"type": "boolean", "description": "Only security updates."}))])),
             ("storage_report", "File systems, fullest first, when disks will be full, disk health (SMART) and RAID or ZFS pools.", schema(&[], &[("over_pct", json!({"type": "number", "description": "Only file systems at least this full."})), ("limit", max())])),
             ("search_logs", "Recent warnings and errors of the hosts' system logs.", schema(&[], &[("query", word("Text the line must hold.")), ("host", on_host()), ("limit", max())])),
+            ("get_report", "What happened in a week or a month next to the one before: availability, incidents, energy, traffic, and the figures of each host and probe.", schema(&[], &[("period", one_of(&["week", "month"], "week by default.")), ("which", one_of(&["last", "current"], "The last finished one, by default, or the one under way, compared with as many days."))])),
             ("list_pipelines", "CI/CD pipelines (GitHub, GitLab, Forgejo, Gitea) with the state of their latest run.", none()),
             ("list_ups", "UPSes of the network and of the hosts: status in NUT's words (OL on mains, OB on battery, LB low battery, RB replace it), charge, time left and load.", none()),
             ("power_use", "What each smart plug draws now, in watts.", none()),
@@ -289,6 +317,7 @@ pub fn tools(app: Arc<App>) -> mcp::Tools {
                     "list_pipelines" => Ok(json!(crate::pipelines::snapshot(&app))),
                     "list_ups" => Ok(json!(crate::ups::snapshot(&app, true))),
                     "power_use" => Ok(power(&app)),
+                    "get_report" => report(&app, &args).await,
                     other => bail!("unknown tool {other}"),
                 }
             })

@@ -331,8 +331,8 @@ function ChannelEditor({ row, onDone }: { row: any | null; onDone: () => void })
 
 /* ---------- When it goes: rules ---------- */
 
-const EVENTS = [["state", "State changes"], ["update", "Updates detected"], ["smart", "SMART health"], ["temperature", "High temperature"], ["task", "Task and deployment reminders"], ["tempo", "EDF Tempo colour of tomorrow"], ["pipeline", "CI/CD pipeline failures"]]
-const EVENT_SHORT: Record<string, string> = { state: "State", update: "Updates", smart: "SMART", temperature: "Temperature", task: "Tasks", tempo: "EDF Tempo", pipeline: "Pipelines" }
+const EVENTS = [["state", "State changes"], ["update", "Updates detected"], ["smart", "SMART health"], ["temperature", "High temperature"], ["task", "Task and deployment reminders"], ["tempo", "EDF Tempo colour of tomorrow"], ["pipeline", "CI/CD pipeline failures"], ["report", "Weekly and monthly reports"]]
+const EVENT_SHORT: Record<string, string> = { state: "State", update: "Updates", smart: "SMART", temperature: "Temperature", task: "Tasks", tempo: "EDF Tempo", pipeline: "Pipelines", report: "Reports" }
 const SEVERITIES = [["crit", "Critical"], ["warn", "Warning"], ["info", "Info"], ["ok", "Resolved"]]
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, "0")}:00` }))

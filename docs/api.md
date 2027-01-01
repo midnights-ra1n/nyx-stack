@@ -119,6 +119,8 @@ Settings: `thresholds` (what every host alerts on: `checks`, the list of `PATCH 
 | GET, POST | `/api/push/{token}` | Public | Call of a [heartbeat probe](monitoring.md#heartbeats): the job is done. The token in the address is the only key |
 | GET, POST | `/api/push/{token}/fail` | Public | The same job failed: alerts at once |
 | POST | `/api/probes/reload` | Session | Apply probe changes now |
+| GET | `/api/reports` | Session | [Reports](monitoring.md#reports) written so far, latest first: `[{"kind", "start"}]`, `kind` being `week` or `month` and `start` its first day |
+| GET | `/api/reports/{kind}/{start}` | Session | One report: `{"kind", "start", "end", "complete", "now", "before", "before_start", "before_end"}`. `start` may be `current` for the period under way, `null` when nothing was measured in it. `now` and `before` hold `hosts_availability` and `probes_availability` (percent), `incidents` (`count`, `crit`, `seconds`, `longest`, `recurring`), `kwh`, `rx`, `tx` (bytes), and `hosts` and `probes` by id |
 | GET | `/api/pipelines` | Session | Followed pipelines and the state of their latest run |
 | POST | `/api/pipelines/refresh` | Session | Ask the forges now (after adding or editing a pipeline) |
 | GET | `/api/probes/{id}/series` | Session | Latency or SNMP history, `?metric=&range=` |

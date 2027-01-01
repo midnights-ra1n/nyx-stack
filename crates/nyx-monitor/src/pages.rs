@@ -130,6 +130,12 @@ impl Uptime {
         (total > 0).then(|| round2(up as f64 * 100.0 / total as f64))
     }
 
+    /// Percentage over the days `[from, to)`, `None` when nothing was measured in them.
+    pub fn between(&self, id: &str, from: NaiveDate, to: NaiveDate, host: bool) -> Option<f64> {
+        let (up, total) = from.iter_days().take_while(|d| *d < to).filter_map(|d| self.day(id, d, host)).fold((0u64, 0u64), |a, d| (a.0 + d.0 as u64, a.1 + d.1 as u64));
+        (total > 0).then(|| round2(up as f64 * 100.0 / total as f64))
+    }
+
     /// Share of successful checks across `ids` over the last `days` days.
     pub fn availability<'a>(&self, ids: impl Iterator<Item = &'a String>, today: NaiveDate, days: i64) -> Option<f64> {
         self.share(ids, today, days, false)

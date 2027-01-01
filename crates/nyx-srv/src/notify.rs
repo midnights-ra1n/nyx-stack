@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::{process::Stdio, sync::Arc};
 use tokio::io::AsyncWriteExt;
 
-pub const EVENT_TYPES: [&str; 7] = ["state", "update", "smart", "temperature", "task", "tempo", "pipeline"];
+pub const EVENT_TYPES: [&str; 8] = ["state", "update", "smart", "temperature", "task", "tempo", "pipeline", "report"];
 fn severity_icon(severity: &str) -> &'static str {
     match severity {
         "crit" => "🔴",
@@ -34,6 +34,7 @@ fn type_icon(kind: &str) -> &'static str {
         "temperature" => "🌡️",
         "tempo" => "⚡",
         "pipeline" => "🔧",
+        "report" => "📊",
         _ => "📋",
     }
 }

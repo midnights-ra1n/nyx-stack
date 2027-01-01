@@ -6,6 +6,12 @@
 const FR: &[(&str, &str)] = &[
     ("Back to normal: {msg}", "Rétabli : {msg}"),
     ("Resolved: {msg}", "Résolu : {msg}"),
+    // The weekly and monthly reports, one line each.
+    ("Weekly report: {p}% available, incidents: {n}", "Rapport de la semaine : disponible à {p} %, incidents : {n}"),
+    ("Monthly report: {p}% available, incidents: {n}", "Rapport du mois : disponible à {p} %, incidents : {n}"),
+    ("The week before: {p}% available, incidents: {n}", "La semaine d'avant : disponible à {p} %, incidents : {n}"),
+    ("The month before: {p}% available, incidents: {n}", "Le mois d'avant : disponible à {p} %, incidents : {n}"),
+    ("Longest incident: {msg}", "Incident le plus long : {msg}"),
     ("{msg} for {n} minutes", "{msg} depuis {n} minutes"),
     // What happened, under the title.
     ("Lasted {d}.", "A duré {d}."),
@@ -122,6 +128,10 @@ pub fn tr(lang: &str, text: &str) -> String {
         "fr" => FR,
         _ => return text.to_string(),
     };
+    // Each line of a longer text was built on its own.
+    if text.contains('\n') {
+        return text.split('\n').map(|l| tr(lang, l)).collect::<Vec<_>>().join("\n");
+    }
     for (from, to) in table {
         if let Some(parts) = parts(from, text) {
             let mut out = to.to_string();
@@ -169,6 +179,7 @@ pub fn word(lang: &str, key: &str) -> &'static str {
         "task" => if fr { "Tâches" } else { "Tasks" },
         "tempo" => "EDF Tempo",
         "pipeline" => "Pipelines",
+        "report" => if fr { "Rapports" } else { "Reports" },
         "crit" => if fr { "Critique" } else { "Critical" },
         "warn" => if fr { "Attention" } else { "Warning" },
         "ok" => if fr { "Résolu" } else { "Resolved" },

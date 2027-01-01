@@ -1,5 +1,5 @@
 import "../ui/tokens.css"
-import { ArrowPathIcon, BeakerIcon, BellIcon, BoltIcon, ChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, BeakerIcon, BellIcon, BoltIcon, ChartBarIcon, DocumentChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
 import { App, Link, mount, type NavConfig } from "../ui/shell"
@@ -14,6 +14,7 @@ import { Overview } from "./overview"
 import { Power } from "./power"
 import { CostPrices } from "../ui/power"
 import { Pipelines } from "./pipelines"
+import { Reports } from "./reports"
 import { Charts } from "./charts"
 import { Updates } from "./updates"
 import { ServiceDetail, ServicesPage } from "./services"
@@ -41,6 +42,7 @@ function route(path: string) {
   if (path === "/power") return <Power />
   if (path === "/power/prices") return <CostPrices />
   if (path === "/alerts") return <Alerts />
+  if (path === "/reports") return <Reports />
   if (path === "/pipelines") return <Pipelines />
   if (path === "/logs") return <Logs />
   if (path === "/pages") return <PagesList />
@@ -70,6 +72,7 @@ function useNav(): NavConfig {
       ] },
       { label: "Operations", items: [
         { to: "/alerts", label: "Alerts", icon: BellIcon, badge: data?.alerts },
+        { to: "/reports", label: "Reports", icon: DocumentChartBarIcon },
         { to: "/updates", label: "Updates", icon: ArrowPathIcon, badge: data?.hosts_to_update || undefined, sub: [{ to: "/pipelines", label: "Pipelines" }] },
         { to: "/logs", label: "Logs", icon: CommandLineIcon },
       ] },

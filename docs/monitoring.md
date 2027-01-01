@@ -908,6 +908,27 @@ monitor restarts. Raising it only takes effect going forward: what was already d
 does not come back. A year takes about 3 MB per host, see the
 [measurements](architecture.md#measured-memory).
 
+## Reports
+
+**Reports** tells what happened in a week or a month, next to the one before: how available
+the services (probes) and the hosts were, the incidents and the time spent in trouble, the
+energy of the plugs and the traffic, each with how it moved. Under the figures come the
+longest incidents, those that came back, then every host and probe, the least available first.
+
+- A report is written when its period is over, on Monday and on the 1st, at the hour set in
+  **Settings, Monitoring, Reports** (8:00 by default), then kept three years. Each kind can
+  be turned off there.
+- **This week so far** and **This month so far** tell the period under way, compared with as
+  many days of the one before.
+- To get them by mail or chat, add **Weekly and monthly reports** to a
+  [notification rule](notifications.md). The message holds the figures of both periods and the
+  longest incident.
+- Two incidents at once count once in the time in trouble. Updates and restarts that wait are
+  no incidents.
+- Comparing months takes up to two months of history. With history kept 30 days, the month
+  under way is compared on availability and incidents only, which are kept 90 days; finished
+  months are compared with what their own report said.
+
 ## Logs
 
 The agent sends warnings and above once a minute. The monitor keeps the last 500 lines

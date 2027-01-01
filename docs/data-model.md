@@ -35,6 +35,7 @@ and are rebuilt from agents and rollups after a restart.
 | `probe_rollups` | Probe results and SNMP values, every five minutes then every hour. Rows with `probe = _monitor` are the monitor's heartbeat | Chosen retention |
 | `power_samples` | Mean draw of each plug (Meross or Home Assistant) over five minutes, then every hour | Chosen retention |
 | `pages` | Status pages and wall displays | Until deleted |
+| `reports` | Weekly and monthly [reports](monitoring.md#reports): `kind` (`week` or `month`), `start` (the first day) and `data`, the figures as they were when the period ended | Three years |
 
 The retention is set from 30 to 365 days in **Settings, Monitoring**. In those three
 time series, `n = 0` marks a five-minute row, and any other `n` is the number of rows
