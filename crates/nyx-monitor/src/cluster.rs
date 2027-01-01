@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn hosts_of_a_site_that_comes_back_get_time_to_report() {
         let mut c = Cluster::default();
-        c.nodes.insert("home".into(), Node { back_at: 10_000, ..node(10_000, true) });
+        c.nodes.insert("home".into(), Node { back_at: 10_000, ..node(10_000 + BACK_S, true) });
         assert!(c.explains(&["home".into()], 10_000 + BACK_S - 1) && !c.explains(&["home".into()], 10_000 + BACK_S));
     }
 
