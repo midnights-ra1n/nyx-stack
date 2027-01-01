@@ -160,6 +160,7 @@ does not start if one forgets to.
 | `crates/nyx-monitor/src/pages.rs` | Status pages and wall displays |
 | `crates/nyx-manager/src/ipam.rs`, `map.rs` | Pure logic, with most of the tests |
 | `crates/nyx-manager/src/nextcloud.rs` | CalDAV |
+| `crates/nyx-monitor/src/assistant.rs`, `crates/nyx-manager/src/assistant.rs` | The MCP tools and prompts of each server |
 | `crates/nyx-srv/src/` | Auth, CRUD, notifications, MCP, updates, database choice |
 | `crates/nyx-db/src/` | PocketBase embedding, and the `nyx-db` program |
 | `web/src/ui/` | Shared components, shell, settings |

@@ -2,6 +2,7 @@
 //! Works alone; linking a nyx-monitor adds its panels to the overview, never its hosts.
 
 mod api;
+mod assistant;
 mod dns_sync;
 mod ipam;
 mod link;
@@ -74,7 +75,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(shared)
         .merge(api::router(app.clone()))
         .merge(records::router(app.clone()))
-        .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
+        .merge(mcp::router(core.clone(), assistant::tools(app.clone())))
         .fallback(web::spa::<Ui>)
         .layer(from_fn_with_state(core.clone(), auth::inject));
     nyx_srv::audit::spawn(core.clone());

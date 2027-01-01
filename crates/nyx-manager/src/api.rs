@@ -1,4 +1,4 @@
-//! Browser-facing API, task reminders and MCP tools.
+//! Browser-facing API and task reminders.
 
 use crate::{ipam, link, map, nextcloud, sim, App};
 use axum::{
@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
 };
 use chrono::{Duration, Utc};
-use nyx_srv::{auth::{Person, Session}, mcp, notify, pb_date, pb_quote, ApiError, ApiResult};
+use nyx_srv::{auth::{Person, Session}, notify, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -21,7 +21,7 @@ async fn lead_days(app: &App, key: &str, default: i64) -> anyhow::Result<i64> {
     Ok(app.core.pb.setting("reminders").await?.and_then(|s| s[key].as_i64()).filter(|d| *d > 0).unwrap_or(default))
 }
 
-async fn ipam_data(app: &App) -> anyhow::Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
+pub async fn ipam_data(app: &App) -> anyhow::Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
     let pb = &app.core.pb;
     Ok((pb.list("subnets", "", "name").await?, pb.list("ip_addresses", "", "").await?, pb.list("routes", "", "").await?))
 }
@@ -247,7 +247,7 @@ impl TaskBody {
 }
 
 /// Tasks and calendar events share the `tasks` collection; a task is anything but an event.
-const TASK: &str = "kind != 'event'";
+pub const TASK: &str = "kind != 'event'";
 const OPEN_TASK: &str = "kind != 'event' && done = false";
 
 /// Tasks skip the generic CRUD: every write must reach Nextcloud right away.
@@ -372,54 +372,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/sync", post(sync_now))
         .route("/api/settings/{key}", get(get_setting).put(put_setting))
         .with_state(app)
-}
-
-pub fn mcp_tools(app: Arc<App>) -> mcp::Tools {
-    let empty = json!({"type": "object", "properties": {}});
-    mcp::Tools {
-        list: vec![
-            ("list_hardware", "Physical inventory: servers, network gear, warranty dates.", empty.clone()),
-            ("list_virtual", "Virtual machines, containers and Docker services.", empty.clone()),
-            ("ipam_report", "Subnet usage and addressing conflicts.", empty.clone()),
-            ("list_deployments", "Recent and planned deployments.", empty.clone()),
-            ("list_tasks", "Open tasks and upcoming events.", empty.clone()),
-            ("list_interventions", "Open interventions on inventory devices: repairs, upgrades, checks.", empty.clone()),
-            ("list_vpn_links", "VPN links between sites and devices.", empty.clone()),
-            ("list_decisions", "Decision records: what was chosen for the homelab and why, and the decisions still to take.", empty.clone()),
-            ("list_subscriptions", "Licences, subscriptions, domains and VPS, with their cost and end date.", empty.clone()),
-            ("list_backups", "Where each device or guest is backed up, how often, and when a restore was last tested.", empty.clone()),
-            ("list_relations", "Dependencies between inventory records: what depends on, runs on, backs up or powers what.", empty.clone()),
-            ("list_runbooks", "Runbooks: step-by-step procedures, with the devices they apply to.", empty.clone()),
-            ("list_dns_records", "DNS records kept in the manager.", empty.clone()),
-            ("trace_route", "Simulate a ping between two devices or IP addresses: the path there and back, hop by hop, and what stops it.", json!({"type": "object", "properties": {"from": {"type": "string"}, "destination": {"type": "string"}}, "required": ["from", "destination"]})),
-        ],
-        call: Box::new(move |name, args| {
-            let app = app.clone();
-            Box::pin(async move {
-                let pb = &app.core.pb;
-                match name.as_str() {
-                    "list_hardware" => Ok(json!(pb.list("hardware", "", "name").await?)),
-                    "list_virtual" => Ok(json!(pb.list("virtual_assets", "", "name").await?)),
-                    "ipam_report" => { let (s, a, _) = ipam_data(&app).await?; Ok(ipam::report(&s, &a)) }
-                    "list_deployments" => Ok(pb.list_page("deployments", &[("sort", "-created"), ("perPage", "50")]).await?["items"].clone()),
-                    "list_tasks" => Ok(json!(pb.list("tasks", &format!("{TASK} && done = false"), "due").await?)),
-                    "list_interventions" => Ok(json!(pb.list("interventions", OPEN_INTERVENTION, "scheduled_at").await?)),
-                    "list_vpn_links" => Ok(json!(pb.list("vpn_links", "", "name").await?)),
-                    "list_decisions" => Ok(json!(pb.list("decisions", "", "-created").await?)),
-                    "list_subscriptions" => Ok(json!(pb.list("subscriptions", "", "expires_at").await?.into_iter().map(|mut s| { s.as_object_mut().map(|o| o.remove("license_key")); s }).collect::<Vec<_>>())),
-                    "list_backups" => Ok(json!(pb.list("backups", "", "asset").await?)),
-                    "list_relations" => Ok(json!(pb.list("relations", "", "source").await?)),
-                    "list_runbooks" => Ok(json!(pb.list("runbooks", "", "title").await?)),
-                    "list_dns_records" => Ok(json!(pb.list("dns_records", "", "name").await?)),
-                    "trace_route" => {
-                        let (s, a, r) = ipam_data(&app).await?;
-                        Ok(sim::Net::new(&s, &a, &r).ping(args["from"].as_str().unwrap_or_default(), args["destination"].as_str().unwrap_or_default()))
-                    }
-                    other => anyhow::bail!("unknown tool {other}"),
-                }
-            })
-        }),
-    }
 }
 
 #[cfg(test)]

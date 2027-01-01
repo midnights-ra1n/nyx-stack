@@ -1,4 +1,4 @@
-//! Browser-facing API and MCP tools.
+//! Browser-facing API.
 
 use crate::{
     ingest,
@@ -11,7 +11,7 @@ use axum::{
 };
 use chrono::{Duration, Local, Utc};
 use nyx_proto::{Action, HostKind};
-use nyx_srv::{audit::Trail, auth::{Person, Session}, mcp, pb_date, pb_quote, ApiError, ApiResult};
+use nyx_srv::{audit::Trail, auth::{Person, Session}, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -513,7 +513,7 @@ async fn series(_: Session, State(app): State<Arc<App>>, Query(q): Query<SeriesQ
 }
 
 /// Every measure of one host: from RAM for the last hour, from its rollups beyond.
-async fn host_series(app: &App, id: &str, range: &str, since: chrono::DateTime<Utc>) -> ApiResult<Vec<Value>> {
+pub async fn host_series(app: &App, id: &str, range: &str, since: chrono::DateTime<Utc>) -> ApiResult<Vec<Value>> {
     if range == "1h" {
         let (ram, first): (Vec<Value>, i64) = {
             let st = app.lock();
@@ -598,12 +598,16 @@ fn rollup_time(r: &Value) -> Option<i64> {
     Some(chrono::DateTime::parse_from_rfc3339(&r["t"].as_str()?.replacen(' ', "T", 1)).ok()?.timestamp())
 }
 
-async fn containers(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
+/// Every Docker container; for the MCP server (`mcp`), those of the hosts it may tell about.
+pub fn containers_json(app: &App, mcp: bool) -> Vec<Value> {
     let st = app.lock();
-    let rows: Vec<Value> = st.hosts.values().filter_map(|h| Some((h, h.live.as_ref()?)))
+    st.hosts.values().filter(|h| !(mcp && h.mcp_hidden)).filter_map(|h| Some((h, h.live.as_ref()?)))
         .flat_map(|(h, l)| l.containers.iter().map(|c| json!({"host": h.name, "host_id": h.id, "name": c.name, "image": c.image, "state": c.state, "status": c.status, "cpu_pct": c.cpu_pct, "mem_used": c.mem_used, "mem_limit": c.mem_limit, "mem_pct": pct(c.mem_used, c.mem_limit), "id": c.id, "outdated": st.images.outdated(c)})))
-        .collect();
-    Json(json!(rows))
+        .collect()
+}
+
+async fn containers(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
+    Json(json!(containers_json(&app, false)))
 }
 
 /// Every systemd service of every host, each with its host.
@@ -810,45 +814,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/settings/{key}", get(get_setting).put(put_setting))
         .route_layer(axum::middleware::from_fn_with_state(app.clone(), viewed))
         .with_state(app)
-}
-
-pub fn mcp_tools(app: Arc<App>) -> mcp::Tools {
-    let empty = json!({"type": "object", "properties": {}});
-    mcp::Tools {
-        list: vec![
-            ("infrastructure_status", "Overall health: hosts online, open alerts, containers, availability, average CPU and memory.", empty.clone()),
-            ("list_hosts", "Every monitored host with status, address, CPU, memory, temperature, pending updates and whether it needs a restart.", empty.clone()),
-            ("get_host", "Full details of one host, by name.", json!({"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]})),
-            ("list_alerts", "Currently open alerts.", empty.clone()),
-            ("list_probes", "Ping, HTTP, DNS, certificate and SNMP probes with their latest result and readings.", empty.clone()),
-            ("list_pipelines", "CI/CD pipelines (GitHub, GitLab, Forgejo, Gitea) with the state of their latest run.", empty.clone()),
-            ("list_ups", "UPSes of the network and of the hosts: status in NUT's words (OL on mains, OB on battery, LB low battery, RB replace it), charge, time left and load.", empty),
-        ],
-        call: Box::new(move |name, args| {
-            let app = app.clone();
-            Box::pin(async move {
-                match name.as_str() {
-                    "infrastructure_status" => Ok(overview_json(&app, true)),
-                    "list_hosts" => Ok(json!(hosts_json(&app, true))),
-                    "get_host" => {
-                        let wanted = args["name"].as_str().unwrap_or_default();
-                        let id = app.lock().hosts.values().find(|h| !h.mcp_hidden && (h.name == wanted || h.hostname == wanted)).map(|h| h.id.clone());
-                        id.and_then(|id| host_json(&app, &id)).ok_or_else(|| anyhow::anyhow!("no host named {wanted}"))
-                    }
-                    "list_alerts" => {
-                        let rows = app.core.pb.list("alerts", "open = true", "-created").await?;
-                        let st = app.lock();
-                        Ok(json!(rows.iter().filter(|a| !st.mcp_hides(a["key"].as_str().unwrap_or_default()))
-                            .map(|a| json!({"severity": a["severity"], "message": a["message"], "host": a["host"], "since": a["created"]})).collect::<Vec<_>>()))
-                    }
-                    "list_probes" => Ok(json!(crate::probes::snapshot(&app).into_iter().filter(|p| p["mcp_hidden"] != true).collect::<Vec<_>>())),
-                    "list_ups" => Ok(json!(crate::ups::snapshot(&app, true))),
-                    "list_pipelines" => Ok(json!(crate::pipelines::snapshot(&app))),
-                    other => anyhow::bail!("unknown tool {other}"),
-                }
-            })
-        }),
-    }
 }
 
 #[cfg(test)]

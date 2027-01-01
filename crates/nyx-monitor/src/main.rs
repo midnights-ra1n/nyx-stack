@@ -6,6 +6,7 @@
 
 mod api;
 mod apps;
+mod assistant;
 mod cluster;
 mod compact;
 mod cve;
@@ -84,7 +85,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(cve::router(app.clone()))
         .merge(probes::router(app.clone()))
         .merge(pages::router(app.clone()))
-        .merge(mcp::router(core.clone(), api::mcp_tools(app.clone())))
+        .merge(mcp::router(core.clone(), assistant::tools(app.clone())))
         .fallback(web::spa::<Ui>)
         .layer(from_fn_with_state(core.clone(), auth::inject));
 

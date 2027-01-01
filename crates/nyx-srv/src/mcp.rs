@@ -18,7 +18,17 @@ const PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 pub type BoxFut = Pin<Box<dyn Future<Output = anyhow::Result<Value>> + Send>>;
 
+/// A question worth asking often, which clients offer in their menus.
+pub struct Prompt {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub text: &'static str,
+}
+
 pub struct Tools {
+    /// What an assistant is told of this server before it calls anything.
+    pub instructions: &'static str,
+    pub prompts: Vec<Prompt>,
     /// `(name, description, JSON schema of the arguments)`.
     pub list: Vec<(&'static str, &'static str, Value)>,
     pub call: Box<dyn Fn(String, Value) -> BoxFut + Send + Sync>,
@@ -38,6 +48,43 @@ fn fail(id: &Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
+/// What is wrong with the arguments of a call, in words an assistant can correct itself from.
+/// Only what the tools rely on: required ones, types, listed values and names they know.
+fn complaint(schema: &Value, args: &Value) -> Option<String> {
+    let props = schema["properties"].as_object()?;
+    if let Some(k) = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|k| args[*k].is_null() || args[*k] == "") {
+        return Some(format!("the argument {k} is required"));
+    }
+    // Some clients send a made-up argument to tools that take none.
+    if props.is_empty() {
+        return None;
+    }
+    let known = || props.keys().map(String::as_str).collect::<Vec<_>>().join(", ");
+    args.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()).find_map(|(k, v)| {
+        let Some(p) = props.get(k) else {
+            return Some(format!("no argument {k}: this tool takes {}", known()));
+        };
+        let fits = match p["type"].as_str().unwrap_or_default() {
+            "string" => v.is_string(),
+            "boolean" => v.is_boolean(),
+            "integer" => v.is_i64() || v.is_u64(),
+            "number" => v.is_number(),
+            "array" => v.is_array(),
+            _ => true,
+        };
+        if !fits {
+            return Some(format!("{k} must be of type {}", p["type"].as_str().unwrap_or_default()));
+        }
+        p["enum"].as_array().filter(|e| !e.contains(v)).map(|e| format!("{k} must be one of {}", e.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")))
+    })
+}
+
+/// `list_hosts` → `List hosts`, for the clients that show a title.
+fn title(name: &str) -> String {
+    let t = name.replace('_', " ");
+    t[..1].to_uppercase() + &t[1..]
+}
+
 /// Handle one JSON-RPC message; `None` for notifications, which get no answer.
 pub async fn dispatch(tools: &Tools, msg: &Value) -> Option<Value> {
     let id = msg.get("id")?;
@@ -46,21 +93,36 @@ pub async fn dispatch(tools: &Tools, msg: &Value) -> Option<Value> {
         "initialize" => {
             let asked = msg["params"]["protocolVersion"].as_str().unwrap_or_default();
             let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).unwrap_or(&PROTOCOL_VERSIONS[0]);
-            reply(id, json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "nyx", "version": env!("CARGO_PKG_VERSION")}}))
+            reply(id, json!({"protocolVersion": version, "capabilities": {"tools": {}, "prompts": {}}, "serverInfo": {"name": "nyx", "title": "Nyx", "version": env!("CARGO_PKG_VERSION")}, "instructions": tools.instructions}))
         }
         "ping" => reply(id, json!({})),
         "tools/list" => {
-            let list: Vec<Value> = tools.list.iter().map(|(n, d, s)| json!({"name": n, "description": d, "inputSchema": s})).collect();
+            // Read-only, on known data: clients may run them without asking each time.
+            let list: Vec<Value> = tools.list.iter().map(|(n, d, s)| json!({"name": n, "title": title(n), "description": d, "inputSchema": s, "annotations": {"readOnlyHint": true, "openWorldHint": false}})).collect();
             reply(id, json!({"tools": list}))
         }
+        "prompts/list" => {
+            let list: Vec<Value> = tools.prompts.iter().map(|p| json!({"name": p.name, "title": title(p.name), "description": p.description})).collect();
+            reply(id, json!({"prompts": list}))
+        }
+        "prompts/get" => match tools.prompts.iter().find(|p| msg["params"]["name"] == p.name) {
+            Some(p) => reply(id, json!({"description": p.description, "messages": [{"role": "user", "content": {"type": "text", "text": p.text}}]})),
+            None => fail(id, -32602, "unknown prompt"),
+        },
         "tools/call" => {
             let name = msg["params"]["name"].as_str().unwrap_or_default();
-            if !tools.list.iter().any(|(n, ..)| *n == name) {
+            let Some((.., schema)) = tools.list.iter().find(|(n, ..)| *n == name) else {
                 return Some(fail(id, -32602, "unknown tool"));
+            };
+            let args = msg["params"]["arguments"].clone();
+            // As a result, not a protocol error: the assistant reads it and calls again.
+            let wrong = |why: String| reply(id, json!({"content": [{"type": "text", "text": why}], "isError": true}));
+            if let Some(why) = complaint(schema, &args) {
+                return Some(wrong(why));
             }
-            match (tools.call)(name.to_string(), msg["params"]["arguments"].clone()).await {
+            match (tools.call)(name.to_string(), args).await {
                 Ok(v) => reply(id, json!({"content": [{"type": "text", "text": v.to_string()}]})),
-                Err(e) => reply(id, json!({"content": [{"type": "text", "text": format!("{e:#}")}], "isError": true})),
+                Err(e) => wrong(format!("{e:#}")),
             }
         }
         _ => fail(id, -32601, "method not found"),
@@ -135,7 +197,9 @@ mod tests {
 
     fn tools() -> Tools {
         Tools {
-            list: vec![("status", "Infra status", json!({"type": "object"}))],
+            instructions: "Start with status.",
+            prompts: vec![Prompt { name: "health_check", description: "The state of the lab", text: "How is my lab?" }],
+            list: vec![("status", "Infra status", json!({"type": "object"})), ("find_it", "Finds", json!({"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "limit": {"type": "integer"}, "state": {"type": "string", "enum": ["up", "down"]}}}))],
             call: Box::new(|name, _| Box::pin(async move { if name == "status" { Ok(json!({"ok": true})) } else { anyhow::bail!("no") } })),
         }
     }
@@ -153,6 +217,30 @@ mod tests {
         assert_eq!(r["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
         let r = dispatch(&t, &rpc(2, "tools/list", json!({}))).await.unwrap();
         assert_eq!(r["result"]["tools"][0]["name"], "status");
+        assert_eq!((r["result"]["tools"][1]["title"].as_str(), r["result"]["tools"][1]["annotations"]["readOnlyHint"].as_bool()), (Some("Find it"), Some(true)));
+    }
+
+    #[tokio::test]
+    async fn prompts_are_listed_and_given() {
+        let t = tools();
+        let r = dispatch(&t, &rpc(1, "prompts/list", json!({}))).await.unwrap();
+        assert_eq!(r["result"]["prompts"][0]["name"], "health_check");
+        let r = dispatch(&t, &rpc(2, "prompts/get", json!({"name": "health_check"}))).await.unwrap();
+        assert_eq!(r["result"]["messages"][0]["content"]["text"], "How is my lab?");
+        assert_eq!(dispatch(&t, &rpc(3, "prompts/get", json!({"name": "x"}))).await.unwrap()["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn wrong_arguments_are_told_in_words() {
+        let schema = tools().list[1].2.clone();
+        let says = |args: Value| complaint(&schema, &args).unwrap_or_default();
+        assert_eq!(says(json!({"name": "nas", "limit": 5, "state": "up"})), "");
+        assert_eq!(says(json!({"name": "nas", "limit": null})), "", "null is absent");
+        assert_eq!(says(Value::Null), "the argument name is required");
+        assert_eq!(says(json!({"name": "nas", "limit": "5"})), "limit must be of type integer");
+        assert_eq!(says(json!({"name": "nas", "state": "off"})), "state must be one of up, down");
+        assert!(says(json!({"name": "nas", "nom": "x"})).starts_with("no argument nom"));
+        assert_eq!(complaint(&json!({"type": "object"}), &json!({"any": 1})), None);
     }
 
     #[tokio::test]
