@@ -58,7 +58,7 @@ html, body, #root { height: 100%; }
 body {
   background: var(--color-bg);
   color: var(--color-fg);
-  font: 400 14px/20px var(--font-sans);
+  font: 400 0.875rem/1.25rem var(--font-sans);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
@@ -99,6 +99,19 @@ select.field {
 /* A hovered last row follows the panel's corners. */
 .rt tbody tr:last-child td:first-child { border-bottom-left-radius: var(--radius-panel); }
 .rt tbody tr:last-child td:last-child { border-bottom-right-radius: var(--radius-panel); }
+
+/* What a device chooses in Settings, General: see look.ts. Another text size scales every rem;
+   the few sizes given in pixels follow here. */
+html[data-sized] .text-\[10px\] { font-size: 0.625rem; }
+html[data-sized] .text-\[11px\] { font-size: 0.6875rem; }
+html[data-sized] .text-\[13px\] { font-size: 0.8125rem; }
+html[data-sized] .text-\[14px\] { font-size: 0.875rem; }
+html[data-sized] .text-\[15px\] { font-size: 0.9375rem; }
+@media (min-width: 640px) {
+  html[data-compact] .rt td { height: 2rem; padding-top: 2px; padding-bottom: 2px; }
+  html[data-compact] aside nav a { height: 1.875rem; }
+}
+html[data-still] * { transition: none !important; animation: none !important; }
 
 /* The panel lifted under the pointer while customizing. */
 .drag-ghost { position: fixed; top: 0; left: 0; z-index: 50; pointer-events: none; opacity: 0.95; border-radius: var(--radius-panel); box-shadow: 0 16px 40px #0e131999; transition: none; }

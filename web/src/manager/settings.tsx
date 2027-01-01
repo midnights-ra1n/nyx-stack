@@ -1,8 +1,8 @@
 import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, CircleStackIcon, Cog6ToothIcon, PuzzlePieceIcon, ShieldCheckIcon } from "@heroicons/react/24/outline"
 import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
-import { Button, Mono, Panel } from "../ui/components"
-import { api } from "../ui/lib"
+import { ask, Button, Check, Copy, ErrorNote, Input, Mono, Panel, Status } from "../ui/components"
+import { api, fmt, useApi } from "../ui/lib"
 import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { NextDnsSettings } from "../ui/nextdns"
 import { SharesSettings } from "./records"
@@ -46,6 +46,58 @@ function Sync() {
         </div>
       </div>
     </Panel>
+  )
+}
+
+/** A read-only copy of this manager elsewhere, or this one as the copy of another. */
+function Mirror() {
+  const { data, reload } = useApi("/api/mirror", { poll: true, every: 15000 })
+  const [token, setToken] = useState("")
+  const [form, setForm] = useState({ url: "", token: "", replace: false })
+  const [error, setError] = useState("")
+  const run = async (f: () => Promise<unknown>) => { setError(""); try { await f(); reload() } catch (e) { setError((e as Error).message) } }
+  const c = data?.copy
+  const create = () => run(async () => setToken((await api("/api/mirror/token", { method: "POST" })).token))
+  const revoke = () => run(async () => { await api("/api/mirror/token", { method: "DELETE" }); setToken("") })
+  const start = () => run(async () => { await api("/api/mirror", { method: "PUT", body: form }); setForm({ url: "", token: "", replace: false }) })
+  const stop = async () => {
+    if (await ask("Stop copying? This manager keeps all it holds and can be changed again. Its reminders, its Nextcloud sync and its link to the monitor start: two managers would do them twice if the other one still works.", { action: "Stop copying" })) run(() => api("/api/mirror", { method: "DELETE" }))
+  }
+  return (
+    <>
+      {!c && (
+        <Panel title={t("A copy of this manager")}>
+          <div className="flex flex-col gap-3">
+            <p className="text-fg2">{t("Another manager, on another machine, can keep a read-only copy of this one: inventory, addresses, map, work, files and settings. If this one is lost, everything can still be read there, and that copy can take over by hand.")}</p>
+            <p className="text-warn">{t("The token gives all this manager holds, integration passwords included. Only for a machine you trust as much as this one.")}</p>
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={create}>{t(data?.token ? "Replace copy token" : "Create copy token")}</Button>
+              {data?.token && <Button variant="ghost" onClick={revoke}>{t("Turn off")}</Button>}
+            </div>
+            {token && <><p className="text-fg2">{t("Copy this token now, it will not be shown again. Enter it on the other manager with this address:")}</p><Copy text={window.location.origin} /><Copy text={token} /></>}
+          </div>
+        </Panel>
+      )}
+      <Panel title={t("Copy of another manager")}>
+        {c ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3"><Mono className="min-w-0 truncate">{c.url}</Mono><Status level={c.error ? "crit" : c.copied ? "ok" : "off"} label={c.error ? "Not copied" : c.copied ? "Up to date" : "Waiting"} /></div>
+            <p className="text-[13px] text-fg2">{c.copied ? t("Last copy {ago}. This manager can only be read.", { ago: fmt.ago(c.copied) }) : t("First copy under way.")}</p>
+            <ErrorNote>{c.error || error}</ErrorNote>
+            <div><Button onClick={stop}>{t("Stop copying")}</Button></div>
+          </div>
+        ) : (
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); start() }}>
+            <p className="text-fg2">{t("Makes this manager a read-only copy of another one, brought up to date every 15 minutes. It calls the other one: nothing needs to reach it.")}</p>
+            <Input label="Address of the other manager" required value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://manager.example.com" hint="Plain HTTP only works on a private network." />
+            <Input label="Copy token" type="password" required value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
+            <Check label="Replace what this manager holds" hint="Its records, files and settings are deleted. Its accounts stay." checked={form.replace} onChange={(e) => setForm({ ...form, replace: e.target.checked })} />
+            <ErrorNote>{error}</ErrorNote>
+            <div><Button type="submit" variant="primary">{t("Start copying")}</Button></div>
+          </form>
+        )}
+      </Panel>
+    </>
   )
 }
 
@@ -96,7 +148,7 @@ export function Settings() {
       </> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <NotificationSettings /> },
       { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><PeopleSettings /><McpSettings /><ApiTokenSettings /><SharesSettings /><AuditLog /></> },
-      { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <BackupSettings /> },
+      { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <><BackupSettings /><Mirror /></> },
       { id: "data", label: "Data", icon: CircleStackIcon, description: "Get your data out, and keep it safe.", body: <Data /> },
       { id: "updates", label: "Updates", icon: ArrowPathIcon, description: "The version of this server.", body: <SystemUpdates /> },
     ]} />

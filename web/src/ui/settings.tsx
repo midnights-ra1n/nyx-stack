@@ -1,9 +1,11 @@
 import { TrashIcon } from "@heroicons/react/24/outline"
 import { type ReactNode, useState } from "react"
 import { Button, Check, Copy, Empty, ErrorNote, type Icon, IconButton, Input, Mono, Panel, Select, Status } from "./components"
-import { api, download, fmt, REFRESH, setRefresh, useApi, useRefresh } from "./lib"
+import { AppearanceSettings } from "./appearance"
+import { api, download, fmt, useApi } from "./lib"
 import { PageHeader } from "./shell"
 import { t, tn, tx } from "./i18n"
+export { AppearanceSettings }
 export { NotificationSettings } from "./notify"
 
 export function PasskeySettings() {
@@ -281,24 +283,6 @@ export function AboutPanel() {
         <Copy text={link} />
         <p className="text-warn">{t("Anyone with this link can reach the sign-in page. Share it like a password.")}</p>
       </div>}
-    </Panel>
-  )
-}
-
-/** Kept on this device, like the layouts it resets. */
-export function AppearanceSettings() {
-  const ms = useRefresh()
-  const [note, setNote] = useState("")
-  const reset = () => {
-    Object.keys(localStorage).filter((k) => k.startsWith("nyx.layout.")).forEach((k) => localStorage.removeItem(k))
-    setNote("Every page is back to its default layout.")
-  }
-  return (
-    <Panel title={t("Appearance on this device")}>
-      <div className="flex flex-col gap-4">
-        <Select label="Auto-refresh" value={String(ms)} onChange={(e) => setRefresh(Number(e.target.value))} options={REFRESH.map(([v, l]) => ({ value: String(v), label: l }))} hint="Pages stop refreshing while their tab is hidden." />
-        <div className="flex flex-wrap items-center gap-3"><Button onClick={reset}>{t("Reset all page layouts")}</Button><span className="text-[13px] text-fg2">{note}</span></div>
-      </div>
     </Panel>
   )
 }

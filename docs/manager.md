@@ -23,6 +23,9 @@ phone's **More** menu still list every page. A line under the logo and one over
 page always stays open, and the choice is kept on this device. Every page starts with its
 path, such as *Home › Assets › Hardware*.
 
+The order of the entries, those to hide, the theme, the size of the text and the first page are
+yours to choose: see [Look and menu](monitoring.md#look-and-menu).
+
 ### Go to
 
 **Ctrl K** (**⌘K** on a Mac), or **Go to** in the top bar, opens a box to jump anywhere:

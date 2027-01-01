@@ -2,9 +2,10 @@ import { ArrowsPointingOutIcon, ChevronLeftIcon, ChevronRightIcon, PauseIcon, Pl
 import { useCallback, useEffect, useRef, useState } from "react"
 import { IconButton, Status } from "../../ui/components"
 import { api, type Level, levelSoft, levelText, useMedia } from "../../ui/lib"
-import { bottom, LEVEL_SPEEDS, phase, speedVar, themeVars } from "./model"
+import { bottom, LEVEL_SPEEDS, phase, speedVar } from "./model"
 import { DashPanel, FlashSkip, Marked, useFlash } from "./panels"
 import { t, lang } from "../../ui/i18n"
+import { themeVars } from "../../ui/theme"
 
 /** These grow with their content on a phone. Charts need a fixed height. */
 const FLOWING = ["services", "tiles", "alerts", "text"]

@@ -26,6 +26,11 @@ What users notice in each stable release. Files and betas are on the
   stand-in at home, the one at home keeps a copy, and takes agents, history and alerts over
   when the other is out of reach. What it recorded goes back once the main one answers. Update the
   agents first; see [A stand-in](docs/monitoring.md#a-stand-in).
+- **Look and menu**, in the monitor and the manager: light, black and other themes, accent colour,
+  size of the text, compact tables, first page, order of the menu, hidden entries, phone tabs, and a
+  name for your install. Kept on each device, or shared with all of them.
+- **A read-only copy of the manager** on another machine, brought up to date every 15 minutes, which
+  can take its place by hand. See [the docs](docs/deployment.md#a-read-only-copy-of-the-manager).
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and
   every host and probe, next to the period before. A notification rule can send them.
 - **MCP server**: twice as many tools on the monitor (history of hosts and probes, past alerts,

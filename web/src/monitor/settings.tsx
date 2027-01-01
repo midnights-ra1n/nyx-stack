@@ -2,7 +2,7 @@ import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, ChartBarIcon, Cog6ToothIcon, P
 import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
 import { TrashIcon } from "@heroicons/react/24/outline"
-import { Button, Check, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
+import { ask, Button, Check, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
 import { api, fmt, useApi } from "../ui/lib"
 import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { SnmpAccess } from "./pages"
@@ -241,7 +241,7 @@ function Cluster() {
   const [token, setToken] = useState("")
   const [form, setForm] = useState(NO_JOIN)
   const [error, setError] = useState("")
-  const join = async (body: typeof form) => {
+  const join = async (body: typeof form & { keep?: boolean }) => {
     setError("")
     try { await api("/api/cluster", { method: "PUT", body }); setForm(NO_JOIN); reload() } catch (e) { setError((e as Error).message) }
   }
@@ -286,7 +286,15 @@ function Cluster() {
             )}
             {s?.error && <ErrorNote>{s.error}</ErrorNote>}
             {error && <ErrorNote>{error}</ErrorNote>}
-            <div><Button variant="ghost" onClick={() => join(NO_JOIN)}>{t("Leave the cluster")}</Button></div>
+            {!s ? <div><Button variant="ghost" onClick={() => join(NO_JOIN)}>{t("Leave the cluster")}</Button></div> : (
+              <>
+                <p className="text-[13px] text-fg2">{t("If the primary is gone for good, or was installed again without its data, leave and keep the copy: this monitor becomes one of its own.")}</p>
+                <div className="flex flex-wrap gap-3">
+                  <Button onClick={async () => { if (await ask("Leave the cluster and keep the copy? This monitor then works on its own, with the hosts, probes and settings of the primary. If the primary still works, both will alert.", { action: "Leave and keep the copy" })) join({ ...NO_JOIN, keep: true }) }}>{t("Leave and keep the copy")}</Button>
+                  <Button variant="danger" onClick={async () => { if (await ask(s.known ? "Leave the cluster and delete the copied hosts and probes from this monitor?" : "The primary does not know this node, or has lost its data: this copy may be all that is left. Delete it all the same?", { action: "Leave and delete the copy", danger: true })) join({ ...NO_JOIN, keep: false }) }}>{t("Leave and delete the copy")}</Button>
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); join(form) }}>

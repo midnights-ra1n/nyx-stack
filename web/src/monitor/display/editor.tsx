@@ -4,12 +4,13 @@ import { Button, Check, type Choice, Copy, Dropdown, Empty, ErrorNote, IconButto
 import { api, useApi, useMedia } from "../../ui/lib"
 import { relayKey } from "../../ui/relay"
 import { Link, navigate, PageHeader, Section } from "../../ui/shell"
-import { addPanel, BURSTS, burstFits, FLASH_PARTS, LEVEL_SPEEDS, parseSpeed, RATES, type Box, type Item, type PageConfig, PANEL_TYPES, type PanelCfg, place, slugify, template, themeVars } from "./model"
+import { addPanel, BURSTS, burstFits, FLASH_PARTS, LEVEL_SPEEDS, parseSpeed, RATES, type Box, type Item, type PageConfig, PANEL_TYPES, type PanelCfg, place, slugify, template } from "./model"
 import { PIPELINE_VIEWS } from "../../ui/pipelines"
 import { DashPanel } from "./panels"
 import { PERIODS as NEXTDNS_PERIODS } from "../../ui/nextdns"
 import { Grid } from "./viewer"
 import { t } from "../../ui/i18n"
+import { themeVars } from "../../ui/theme"
 
 const MAX_LOGO = 256 * 1024
 // A wall reads sealed through the relay like the rest of the interface, so its link

@@ -1,10 +1,11 @@
 import { ArrowPathIcon, Cog6ToothIcon, EllipsisHorizontalIcon, LanguageIcon, MagnifyingGlassIcon, PencilSquareIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpDownIcon } from "@heroicons/react/24/outline"
 import { createRoot } from "react-dom/client"
-import { type ReactNode, createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Button, Dialogs, Dropdown, ErrorNote, type Icon, Input, Tabs } from "./components"
 import { api, AUTH_LOST, markUrl, REFRESH, setRefresh, useApi, useOnline, useRefresh, useStored } from "./lib"
 import { isKey } from "./envelope"
 import { lang, LANGS, setLang, t } from "./i18n"
+import { arrange, loadLook, phoneTabs, startLook, useLook } from "./look"
 import { setRelayKey } from "./relay"
 
 // Router: the app has few, flat routes; history API is all it needs.
@@ -57,6 +58,8 @@ export function LangSelect({ className = "" }: { className?: string }) {
 }
 
 const NavContext = createContext<NavConfig | null>(null)
+/** The whole menu, before this device arranged it. */
+export const useNavConfig = () => useContext(NavContext)
 
 function Search() {
   const [q, setQ] = useState("")
@@ -79,12 +82,12 @@ function SideEntry({ item, path }: { item: NavItem; path: string }) {
   )
 }
 
-/** 240 px sidebar, 72 px icon rail from 640 to 1023 px; none in the desktop app, which has its own. */
+/** 15 rem sidebar, 72 px icon rail from 640 to 1023 px; none in the desktop app, which has its own. */
 function Sidebar({ nav, path, hidden }: { nav: NavConfig; path: string; hidden: boolean }) {
   const version = useApi<{ version: string }>("/api/system/version", { poll: false }).data?.version
   const [folded, setFolded] = useStored<string[]>("nyx.nav.folded", [])
   return (
-    <aside className={`fixed inset-y-0 left-0 z-10 ${hidden ? "hidden" : "flex"} w-[240px] flex-col gap-4 border-r border-line bg-sidebar px-4 py-4 max-lg:w-[72px] max-lg:px-3 max-sm:hidden desktop:hidden`}>
+    <aside className={`fixed inset-y-0 left-0 z-10 ${hidden ? "hidden" : "flex"} w-60 flex-col gap-4 border-r border-line bg-sidebar px-4 py-4 max-lg:w-[72px] max-lg:px-3 max-sm:hidden desktop:hidden`}>
       <Link to="/" className="flex h-10 items-center gap-3 px-1 max-lg:justify-center"><Logo className="size-7" /><span className="flex flex-col max-lg:sr-only"><span className="text-base leading-5 font-medium">{nav.name}</span><span className="text-xs text-fg3">{t(nav.role)}{version && <> · <span className="font-mono text-[11px]">v{version}</span></>}</span></span></Link>
       <hr className="-mx-4 border-line max-lg:-mx-3" aria-hidden />
       <nav className="flex flex-1 flex-col gap-6 overflow-y-auto" aria-label={t("Main")}>
@@ -190,10 +193,12 @@ function TopBar({ nav, onPalette, side }: { nav: NavConfig; onPalette: () => voi
   )
 }
 
-function BottomBar({ nav, path, onCustomize }: { nav: NavConfig; path: string; onCustomize?: () => void }) {
+/** `all`: the menu with its hidden entries, one of which can still be a tab. */
+function BottomBar({ nav, all, path, onCustomize }: { nav: NavConfig; all: NavConfig; path: string; onCustomize?: () => void }) {
   const [more, setMore] = useState(false)
-  const items = nav.groups.flatMap((g) => g.items.flatMap((i): NavItem[] => [i, ...(i.sub ?? []).map((p) => ({ ...p, icon: i.icon }))]))
-  const tabs = nav.tabs.flatMap((to) => items.filter((i) => i.to === to))
+  const flat = (n: NavConfig) => n.groups.flatMap((g) => g.items.flatMap((i): NavItem[] => [i, ...(i.sub ?? []).map((p) => ({ ...p, icon: i.icon }))]))
+  const items = flat(nav), every = flat(all)
+  const tabs = nav.tabs.flatMap((to) => every.filter((i) => i.to === to))
   const rest = [...items.filter((i) => !nav.tabs.includes(i.to)), { to: "/settings", label: "Settings", icon: Cog6ToothIcon }]
   const Tab = ({ label, icon: I, active, badge, ...p }: { label: string; icon: Icon; active: boolean; badge?: number } & React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...p} aria-current={active ? "page" : undefined} className={`relative flex flex-1 flex-col items-center justify-center gap-1 text-xs ${active ? "text-accent" : "text-fg2"}`}>
@@ -413,9 +418,26 @@ function OfflineNote() {
   )
 }
 
-function Authed({ useNav, route, customizable }: { useNav: () => NavConfig; route: (path: string) => ReactNode; customizable?: boolean }) {
+// Once per visit, and not on a reload: whoever goes back to the overview means to stay there.
+let opened = false
+function openStart(start: string) {
+  if (opened) return
+  opened = true
+  const how = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type
+  // The desktop app opens each page by its address.
+  if (location.pathname !== "/" || start === "/" || how !== "navigate" || document.documentElement.classList.contains("nyx-desktop")) return
+  history.replaceState(null, "", start)
+  dispatchEvent(new PopStateEvent("popstate"))
+}
+
+function Authed({ name, useNav, route, customizable }: { name: string; useNav: () => NavConfig; route: (path: string) => ReactNode; customizable?: boolean }) {
   const nav = useNav()
   const path = usePath()
+  const look = useLook()
+  const known = nav.groups.flatMap((g) => g.items.flatMap((i) => [i.to, ...(i.sub ?? []).map((s) => s.to)]))
+  const shown = { ...nav, name: look.name || nav.name, groups: arrange(nav.groups, look), tabs: phoneTabs(look.tabs, known, nav.tabs) }
+  useEffect(() => { openStart(known.includes(look.start) ? look.start : "/"); loadLook() }, []) // eslint-disable-line
+  useEffect(() => { document.title = look.name ? `${look.name} · ${name}` : name }, [look.name, name])
   const [editing, setEditing] = useState(false)
   const [canCustomize, register] = useState(false)
   const [palette, setPalette] = useState(false)
@@ -428,16 +450,16 @@ function Authed({ useNav, route, customizable }: { useNav: () => NavConfig; rout
   return (
     <NavContext.Provider value={nav}>
     <Customize.Provider value={{ editing, setEditing, register }}>
-      <Sidebar nav={nav} path={path} hidden={sideHidden} />
+      <Sidebar nav={shown} path={path} hidden={sideHidden} />
       <header className="sticky top-0 z-10 flex h-[calc(56px+env(safe-area-inset-top))] items-end justify-between border-b border-line bg-sidebar px-4 pt-[env(safe-area-inset-top)] sm:hidden desktop:hidden">
-        <Link to="/" className="flex h-14 items-center gap-3"><Logo className="size-7" /><span className="text-base font-medium">{nav.name}</span></Link>
+        <Link to="/" className="flex h-14 items-center gap-3"><Logo className="size-7" /><span className="text-base font-medium">{shown.name}</span></Link>
         <Link to="/search" aria-label={t("Search")} className="flex size-14 items-center justify-center text-fg2"><MagnifyingGlassIcon className="size-5" aria-hidden /></Link>
       </header>
-      <main className={`pb-16 ${sideHidden ? "" : "pl-[240px] max-lg:pl-[72px]"} max-sm:pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:pl-0 desktop:pb-16 desktop:pl-0`}>
+      <main className={`pb-16 ${sideHidden ? "" : "pl-60 max-lg:pl-[72px]"} max-sm:pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:pl-0 desktop:pb-16 desktop:pl-0`}>
         <TopBar nav={nav} onPalette={() => setPalette(true)} side={<SideToggle hidden={sideHidden} onToggle={() => setSideHidden(!sideHidden)} />} />
         <div className="px-6 pt-5 max-sm:px-4 max-sm:pt-4"><OfflineNote />{route(path)}</div>
       </main>
-      <BottomBar nav={nav} path={path} onCustomize={customizable && canCustomize ? () => setEditing(true) : undefined} />
+      <BottomBar nav={shown} all={nav} path={path} onCustomize={customizable && canCustomize ? () => setEditing(true) : undefined} />
       {palette && <Palette nav={nav} onClose={() => setPalette(false)} />}
     </Customize.Provider>
     </NavContext.Provider>
@@ -447,6 +469,7 @@ function Authed({ useNav, route, customizable }: { useNav: () => NavConfig; rout
 /** Authentication gate, then navigation and the page for the current path. */
 export function App({ name, useNav, route, customizable, open }: { name: string; useNav: () => NavConfig; route: (path: string) => ReactNode; customizable?: boolean; open?: (path: string) => ReactNode }) {
   const path = usePath()
+  useLayoutEffect(startLook, []) // before the first paint
   // Pages anyone with the link may see, such as a shared record: no sign-in.
   const page = open?.(path)
   if (page) return <main className="mx-auto max-w-4xl p-6 max-sm:p-4">{page}</main>
@@ -464,7 +487,7 @@ function Gated({ name, useNav, route, customizable }: { name: string; useNav: ()
   if (!status) return error ? <main className="flex min-h-full items-center justify-center p-5"><div className="flex flex-col items-center gap-4 text-fg2"><Logo /><p>{t("Cannot reach {name}.", { name })}</p><Button onClick={reload}>{t("Try again")}</Button></div></main> : null
   if (status.database_setup) return <DatabaseChoice name={name} embedded={status.embedded} onDone={reload} />
   if (!status.authenticated) return <Gate setup={status.needs_setup} passkeys={status.passkeys} onDone={reload} name={name} />
-  return <Authed useNav={useNav} route={route} customizable={customizable} />
+  return <Authed name={name} useNav={useNav} route={route} customizable={customizable} />
 }
 
 /** Render the app and install the service worker (HTTPS or localhost only). */

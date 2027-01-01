@@ -2,7 +2,7 @@ import "../ui/tokens.css"
 import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon, CpuChipIcon, DocumentTextIcon, GlobeAltIcon, KeyIcon, LinkIcon, LockClosedIcon, MagnifyingGlassCircleIcon, MapIcon, QrCodeIcon, RectangleStackIcon, ServerStackIcon, ServerIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
-import { App, mount, type NavConfig } from "../ui/shell"
+import { App, Link, mount, type NavConfig } from "../ui/shell"
 import { Backups, Costs, Discovery, Subscriptions } from "./assets"
 import { CostPrices } from "../ui/power"
 import { Components, Hardware, HardwareRecord, SearchPage, searchRecords, Virtual, VirtualRecord, Vpn } from "./inventory"
@@ -53,6 +53,7 @@ function route(path: string) {
 
 function useNav(): NavConfig {
   const { data } = useApi("/api/overview")
+  const copy = useApi("/api/mirror", { poll: true, every: 60000 }).data?.copy
   const conflicts = data?.conflicts.length ?? 0
   return {
     name: "Nyx",
@@ -81,6 +82,7 @@ function useNav(): NavConfig {
     search: searchRecords,
     footer: data && (
       <div className={`flex items-center gap-2 text-xs ${conflicts ? "text-warn" : "text-fg3"}`}>
+        {copy && <Link to="/settings#backup" className="mr-2 rounded-full bg-accent-soft px-2.5 py-1 text-accent hover:underline">{t("Read-only copy")}</Link>}
         {conflicts > 0 ? <ExclamationTriangleIcon className="size-4" aria-hidden /> : <CpuChipIcon className="size-4" aria-hidden />}
         {conflicts ? t(conflicts > 1 ? "{n} addressing conflicts" : "{n} addressing conflict", { n: conflicts }) : t("Inventory only")}
       </div>

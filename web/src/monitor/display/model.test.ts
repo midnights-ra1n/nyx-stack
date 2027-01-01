@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { addPanel, blinkParts, bottom, burstFits, COLS, flashOf, nextScroll, phase, type PanelCfg, place, slugify, template, themeVars } from "./model"
+import { addPanel, blinkParts, bottom, burstFits, COLS, flashOf, nextScroll, phase, type PanelCfg, place, slugify, template } from "./model"
+import { themeVars } from "../../ui/theme"
 
 const p = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h, type: "text", title: "", items: [], metric: "", text: "", uptime: false }) as PanelCfg
 const clash = (a: PanelCfg, b: PanelCfg) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h

@@ -20,6 +20,28 @@ Except when green, it opens **Alerts**. It says the
 same as the [Home Assistant card](home-assistant.md#the-nyx-card) and the `status` of the
 summary that Home Assistant reads.
 
+## Look and menu
+
+**Settings, General** sets the interface, the same way in the monitor and in the manager:
+
+| Setting | Choices |
+| --- | --- |
+| Theme | Nyx dark, Graphite, Black (for OLED screens), Light, or the device's own light or dark mode |
+| Accent colour | The theme's own, blue, teal, green, violet or pink. Charts keep their colours |
+| Size of text and controls | 90, 100, 110 or 125 % |
+| Page shown when opening | Any page. The logo still leads to the overview, and a reload stays where it is |
+| Compact tables and menu | More rows on the screen; phones keep theirs |
+| No animations | Also when the system does not ask for it |
+| Menu | The order of the entries in each group, and those to leave out. **Go to** still finds a hidden page |
+| Phone tabs | One to four pages for the bar at the bottom |
+| Name of this install | Shown under the logo and in the browser's tab, for everyone. Administrators only |
+
+Each choice is kept on the device at once. **Use on every device** makes an administrator's
+look and menu the default of this server; a device that chose something keeps its choice, until
+**Back to the shared look**. The monitor and the manager each have their own. Status pages and wall
+displays have [a theme of their own](status-pages.md#appearance). The desktop app keeps its own menu
+and opens on its own home; the rest applies to the pages it shows.
+
 ## Customizing the pages
 
 Every page made of blocks has a **Customize** button, in the **More** menu on a phone:
@@ -617,10 +639,16 @@ network, an agent still refuses orders from a monitor it cannot authenticate.
   that broke at the very moment of the takeover is only told by the primary.
 - **Changes are made on the primary.** The stand-in refuses them, even while it works, as the
   next copy would undo them. Commands to hosts work while it stands in.
-- **The primary is gone for good?** Leave the cluster on the stand-in while it stands in: it
-  keeps everything and becomes a monitor of its own. Agents keep reporting to it, and try the
-  old address once a minute until they are [installed again](agent.md#installing) or their
-  `NYX_URL` is changed. Left while it stands by, it deletes the copied hosts and probes.
+- **The primary is gone for good?** On the stand-in, **Leave and keep the copy**: it becomes a
+  monitor of its own. Agents keep reporting to it, and try the old address once a minute until
+  they are [installed again](agent.md#installing) or their `NYX_URL` is changed. **Leave and
+  delete the copy** removes the copied hosts and probes instead.
+- **A primary that answers is not always back.** The stand-in only stands by for one that knows
+  it and still has its hosts. It goes on, or takes over, when what answers is a Nyx installed
+  again without its data, a proxy's error page, or an empty database, and nothing is deleted
+  from the copy. Restore a backup of the primary, and the stand-in hands over by itself.
+- A primary that refuses the stand-in, as after **Replace node token**, neither starts nor stops a
+  takeover. Join again with the new token; until then the page shows the refusal.
 - New Proxmox guests and weekly reports wait for the primary. Up to 5 minutes of history, the
   time between two writes, are lost when a monitor dies.
 - The primary needs HTTPS or a private address, and the [Cloudflare relay](cloudflare.md) does
