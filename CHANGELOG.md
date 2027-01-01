@@ -3,6 +3,14 @@
 What users notice in each stable release. Files and betas are on the
 [releases page](https://github.com/midnights-ra1n/nyx-stack/releases).
 
+## Unreleased
+
+### Changed
+
+- **Storage**: file systems are grouped by server, guests under their Proxmox host, with a
+  search, a sort and a filter for those filling up. Boot partitions are folded, and a state
+  shows only when something is wrong.
+
 ## 1.5.3 (2026-12-19)
 
 ### Changed

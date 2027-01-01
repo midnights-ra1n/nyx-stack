@@ -2,6 +2,8 @@ import { useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
 import { BarGauge, Empty, Meter, Mono, Panel, Stat, StateCell, Status, Table, Td, Variable } from "../ui/components"
 import { fmt, type Level, levelBg, levelOf, useApi } from "../ui/lib"
+import { FileSystemGroups } from "./file-systems"
+import { capacity } from "./fs-groups"
 import { Pools } from "./hardware"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { t, tn } from "../ui/i18n"
@@ -14,26 +16,13 @@ const lifeLevel = (life: number): Level => (life <= LIFE_CRIT ? "crit" : life <=
 export const hoursLeft = (life?: number | null, hours?: number | null) => (life == null || !hours || life >= 100 ? null : (hours * life) / (100 - life))
 const powerOn = (h?: number | null) => (h == null ? "—" : h >= 8760 ? t("{n} years", { n: fmt.num(h / 8760) }) : t("{n} days", { n: Math.round(h / 24) }))
 
-/** Total space of file systems. The datasets of a ZFS pool share its free space, so that counts once. */
-export function capacity(disks: { host_id?: string; fs?: string; device?: string; used: number; total: number }[]) {
-  const pools = new Set<string>()
-  let used = 0, free = 0
-  for (const d of disks) {
-    used += d.used
-    const pool = d.fs === "zfs" ? `${d.host_id}/${d.device?.split("/")[0]}` : `${d.host_id}/${d.device}`
-    if (!pools.has(pool)) { pools.add(pool); free += d.total - d.used }
-  }
-  return { used, free, total: used + free }
-}
-
-/** One row per file system, fullest first. */
-export function FileSystems({ rows, th = DEFAULT_TH, hosts }: { rows: any[]; th?: { warn: number; crit: number }; hosts?: boolean }) {
+/** The file systems of one host, fullest first. */
+export function FileSystems({ rows, th = DEFAULT_TH }: { rows: any[]; th?: { warn: number; crit: number } }) {
   const sorted = [...rows].sort((a, b) => b.pct - a.pct)
   return (
-    <Table head={[...(hosts ? ["Host"] : []), "Mount point", "Usage", "Free", "State"]}>
+    <Table head={["Mount point", "Usage", "Free", "State"]}>
       {sorted.map((d) => (
-        <tr key={(d.host_id ?? "") + d.mount}>
-          {hosts && <Td className="font-medium whitespace-nowrap"><Link to={`/hosts/${d.host_id}`}>{d.host}</Link></Td>}
+        <tr key={d.mount}>
           <Td><Mono>{d.mount}</Mono><div className="text-xs text-fg3">{[d.fs, d.device].filter(Boolean).join(" · ")}</div></Td>
           <Td className="w-full min-w-32 py-2">
             <Meter pct={d.pct} warn={th.warn} crit={th.crit} />
@@ -153,8 +142,8 @@ export function Storage() {
       <Panel title={t("Usage per host")} edit={edit}>{perHost.length ? <BarGauge warn={th.warn} crit={th.crit} rows={perHost} /> : <Empty>{t("No file system reported yet.")}</Empty>}</Panel>
     ) },
     { id: "files", title: "File systems", render: (edit: any) => (
-      <Panel title={t("File systems")} flush edit={edit}>
-        {disks.length ? <FileSystems rows={disks} th={th} hosts={!host} /> : <div className="px-5 pb-5"><Empty>{t("No file system reported yet.")}</Empty></div>}
+      <Panel title={t("File systems")} edit={edit}>
+        {disks.length ? <FileSystemGroups disks={disks} hosts={hosts.data ?? []} th={th} /> : <Empty>{t("No file system reported yet.")}</Empty>}
       </Panel>
     ) },
     { id: "pools", title: "Pools", absent: !pools.length, render: (edit: any) => <Panel title={t("Pools")} flush edit={edit}><Pools rows={pools} hosts={!host} /></Panel> },

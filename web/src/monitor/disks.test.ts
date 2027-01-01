@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { capacity, hoursLeft } from "./disks"
+import { hoursLeft } from "./disks"
+import { capacity } from "./fs-groups"
 
 describe("storage capacity", () => {
   it("adds up plain file systems", () => {

@@ -786,10 +786,16 @@ alerts, unless you exclude it too. The host and probe lists mark it with a cross
 
 ## Storage
 
-The **Storage** page lists every file system, fullest first, with its host, mount
-point, type, device, used, free and total space. Filter it by host, or select a host
-name to open its page. An offline host keeps its last known figures, marked Offline.
-Older agents do not send the type and device, which then show a dash.
+The **Storage** page lists every file system under the server it is on: one group per
+server with its guests, then the machines that stand alone. Each group says how much it
+holds and whether something in it fills up, even closed. A line gives the mount point, its
+type and device, how full it is, and what is free; a state shows only when there is
+something to say. An offline host keeps its last known figures, greyed out.
+
+Search by host, mount point or device, keep only what is **filling up** (from the warning
+level on), and sort by fullest, least free, largest or name. Boot partitions (`/boot`,
+`/efi`) are folded under their host, unless they fill up. The sort and the closed groups
+are saved on this device.
 
 The page has two bands. On top, side by side, **Capacity** (used and free space, healthy
 disks, the hottest disk) and **Needs attention**; below, across the page, the file
