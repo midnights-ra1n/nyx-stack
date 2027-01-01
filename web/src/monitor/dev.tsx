@@ -2,7 +2,7 @@
 // `import.meta.env.DEV`, so production builds hold none of it. It drives dev/fake-agents.mjs
 // through its control API, which Vite proxies under /sim. Written in English only: it never
 // ships, so it stays out of the French dictionary (see i18n.test.ts).
-import { TrashIcon } from "@heroicons/react/24/outline"
+import { TrashIcon } from "../ui/icons"
 import { useEffect, useRef, useState } from "react"
 import { Button, Check, ErrorNote, IconButton, Input, Modal, Panel, Select, Table, Td } from "../ui/components"
 import { api, useApi } from "../ui/lib"

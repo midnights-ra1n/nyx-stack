@@ -1,4 +1,4 @@
-import { ArrowDownTrayIcon, ArrowsRightLeftIcon, ChevronDoubleLeftIcon, ChevronDoubleRightIcon, CircleStackIcon, CloudArrowUpIcon, CloudIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, GlobeAltIcon, RectangleGroupIcon, ServerIcon, ServerStackIcon, ShieldCheckIcon, SignalIcon, Squares2X2Icon, TrashIcon, WifiIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowDownTrayIcon, ArrowsRightLeftIcon, ChevronDoubleLeftIcon, ChevronDoubleRightIcon, CircleStackIcon, CloudArrowUpIcon, CloudIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, GlobeAltIcon, RectangleGroupIcon, ServerIcon, ServerStackIcon, ShieldCheckIcon, SignalIcon, Squares2X2Icon, TrashIcon, WifiIcon, XMarkIcon } from "../ui/icons"
 import { useEffect, useId, useRef, useState } from "react"
 import { MapControls, matches, useFullscreen, usePanZoom } from "../ui/canvas"
 import { Button, Check, Empty, IconButton, Input, Panel, Select, Stat, Status, Table, Td, Tabs, ask } from "../ui/components"

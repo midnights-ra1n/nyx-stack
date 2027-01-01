@@ -1,4 +1,4 @@
-import { ArrowPathIcon, CalendarDaysIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, Squares2X2Icon, SwatchIcon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, CalendarDaysIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, Squares2X2Icon, SwatchIcon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, Dropdown, IconButton, Input, Panel, Pill, Progress, SearchInput, Select, Stat, Status, Table, Tabs, Td, TextArea, Variable, ask } from "../ui/components"
 import { type Col, Editor, EditorGroup, GroupRow, ownClick, RecordForm, RowDetails, Unfold, useSteps } from "../ui/crud"

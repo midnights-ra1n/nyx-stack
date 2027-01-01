@@ -18,6 +18,7 @@ What users notice in each stable release. Files and betas are on the
 
 ### Changed
 
+- **Icons**: the monitor, the manager and the desktop app now use the rounded icons of Hugeicons.
 - **Storage**: file systems are grouped by server, guests under their Proxmox host, with a
   search, a sort and a filter for those filling up. Boot partitions are folded, and a state
   shows only when something is wrong.

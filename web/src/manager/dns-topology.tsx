@@ -1,4 +1,4 @@
-import { ServerStackIcon } from "@heroicons/react/24/outline"
+import { ServerStackIcon } from "../ui/icons"
 import { Empty, Skeleton } from "../ui/components"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"

@@ -1,4 +1,4 @@
-import { ChevronRightIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { ChevronRightIcon, ExclamationTriangleIcon } from "../../ui/icons"
 import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { BarGauge, Empty, Status } from "../../ui/components"
 import { TimeSeries } from "../../ui/time-chart"

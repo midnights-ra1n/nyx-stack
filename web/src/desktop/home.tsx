@@ -1,5 +1,5 @@
 // The desktop app's home: the web dashboard, with the cards and charts of both servers.
-import { ExclamationTriangleIcon, SignalSlashIcon } from "@heroicons/react/24/outline"
+import { ExclamationTriangleIcon, SignalSlashIcon } from "../ui/icons"
 import { useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import type { Dataset } from "../ui/chart/data"

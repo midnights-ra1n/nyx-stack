@@ -1,4 +1,4 @@
-import { ArrowsPointingOutIcon, ChevronLeftIcon, ChevronRightIcon, PauseIcon, PlayIcon } from "@heroicons/react/24/outline"
+import { ArrowsPointingOutIcon, ChevronLeftIcon, ChevronRightIcon, PauseIcon, PlayIcon } from "../../ui/icons"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { IconButton, Status } from "../../ui/components"
 import { api, type Level, levelSoft, levelText, useMedia } from "../../ui/lib"

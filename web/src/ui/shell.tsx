@@ -1,4 +1,4 @@
-import { ArrowPathIcon, Cog6ToothIcon, EllipsisHorizontalIcon, LanguageIcon, MagnifyingGlassIcon, PencilSquareIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpDownIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, Cog6ToothIcon, EllipsisHorizontalIcon, LanguageIcon, MagnifyingGlassIcon, PencilSquareIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpDownIcon, SidebarClosedIcon, SidebarOpenIcon } from "./icons"
 import { createRoot } from "react-dom/client"
 import { type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Button, Dialogs, Dropdown, ErrorNote, type Icon, Input, Tabs } from "./components"
@@ -172,7 +172,7 @@ function SideToggle({ hidden, onToggle }: { hidden: boolean; onToggle: () => voi
   return (
     <button type="button" onClick={onToggle} aria-pressed={!hidden} aria-label={t(hidden ? "Show the sidebar" : "Hide the sidebar")} title={t(hidden ? "Show the sidebar" : "Hide the sidebar")}
       className="-ml-2 flex size-9 shrink-0 items-center justify-center rounded-control text-fg2 hover:bg-raised hover:text-fg desktop:hidden">
-      <svg viewBox="0 0 16 16" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.2} aria-hidden><rect x="1.5" y="2.5" width="13" height="11" rx="2.5" /><path d="M6 2.5v11" />{!hidden && <path d="M3.5 5h1M3.5 7h1" />}</svg>
+      {hidden ? <SidebarClosedIcon className="size-5" aria-hidden /> : <SidebarOpenIcon className="size-5" aria-hidden />}
     </button>
   )
 }

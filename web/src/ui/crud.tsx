@@ -1,4 +1,4 @@
-import { ArrowUpTrayIcon, CheckIcon, ChevronRightIcon, PencilSquareIcon, PlusIcon, TrashIcon, ViewColumnsIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowUpTrayIcon, CheckIcon, ChevronRightIcon, PencilSquareIcon, PlusIcon, TrashIcon, ViewColumnsIcon, XMarkIcon } from "./icons"
 import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 import { Button, Check, Dropdown, Empty, ErrorNote, PageSkeleton, type Icon, IconButton, Input, Panel, Pill, Select, Table, Td, TextArea, Variable, ask, SearchInput, tell } from "./components"
 import { t, lang } from "./i18n"

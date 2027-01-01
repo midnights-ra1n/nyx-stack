@@ -1,4 +1,4 @@
-import { ArrowDownTrayIcon, BookOpenIcon, DocumentIcon, LinkIcon, PaperClipIcon, PhotoIcon, PrinterIcon, ShareIcon, TrashIcon } from "@heroicons/react/24/outline"
+import { ArrowDownTrayIcon, BookOpenIcon, DocumentIcon, LinkIcon, PaperClipIcon, PhotoIcon, PrinterIcon, ShareIcon, TrashIcon } from "../ui/icons"
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { Button, Copy, Empty, ErrorNote, IconButton, Modal, Panel, Select, Status, Table, Td, ask } from "../ui/components"

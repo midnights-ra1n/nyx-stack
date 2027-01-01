@@ -1,4 +1,4 @@
-import { LinkIcon, LinkSlashIcon, PencilSquareIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { DeskIcon, LinkIcon, LinkSlashIcon, PencilSquareIcon, PlusIcon, RackIcon, ShelfIcon, TrashIcon, XMarkIcon } from "../ui/icons"
 import { useRef, useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, IconButton, Input, Panel, Select, Status, ask, Skeleton } from "../ui/components"
 import { type Col, RecordForm } from "../ui/crud"
@@ -6,13 +6,6 @@ import { t } from "../ui/i18n"
 import { api, type Level, sortRows, useApi } from "../ui/lib"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { CATEGORIES, HARDWARE, HW_DEFAULTS, peerOf, STATUS_LEVEL } from "./inventory"
-
-const icon = (body: React.ReactNode): Icon => (({ className }: { className?: string }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>{body}</svg>
-)) as Icon
-export const RackIcon = icon(<><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M8 7h8M8 11h8M8 15h8" /></>)
-export const ShelfIcon = icon(<><path d="M5 3v18M19 3v18M4 6h16M4 12h16M4 18h16" /><rect x="7" y="8" width="4" height="4" /><rect x="13" y="14" width="5" height="4" /></>)
-export const DeskIcon = icon(<><path d="M2 10h20" /><rect x="13" y="10" width="7" height="10" /><path d="M5 10v10M13 15h7" /><rect x="6" y="5" width="5" height="5" /></>)
 
 /** What devices stand in or on. A rack counts rack units; a shelving unit, levels with the top one included; a desk or a box, its top. */
 export const KINDS: Record<string, { label: string; icon: Icon }> = {

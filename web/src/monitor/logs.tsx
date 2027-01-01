@@ -1,4 +1,4 @@
-import { EyeSlashIcon, SignalIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { EyeSlashIcon, SignalIcon, TrashIcon, XMarkIcon } from "../ui/icons"
 import { useEffect, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
 import type { Field, Measure } from "../ui/chart/data"

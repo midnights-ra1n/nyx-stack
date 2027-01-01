@@ -1,4 +1,4 @@
-import { TrashIcon } from "@heroicons/react/24/outline"
+import { TrashIcon } from "./icons"
 import { type ReactNode, useState } from "react"
 import { Button, Check, Copy, Empty, ErrorNote, type Icon, IconButton, Input, Mono, Panel, Select, Status } from "./components"
 import { AppearanceSettings } from "./appearance"

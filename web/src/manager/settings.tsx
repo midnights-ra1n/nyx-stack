@@ -1,4 +1,4 @@
-import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, CircleStackIcon, Cog6ToothIcon, PuzzlePieceIcon, ShieldCheckIcon } from "@heroicons/react/24/outline"
+import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, CircleStackIcon, Cog6ToothIcon, PuzzlePieceIcon, ShieldCheckIcon } from "../ui/icons"
 import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
 import { ask, Button, Check, Copy, ErrorNote, Input, Mono, Panel, Select, Status } from "../ui/components"

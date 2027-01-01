@@ -1,7 +1,6 @@
-import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, ChartBarIcon, Cog6ToothIcon, PuzzlePieceIcon, ServerStackIcon, ShieldCheckIcon } from "@heroicons/react/24/outline"
+import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, ChartBarIcon, Cog6ToothIcon, PuzzlePieceIcon, ServerStackIcon, ShieldCheckIcon, TrashIcon } from "../ui/icons"
 import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
-import { TrashIcon } from "@heroicons/react/24/outline"
 import { ask, Button, Check, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
 import { api, fmt, useApi } from "../ui/lib"
 import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, CodeSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"

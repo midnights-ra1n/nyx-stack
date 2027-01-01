@@ -1,4 +1,4 @@
-import { CheckCircleIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { CheckCircleIcon, ExclamationTriangleIcon } from "../ui/icons"
 import { Empty, Progress } from "../ui/components"
 import { t } from "../ui/i18n"
 import { isOverdue, useApi } from "../ui/lib"

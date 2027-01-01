@@ -1,4 +1,4 @@
-import { PhoneArrowUpRightIcon, PhoneIcon, QrCodeIcon, ArchiveBoxArrowDownIcon, ArrowsRightLeftIcon, DevicePhoneMobileIcon, Bars4Icon, BoltIcon, CircleStackIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, PencilSquareIcon, PlusIcon, PowerIcon, PrinterIcon, RectangleStackIcon, ServerIcon, ShieldCheckIcon, SignalIcon, TrashIcon, ViewColumnsIcon, WifiIcon } from "@heroicons/react/24/outline"
+import { PhoneArrowUpRightIcon, PhoneIcon, QrCodeIcon, ArchiveBoxArrowDownIcon, ArrowsRightLeftIcon, DevicePhoneMobileIcon, Bars4Icon, BoltIcon, CircleStackIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, CubeIcon, CubeTransparentIcon, PencilSquareIcon, PlusIcon, PowerIcon, PrinterIcon, RectangleStackIcon, ServerIcon, ShieldCheckIcon, SignalIcon, TrashIcon, ViewColumnsIcon, WifiIcon } from "../ui/icons"
 import { useEffect, useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, IconButton, Input, Mono, Panel, SearchInput, Select, Status, Table, Tabs, Td, Variable, ask } from "../ui/components"
 import { TagList } from "../ui/tags"

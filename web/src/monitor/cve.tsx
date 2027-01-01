@@ -1,6 +1,6 @@
 // CVEs of pending updates: a chip per CVE that opens what it is, how it is exploited and
 // what waits for it here; and how urgent a pending restart is.
-import { ArrowTopRightOnSquareIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { ArrowTopRightOnSquareIcon, ExclamationTriangleIcon } from "../ui/icons"
 import { createContext, useContext, useState } from "react"
 import { ErrorNote, Modal, Mono, Skeleton, Status } from "../ui/components"
 import { t } from "../ui/i18n"

@@ -1,4 +1,4 @@
-import { ArrowPathIcon, ArrowUpCircleIcon, CheckBadgeIcon, CheckCircleIcon, ChevronRightIcon, ClipboardDocumentListIcon, CpuChipIcon, CubeIcon, MagnifyingGlassIcon, PowerIcon, ShieldExclamationIcon, Squares2X2Icon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, ArrowUpCircleIcon, CheckBadgeIcon, CheckCircleIcon, ChevronRightIcon, ClipboardDocumentListIcon, CpuChipIcon, CubeIcon, MagnifyingGlassIcon, PowerIcon, ShieldExclamationIcon, Squares2X2Icon, WrenchScrewdriverIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, IconButton, Mono, Panel, Pill, Progress, SearchInput, Status, Table, Tabs, Td, Unavailable, Variable, ask } from "../ui/components"
 import { DistroIcon, osName } from "../ui/brand-icons"

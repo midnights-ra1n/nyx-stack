@@ -1,4 +1,4 @@
-import { KeyIcon, LockOpenIcon, TrashIcon } from "@heroicons/react/24/outline"
+import { KeyIcon, LockOpenIcon, TrashIcon } from "./icons"
 import { useState } from "react"
 import { ask, Button, Empty, ErrorNote, IconButton, Input, Modal, Panel, Select, Table, Td } from "./components"
 import { api, fmt, useApi } from "./lib"

@@ -1,4 +1,4 @@
-import { GlobeAltIcon, HomeModernIcon, ServerIcon, SignalIcon } from "@heroicons/react/24/outline"
+import { GlobeAltIcon, HomeModernIcon, ServerIcon, SignalIcon } from "../ui/icons"
 import { useRef, useState } from "react"
 import { MapControls, matches, useFullscreen, usePanZoom, zoomed } from "../ui/canvas"
 import { BLINK, Button, Check, Empty, ErrorNote, Status } from "../ui/components"

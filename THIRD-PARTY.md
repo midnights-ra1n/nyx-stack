@@ -11,7 +11,7 @@ links. The full dependency lists are in `Cargo.lock`, `web/pnpm-lock.yaml` and
 | [PocketBase](https://ganigeorgiev.com/pocketbase/pocketbase) | MIT | Database. Its unmodified executable is embedded in `nyx-monitor`, `nyx-manager` and `nyx-db`, and runs as a child process |
 | [Shoutrrr](https://github.com/nicholas-fedor/shoutrrr), maintained fork | MIT | Notification delivery, in the separate `nyx-notify` program |
 | [Ubuntu font](https://design.ubuntu.com/font), through `@fontsource` | Ubuntu Font Licence 1.0 | UI typeface, served by Nyx. See below |
-| [Heroicons](https://github.com/tailwindlabs/heroicons) | MIT | UI icons |
+| [Hugeicons](https://github.com/hugeicons/hugeicons), the free Stroke Rounded set | MIT | UI icons, in the web interface and the desktop app. The Pro styles are not free software: never add them here |
 | [Simple Icons](https://simpleicons.org) | CC0-1.0 | Proxmox mark in the host list. Proxmox is a trademark of Proxmox Server Solutions GmbH |
 | [React](https://react.dev) | MIT | UI |
 | [Tailwind CSS](https://tailwindcss.com) | MIT | UI |

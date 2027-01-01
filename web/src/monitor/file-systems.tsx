@@ -1,4 +1,4 @@
-import { ChevronRightIcon, ServerStackIcon } from "@heroicons/react/24/outline"
+import { ChevronRightIcon, ServerStackIcon } from "../ui/icons"
 import { useState } from "react"
 import { Empty, Meter, Mono, Pill, SearchInput, Status, Variable } from "../ui/components"
 import { t } from "../ui/i18n"

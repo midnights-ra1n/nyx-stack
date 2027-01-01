@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, ClockIcon } from "@heroicons/react/24/outline"
+import { ArrowDownIcon, ArrowUpIcon, ClockIcon } from "../ui/icons"
 import { type ReactNode, useState } from "react"
 import { Empty, ErrorNote, PageSkeleton, Panel, Status, Table, Tabs, Td, Variable } from "../ui/components"
 import { lang, t, tn } from "../ui/i18n"

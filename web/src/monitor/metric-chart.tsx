@@ -1,6 +1,6 @@
 // Charts of host metrics over time, built from groups you make and metrics you add by hand.
 // The Charts page and the dashboards' "Metrics over time" cards share them.
-import { CheckIcon, PlusIcon, PresentationChartLineIcon } from "@heroicons/react/24/outline"
+import { CheckIcon, PlusIcon, PresentationChartLineIcon } from "../ui/icons"
 import { type ReactNode, useState } from "react"
 import { Button, Empty, ErrorNote, Select, Skeleton } from "../ui/components"
 import { TimeSeries } from "../ui/time-chart"

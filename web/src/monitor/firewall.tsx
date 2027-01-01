@@ -1,4 +1,4 @@
-import { TrashIcon } from "@heroicons/react/24/outline"
+import { TrashIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, IconButton, Input, Mono, Select, StateCell, Status, Table, Td, ask } from "../ui/components"
 import { api, type Level } from "../ui/lib"

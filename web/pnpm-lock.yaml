@@ -14,9 +14,9 @@ importers:
       '@fontsource/ubuntu-mono':
         specifier: ^5.3.1
         version: 5.3.1
-      '@heroicons/react':
-        specifier: 2.2.0
-        version: 2.2.0(react@19.3.1)
+      '@hugeicons/core-free-icons':
+        specifier: 4.5.2
+        version: 4.5.2
       gifenc:
         specifier: 1.0.3
         version: 1.0.3
@@ -60,10 +60,8 @@ packages:
   '@fontsource/ubuntu@5.3.1':
     resolution: {integrity: sha512-AZ5H+B8rfUn9to13UsIG5olX+PX4f6kEMXqcHdL37n4cQqui8eL5aFvv/DnpLjJkpmZU4vK90yuUuGkUISlANQ==}
 
-  '@heroicons/react@2.2.0':
-    resolution: {integrity: sha512-LMcepvRaS9LYHJGsF0zzmgKCUim/X3N/DQKc4jepAXJ7l8QxJ1PmxJzqplF2Z3FE4PqBAIGyJAQ/w4B5dsqbtQ==}
-    peerDependencies:
-      react: '>= 16 || ^19.0.0-rc'
+  '@hugeicons/core-free-icons@4.5.2':
+    resolution: {integrity: sha512-0c7HkO43UsyVca3NNXELOdH0NA0RMe8Wflvp/RZYImwXOHbtk3+CQK0jkOAsjnicxI91fzaYDf1I7CxJxrKfLg==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -751,9 +749,7 @@ snapshots:
 
   '@fontsource/ubuntu@5.3.1': {}
 
-  '@heroicons/react@2.2.0(react@19.3.1)':
-    dependencies:
-      react: 19.3.1
+  '@hugeicons/core-free-icons@4.5.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

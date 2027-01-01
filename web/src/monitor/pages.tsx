@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowPathIcon, ArrowUpIcon, BellSlashIcon, ChevronRightIcon, DocumentTextIcon, EyeSlashIcon, FolderPlusIcon, GlobeAltIcon, PauseIcon, PencilSquareIcon, PlayIcon, PlusIcon, StopIcon, TrashIcon } from "@heroicons/react/24/outline"
+import { ArrowDownIcon, ArrowPathIcon, ArrowUpIcon, BellSlashIcon, ChevronRightIcon, DocumentTextIcon, EyeSlashIcon, FolderPlusIcon, GlobeAltIcon, PauseIcon, PencilSquareIcon, PlayIcon, PlusIcon, StopIcon, TrashIcon } from "../ui/icons"
 import { useEffect, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
 import { BarGauge, Button, Check, Copy, Empty, ErrorNote, IconButton, Input, Modal, Meter, Mono, Panel, RangeSelect, Select, Stat, StateCell, Status, Table, Td, Tabs, TextArea, Variable, ask, SearchInput, Skeleton } from "../ui/components"

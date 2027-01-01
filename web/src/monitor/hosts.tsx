@@ -1,4 +1,4 @@
-import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowUpIcon, BellIcon, BellSlashIcon, EyeSlashIcon, ChevronRightIcon, ClockIcon, CloudIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, QueueListIcon, CubeIcon, CubeTransparentIcon, ExclamationTriangleIcon, GlobeAltIcon, MagnifyingGlassIcon, PencilIcon, PlusIcon, ServerIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline"
+import { AdjustmentsHorizontalIcon, ArrowPathIcon, ArrowUpIcon, BellIcon, BellSlashIcon, EyeSlashIcon, ChevronRightIcon, ClockIcon, CloudIcon, CommandLineIcon, ComputerDesktopIcon, CpuChipIcon, QueueListIcon, CubeIcon, CubeTransparentIcon, ExclamationTriangleIcon, GlobeAltIcon, MagnifyingGlassIcon, PencilIcon, PlusIcon, ServerIcon, TrashIcon, XCircleIcon } from "../ui/icons"
 import { Fragment, useEffect, useRef, useState } from "react"
 import { Board, CustomizeButton } from "../ui/board"
 import { urgencyOf } from "./cve"

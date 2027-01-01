@@ -1,4 +1,4 @@
-import { ArrowDownTrayIcon, ArrowPathIcon, CheckCircleIcon, ClipboardDocumentListIcon, PrinterIcon } from "@heroicons/react/24/outline"
+import { ArrowDownTrayIcon, ArrowPathIcon, CheckCircleIcon, ClipboardDocumentListIcon, PrinterIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, Modal, Panel, Select, Skeleton, Status, Table, Td, TextArea } from "../ui/components"
 import { type Col, CrudPage, RecordForm } from "../ui/crud"

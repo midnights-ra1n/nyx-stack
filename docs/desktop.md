@@ -412,7 +412,7 @@ desktop/
   ui/sidebar.*        the main window's sidebar
   ui/home/            the home page, built from web/src/desktop (`make desktop-ui`, not in git)
   ui/offline.*        shown instead of a page of a server that does not answer
-  ui/icons.js         the icons of the sidebar and the offline page (Heroicons, MIT)
+  ui/icons.js         the icons of the sidebar and the offline page (Hugeicons, MIT)
   tools/make-tray.swift  the tray icons, in colour and monochrome
   tools/macos-signing-cert.sh  the certificate the macOS app is signed with, made once
     capabilities/     IPC for the bundled page only

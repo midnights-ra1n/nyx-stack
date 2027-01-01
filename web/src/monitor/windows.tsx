@@ -1,4 +1,4 @@
-import { PencilSquareIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline"
+import { PencilSquareIcon, PlusIcon, TrashIcon } from "../ui/icons"
 import { useState } from "react"
 import { ask, Button, Check, Empty, ErrorNote, IconButton, Input, Modal, Panel, Select, Status, Table, Td } from "../ui/components"
 import { api, useApi } from "../ui/lib"

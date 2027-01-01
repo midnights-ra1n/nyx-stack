@@ -1,4 +1,4 @@
-import { DevicePhoneMobileIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { DevicePhoneMobileIcon, XMarkIcon } from "../ui/icons"
 import { useEffect, useState } from "react"
 import { t } from "../ui/i18n"
 import { usePath } from "../ui/shell"

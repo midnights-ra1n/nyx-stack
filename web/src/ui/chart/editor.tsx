@@ -1,5 +1,5 @@
 // The settings of a chart card: its type, the rows it reads and how it looks.
-import { PlusIcon, TrashIcon } from "@heroicons/react/24/outline"
+import { PlusIcon, TrashIcon } from "../icons"
 import { useId, type ReactNode } from "react"
 import { Button, Check, Dropdown, fieldClass, IconButton, Input, Select } from "../components"
 import { t } from "../i18n"

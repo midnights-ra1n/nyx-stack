@@ -1,4 +1,4 @@
-import { XMarkIcon } from "@heroicons/react/24/outline"
+import { XMarkIcon } from "./icons"
 import { useId, useState } from "react"
 import { t } from "./i18n"
 

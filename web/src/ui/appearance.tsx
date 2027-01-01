@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronUpIcon } from "@heroicons/react/24/outline"
+import { ChevronDownIcon, ChevronUpIcon } from "./icons"
 import { useState } from "react"
 import { ask, Button, Check, ErrorNote, IconButton, Input, Panel, Select } from "./components"
 import { REFRESH, setRefresh, useApi, useRefresh } from "./lib"

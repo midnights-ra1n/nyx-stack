@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline"
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "../ui/icons"
 import { useState } from "react"
 import { ask, Button, Empty, ErrorNote, IconButton, Modal } from "../ui/components"
 import { t } from "../ui/i18n"

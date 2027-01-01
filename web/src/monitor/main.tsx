@@ -1,5 +1,5 @@
 import "../ui/tokens.css"
-import { ArrowPathIcon, BeakerIcon, BellIcon, BoltIcon, ChartBarIcon, DocumentChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, BeakerIcon, BellIcon, BoltIcon, ChartBarIcon, DocumentChartBarIcon, QueueListIcon, CircleStackIcon, CodeBracketSquareIcon, CommandLineIcon, CubeIcon, GlobeAltIcon, MapIcon, PresentationChartBarIcon, ServerStackIcon, Squares2X2Icon, ExclamationTriangleIcon } from "../ui/icons"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
 import { App, Link, mount, type NavConfig } from "../ui/shell"

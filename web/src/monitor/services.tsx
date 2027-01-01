@@ -1,4 +1,4 @@
-import { ArrowPathIcon, PlayIcon, StopIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, PlayIcon, StopIcon } from "../ui/icons"
 import { useEffect, useState } from "react"
 import { Button, Empty, ErrorNote, Input, Mono, Panel, Stat, StateCell, Status, Table, Tabs, Td, Variable, ask, SearchInput, PageSkeleton } from "../ui/components"
 import { t, lang } from "../ui/i18n"

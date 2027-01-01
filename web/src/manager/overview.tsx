@@ -1,4 +1,4 @@
-import { BanknotesIcon, BoltIcon, ShieldCheckIcon, CodeBracketSquareIcon, HeartIcon } from "@heroicons/react/24/outline"
+import { BanknotesIcon, BoltIcon, ShieldCheckIcon, CodeBracketSquareIcon, HeartIcon } from "../ui/icons"
 import { BarGauge, Empty, ErrorNote, Meter, Panel, Stat, Status, Table, Td, Skeleton, Unavailable } from "../ui/components"
 import { ChartView, chartCard, Dashboard } from "../ui/dashboard"
 import { fmt, type Level, tooOld, useApi } from "../ui/lib"

@@ -1,4 +1,4 @@
-import { ChevronRightIcon } from "@heroicons/react/24/outline"
+import { ChevronRightIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Check, Empty, Meter, Modal, Mono, Panel } from "../ui/components"
 import { levelOf, levelText, sortRows, useStored } from "../ui/lib"

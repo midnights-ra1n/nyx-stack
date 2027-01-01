@@ -1,6 +1,6 @@
 // The IPAM simulator, after Cisco Packet Tracer's simulation mode: the recorded network drawn
 // as segments and routers, and a ping between two machines played hop by hop, there and back.
-import { ArrowUturnLeftIcon, BackwardIcon, ForwardIcon, PaperAirplaneIcon, PauseIcon, PlayIcon } from "@heroicons/react/24/outline"
+import { ArrowUturnLeftIcon, BackwardIcon, ForwardIcon, PaperAirplaneIcon, PauseIcon, PlayIcon } from "../ui/icons"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { MapControls, useFullscreen, usePanZoom } from "../ui/canvas"
 import { Button, Empty, ErrorNote, IconButton, Input, Panel, Select, Status, Table, Td } from "../ui/components"

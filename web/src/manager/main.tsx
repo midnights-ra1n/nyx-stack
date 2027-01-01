@@ -1,5 +1,5 @@
 import "../ui/tokens.css"
-import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon, CpuChipIcon, DocumentTextIcon, GlobeAltIcon, KeyIcon, LinkIcon, LockClosedIcon, MagnifyingGlassCircleIcon, MapIcon, QrCodeIcon, RectangleStackIcon, ServerStackIcon, ServerIcon, Squares2X2Icon, ExclamationTriangleIcon } from "@heroicons/react/24/outline"
+import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon, CpuChipIcon, DocumentTextIcon, GlobeAltIcon, KeyIcon, LinkIcon, LockClosedIcon, MagnifyingGlassCircleIcon, MapIcon, QrCodeIcon, RectangleStackIcon, ServerStackIcon, ServerIcon, Squares2X2Icon, ExclamationTriangleIcon } from "../ui/icons"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
 import { App, Link, mount, type NavConfig } from "../ui/shell"

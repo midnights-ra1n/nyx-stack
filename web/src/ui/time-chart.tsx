@@ -1,7 +1,7 @@
 // Charts over time, drawn in SVG at the size of the page: lines or stacked areas, with the values
 // under the pointer, on every chart that shares the same `sync`.
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowsPointingInIcon } from "@heroicons/react/24/outline"
+import { ArrowsPointingInIcon } from "./icons"
 import { lang, t } from "./i18n"
 import { fmt } from "./lib"
 

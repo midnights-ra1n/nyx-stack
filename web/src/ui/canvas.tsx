@@ -1,4 +1,4 @@
-import { ArrowsPointingInIcon, ArrowsPointingOutIcon, MagnifyingGlassIcon, MinusIcon, PlusIcon } from "@heroicons/react/24/outline"
+import { ArrowsPointingInIcon, ArrowsPointingOutIcon, MagnifyingGlassIcon, MinusIcon, PlusIcon } from "./icons"
 import { type RefObject, useEffect, useRef, useState } from "react"
 import { IconButton } from "./components"
 import { t } from "./i18n"

@@ -1,4 +1,4 @@
-import { ArrowPathIcon, Bars3Icon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, PencilSquareIcon, CheckIcon, PlusIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, Bars3Icon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, PencilSquareIcon, CheckIcon, PlusIcon, XMarkIcon } from "./icons"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Button, IconButton, Variable } from "./components"
 import { useMedia, useStored } from "./lib"

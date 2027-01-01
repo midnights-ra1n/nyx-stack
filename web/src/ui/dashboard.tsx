@@ -1,6 +1,6 @@
 // A dashboard of tabs. The first tab holds the page's own panels; every tab takes cards:
 // charts built from the app's datasets, and the app's other kinds of cards.
-import { ArrowPathIcon, BellAlertIcon, BoltIcon, ChartBarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleStackIcon, ClipboardDocumentCheckIcon, CpuChipIcon, CubeIcon, GlobeAltIcon, PencilIcon, PlusIcon, ServerStackIcon, ShieldCheckIcon, Squares2X2Icon, TrashIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, BellIcon, BoltIcon, ChartBarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleStackIcon, ClipboardDocumentCheckIcon, CpuChipIcon, CubeIcon, GlobeAltIcon, PencilIcon, PlusIcon, ServerStackIcon, ShieldCheckIcon, Squares2X2Icon, TrashIcon } from "./icons"
 import { useState, type ReactNode } from "react"
 import { Board, type BoardPanel, CustomizeButton, type Layout, reveal } from "./board"
 import { Button, Empty, ErrorNote, Input, Modal, Panel, SearchInput, Skeleton, Tabs, ask } from "./components"
@@ -25,7 +25,7 @@ export const chartCard = (title: string, type: ChartType, query: Omit<Query, "me
 
 const TAB_ICONS: Record<string, typeof ChartBarIcon> = {
   grid: Squares2X2Icon, chart: ChartBarIcon, server: ServerStackIcon, cpu: CpuChipIcon, shield: ShieldCheckIcon, globe: GlobeAltIcon,
-  bolt: BoltIcon, cube: CubeIcon, bell: BellAlertIcon, updates: ArrowPathIcon, work: ClipboardDocumentCheckIcon,
+  bolt: BoltIcon, cube: CubeIcon, bell: BellIcon, updates: ArrowPathIcon, work: ClipboardDocumentCheckIcon,
 }
 const EMPTY_TAB = { name: "Empty tab", hint: "Start from nothing and add your own cards.", icon: "chart" }
 

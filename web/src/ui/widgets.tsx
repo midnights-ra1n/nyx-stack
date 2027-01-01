@@ -1,5 +1,5 @@
 // Cards that hold no data of their own: a note, links, a clock, a web page. Both apps offer them.
-import { ClockIcon, DocumentTextIcon, GlobeAltIcon, LinkIcon, WindowIcon } from "@heroicons/react/24/outline"
+import { ClockIcon, DocumentTextIcon, GlobeAltIcon, LinkIcon, WindowIcon } from "./icons"
 import { useEffect, useState, type ReactNode } from "react"
 import { Empty, type Icon, Input, TextArea } from "./components"
 import { lang, t } from "./i18n"

@@ -1,4 +1,4 @@
-import { BoltIcon, CircleStackIcon, CommandLineIcon, CubeIcon, DocumentTextIcon, RectangleGroupIcon, ShieldCheckIcon, SignalIcon } from "@heroicons/react/24/outline"
+import { BoltIcon, CircleStackIcon, CommandLineIcon, CubeIcon, DocumentTextIcon, RectangleGroupIcon, ShieldCheckIcon, SignalIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, Gauge, Meter, Panel, RangeSelect, Stat, StateCell, Status, Table, Td, Variable, Mono, Skeleton } from "../ui/components"
 import { TimeSeries } from "../ui/time-chart"

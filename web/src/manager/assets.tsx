@@ -1,4 +1,4 @@
-import { ArrowPathIcon, CheckIcon, PlusIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, CheckIcon, PlusIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, Panel, Skeleton, Stat, Status, Table, Td, Unavailable, Variable } from "../ui/components"
 import { type Col, CrudPage, RecordForm } from "../ui/crud"

@@ -1,7 +1,7 @@
 import {
   ArrowDownIcon, ArrowUpIcon, CheckCircleIcon, CheckIcon, ChevronUpDownIcon, ClockIcon, EllipsisVerticalIcon, ExclamationTriangleIcon,
   InformationCircleIcon, MagnifyingGlassIcon, MinusCircleIcon, XCircleIcon, XMarkIcon,
-} from "@heroicons/react/24/outline"
+} from "./icons"
 import { Children, cloneElement, type ComponentType, type CSSProperties, isValidElement, type ReactElement, type ReactNode, type SVGProps, useEffect, useId, useRef, useState } from "react"
 import { t, t as tr, tx, lang } from "./i18n"
 import { fmt, type Level, levelBg, levelOf, levelSoft, levelText } from "./lib"
