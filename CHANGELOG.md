@@ -48,6 +48,8 @@ What users notice in each stable release. Files and betas are on the
   day, week or month.
 - **What is reached through what**: when a switch or a router fails, it alerts alone, and names the
   probes and hosts behind it.
+- **Scheduled scans** of your subnets in the IPAM, with a notification when a device nobody recorded
+  shows up.
 - **Automatic backups** of each server to a folder, S3 storage or Nextcloud, at the hour you choose,
   with a notification when one fails.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and

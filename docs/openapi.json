@@ -4638,6 +4638,34 @@
         }
       }
     },
+    "/api/ipam/finds": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Devices found by scans that nothing here records",
+        "description": "Devices found by scans that nothing here records. Set one aside with PATCH /api/c/ip_finds/{id} and {\"dismissed\": true}\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/ipam/scan/{id}": {
       "post": {
         "tags": [

@@ -61,6 +61,7 @@ const SUBNET_COLS = (vrfs: string[]): Col[] => [
   { key: "vlan", label: "VLAN", type: "number" },
   { key: "location", label: "Location", suggest: true },
   { key: "threshold", label: "Alert above (%)", type: "number", hint: "Listed as a conflict once usage reaches it. 0 turns it off.", section: "Usage" },
+  { key: "scan_every", label: "Scan every (hours)", type: "number", formOnly: true, section: "Scan", hint: "0: only by hand. Pings each address, and tells of devices the IPAM does not know. IPv4, /22 or smaller." },
   { key: "dhcp_start", label: "DHCP pool from", mono: true, formOnly: true, section: "DHCP", hint: "A fixed address inside the pool is listed as a conflict; addresses in state DHCP are not." },
   { key: "dhcp_end", label: "DHCP pool to", mono: true, formOnly: true },
 ]
@@ -123,6 +124,33 @@ function InventoryChecks({ report, onChange, edit }: { report: any; onChange: ()
               <Status cell level="info" label="" />
               <span className="min-w-0 flex-1">{tn(c.message)}</span>
               {c.kind === "missing" && <Button onClick={() => add(c)}>{t("Add to the IPAM")}</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
+/** Devices a scan found that nothing here records. */
+function Finds({ onChange, edit }: { onChange: () => void; edit?: any }) {
+  const list = useApi<any[]>("/api/ipam/finds", { poll: false })
+  const [record, setRecord] = useState<any>()
+  const [error, setError] = useState("")
+  const done = () => { list.reload(); onChange() }
+  const dismiss = async (f: any) => { try { await api(`/api/c/ip_finds/${f.id}`, { method: "PATCH", body: { dismissed: true } }); setError(""); done() } catch (e) { setError((e as Error).message) } }
+  return (
+    <Panel title={t("Unknown devices")} edit={edit} loading={!list.data && !list.error} badge={list.data?.length ? <Status level="warn" label={String(list.data.length)} /> : undefined}
+      help="Devices that answered a scan and that neither the IPAM, the inventory nor the map knows. Set hours between scans in a subnet's form to be told of new ones.">
+      {record && <RecordForm cols={ADDRESS_COLS} row={null} defaults={record} collection="ip_addresses" title={t("Record {name}", { name: record.address })} onDone={() => { setRecord(undefined); done() }} />}
+      <ErrorNote>{error || list.error}</ErrorNote>
+      {!list.data?.length ? <Empty>{t("No unknown device.")}</Empty> : (
+        <ul className="-my-2 divide-y divide-line">
+          {list.data.map((f) => (
+            <li key={f.id} className="flex flex-wrap items-center gap-3 py-2.5">
+              <span className="min-w-0 flex-1"><Mono>{f.address}</Mono>{f.mac && <Mono className="ml-3 text-fg3">{f.mac}</Mono>}<span className="block text-[13px] text-fg3">{[f.subnet_name, t("found {ago}", { ago: fmt.ago(f.created) }), t("seen {ago}", { ago: fmt.ago(f.last_seen) })].filter(Boolean).join(" · ")}</span></span>
+              <Button onClick={() => setRecord({ address: f.address, mac: f.mac, state: "Active" })}>{t("Record")}</Button>
+              <Button variant="ghost" onClick={() => dismiss(f)}>{t("Ignore")}</Button>
             </li>
           ))}
         </ul>
@@ -347,7 +375,8 @@ export function Ipam() {
         {[["Subnets", subnets.length], ["Used addresses", subnets.filter((s: any) => s.depth === 0).reduce((n: number, s: any) => n + s.used, 0)], ["Sections", new Set(subnets.map((s: any) => s.section || "")).size]].map(([label, value]) => <div key={label} className="px-5 py-3"><Stat label={label as string} value={data ? value : "—"} /></div>)}
         <div className="px-5 py-3"><Stat label="Conflicts" value={data?.conflicts.length ?? "—"} level={data?.conflicts.length ? "warn" : "ok"} /></div>
       </section>
-      <Board id="ipam" desktop={{ cols: [["conflicts", "usage"], ["checks", "calculator"]], hidden: [] }} phone={{ cols: [["conflicts", "checks", "calculator", "usage"]], hidden: [] }} panels={[
+      <Board id="ipam" desktop={{ cols: [["conflicts", "finds", "usage"], ["checks", "calculator"]], hidden: [] }} phone={{ cols: [["conflicts", "finds", "checks", "calculator", "usage"]], hidden: [] }} panels={[
+        { id: "finds", title: "Unknown devices", render: (edit: any) => <Finds onChange={reload} edit={edit} /> },
         { id: "conflicts", title: "Conflicts", render: (edit: any) => <ConflictList report={data} onChange={reload} edit={edit} /> },
         { id: "checks", title: "Inventory checks", render: (edit: any) => <InventoryChecks report={data} onChange={reload} edit={edit} /> },
         { id: "usage", title: "Fullest subnets", render: (edit: any) => <Usage report={data} edit={edit} /> },

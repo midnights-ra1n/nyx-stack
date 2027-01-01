@@ -562,8 +562,19 @@ Open a subnet to see:
 
 **Scan** pings every address of an IPv4 subnet of /22 or smaller once, from the manager.
 Recorded addresses that answer get their **Last seen** date; the others are listed under
-**Not recorded**. Nothing scans on its own: a scan only runs when you press the button,
-and only writes the dates of the addresses that answered.
+**Not recorded**.
+
+**Scan every (hours)**, in a subnet's form, does it on its own. Nothing scans until you set it.
+
+Devices that answer and that neither the IPAM, the inventory nor the map knows are kept under
+**Unknown devices**, on the IPAM's overview. **Record** adds one to the IPAM, **Ignore** sets it
+aside for good. A new one sends a `state` [notification](notifications.md), once; those of the first
+scan of a subnet do not, as they are all new.
+
+A device is recognised by its MAC address when the manager is on the same network, so one that
+changes address is not unknown again. In Docker without host networking, and across a router, only
+its address is known. Phones may change MAC address by themselves, one per Wi-Fi network: turn that
+off on yours, or record their DHCP leases.
 
 The manager needs to send ICMP: the package grants it `CAP_NET_RAW` and the Docker
 service sets `net.ipv4.ping_group_range`, as the monitor does. See

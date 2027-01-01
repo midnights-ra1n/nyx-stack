@@ -76,32 +76,6 @@ async fn calc(_: Session, Query(q): Query<CalcQuery>) -> ApiResult<Json<Value>> 
     Ok(Json(d["calc"].clone()))
 }
 
-/// Pings every address of a small IPv4 subnet once. Answers stamp `last_seen` on the
-/// addresses already recorded; the others are returned for the user to add.
-async fn scan(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let (subnets, addresses, _) = ipam_data(&app).await?;
-    let subnet = subnets.iter().find(|s| s["id"] == id.as_str()).ok_or_else(ApiError::not_found)?;
-    let targets = ipam::scan_targets(subnet).map_err(ApiError::bad_request)?;
-    let client = surge_ping::Client::new(&surge_ping::Config::default())
-        .map_err(|e| ApiError::bad_request(format!("ICMP socket unavailable ({e}), see the deployment docs")))?;
-    let mut set = tokio::task::JoinSet::new();
-    for (i, ip) in targets.into_iter().enumerate() {
-        let client = client.clone();
-        set.spawn(async move {
-            let mut pinger = client.pinger(ip, surge_ping::PingIdentifier(i as u16)).await;
-            pinger.timeout(std::time::Duration::from_millis(1500));
-            pinger.ping(surge_ping::PingSequence(0), &[0; 16]).await.ok().map(|_| ip)
-        });
-    }
-    let mut alive: Vec<std::net::IpAddr> = set.join_all().await.into_iter().flatten().collect();
-    alive.sort();
-    let now = pb_date(Utc::now());
-    for r in addresses.iter().filter(|r| r["address"].as_str().and_then(|a| a.parse().ok()).is_some_and(|ip| alive.contains(&ip))) {
-        app.core.pb.update("ip_addresses", r["id"].as_str().unwrap_or_default(), &json!({"last_seen": now})).await?;
-    }
-    Ok(Json(json!({"alive": alive, "at": now})))
-}
-
 /// Fleet health, EDF Tempo, CI/CD pipelines, the agents' facts or the plugs' draw (now or per day) from the
 /// linked monitor, `null` without a link.
 async fn from_monitor(_: Session, State(app): State<Arc<App>>, Path(what): Path<String>) -> ApiResult<Json<Value>> {
@@ -360,7 +334,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/ipam/simulate", post(simulate))
         .route("/api/ipam/topology", get(topology))
         .route("/api/ipam/subnet/{id}", get(subnet_detail))
-        .route("/api/ipam/scan/{id}", post(scan))
         .route("/api/ipam/calc", get(calc))
         .route("/api/monitor/{what}", get(from_monitor))
         .route("/api/monitor/power_series/{range}", get(power_series))

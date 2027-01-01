@@ -9,7 +9,7 @@ import { SharesSettings } from "./records"
 import { t } from "../ui/i18n"
 
 // Licences are left out: their keys are secrets.
-const INVENTORY = ["hardware", "components", "virtual_assets", "subnets", "ip_addresses", "vlans", "vrfs", "routes", "ports", "dns_records", "relations", "backups", "runbooks", "deployments", "interventions", "decisions", "map_nodes", "map_links"]
+const INVENTORY = ["hardware", "components", "virtual_assets", "subnets", "ip_addresses", "ip_finds", "vlans", "vrfs", "routes", "ports", "dns_records", "relations", "backups", "runbooks", "deployments", "interventions", "decisions", "map_nodes", "map_links"]
 
 /** These collections hold no secrets, so the file is safe to pass around. */
 async function exportInventory() {

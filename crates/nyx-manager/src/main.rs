@@ -10,6 +10,7 @@ mod map;
 mod mirror;
 mod nextcloud;
 mod records;
+mod scan;
 mod sim;
 mod sync;
 
@@ -28,6 +29,7 @@ const COLLECTIONS: &[crud::Spec] = &[
     crud::Spec { name: "virtual_assets", hidden: &[], history: true },
     crud::Spec { name: "subnets", hidden: &[], history: false },
     crud::Spec { name: "ip_addresses", hidden: &[], history: false },
+    crud::Spec { name: "ip_finds", hidden: &[], history: false },
     crud::Spec { name: "routes", hidden: &[], history: false },
     crud::Spec { name: "vlans", hidden: &[], history: false },
     crud::Spec { name: "vrfs", hidden: &[], history: false },
@@ -78,6 +80,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(shared)
         .merge(api::router(app.clone()))
         .merge(records::router(app.clone()))
+        .merge(scan::router(app.clone()))
         .merge(mirror::router(app.clone()))
         .merge(mcp::router(core.clone(), assistant::tools(app.clone())))
         .fallback(web::spa::<Ui>)
@@ -110,6 +113,7 @@ fn spawn_loops(app: Arc<App>) {
     task!(300, "monitor sync", sync::sync);
     task!(300, "backup dates", sync::backups);
     task!(300, "dns sync", dns_sync::run);
+    task!(scan::EVERY_S, "subnet scans", scan::tick);
     let a = app.clone();
     web::every(Duration::from_secs(mirror::EVERY_S), "copy of the other manager", move || {
         let a = a.clone();

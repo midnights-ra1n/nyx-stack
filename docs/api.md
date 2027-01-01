@@ -226,6 +226,7 @@ not say what waits for the restart; `for` lists the packages (and `kernel`) it w
 | GET | `/api/dns/sync` | Session | The last sync with NextDNS: `{at, report: [{target, label, imported, updated, pushed, removed, errors}]}` |
 | POST | `/api/dns/sync` | Session | Runs that sync now and returns the same. It also runs every 5 minutes |
 | GET | `/api/ipam/subnet/{id}` | Session | Calculator figures, addresses, nested subnets, free ranges and addresses known elsewhere but not recorded |
+| GET | `/api/ipam/finds` | Session | Devices found by scans that nothing here records. Set one aside with `PATCH /api/c/ip_finds/{id}` and `{"dismissed": true}` |
 | POST | `/api/ipam/scan/{id}` | Session | Ping an IPv4 subnet of /22 or smaller once. Stamps `last_seen` on recorded addresses that answer and returns `alive` |
 | GET | `/api/ipam/calc?cidr=` | Session | Subnet calculator for any prefix |
 | GET | `/api/monitor/overview`, `/api/monitor/tempo`, `/api/monitor/pipelines`, `/api/monitor/power_days`, `/api/monitor/power_hours`, `/api/monitor/traffic` | Session | Fleet health, EDF Tempo, CI/CD pipelines or the plugs' energy from the linked monitor, `null` without a link. 501 when the monitor is too old to give it |
