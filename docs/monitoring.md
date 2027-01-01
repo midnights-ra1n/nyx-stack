@@ -850,6 +850,20 @@ the server to alert on *not responding*: exclude it, and its guests alert again.
 
 The tree of the **Hosts** page is what counts, so file a virtual machine under its server.
 
+### When the network takes its services down
+
+A switch that fails silences everything behind it. Say what is reached through what, and only the
+switch alerts, naming what is behind it:
+
+- in a probe's form, **Reached through** takes another probe, or the host it runs on;
+- in a host's **Alert settings**, it takes the probe of a switch or a router.
+
+Links follow one another: a service behind a switch behind the router waits for both. The service is
+often seen down first, so Nyx then checks the switch at once, and alerts for the service at its next
+check if the way is clear. What is still down two minutes after the switch is back alerts for itself.
+An alert already open stays. Keep the first link out of this: a router reached through nothing always
+alerts, and so does a probe whose link is paused or deleted.
+
 ### A disk that will be full
 
 Four times a day, the monitor draws the line through the last week of the fullest file

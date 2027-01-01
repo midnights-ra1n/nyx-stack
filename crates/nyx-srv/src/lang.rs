@@ -36,6 +36,7 @@ const FR: &[(&str, &str)] = &[
     ("The tunnel carries no traffic.", "Le tunnel ne fait plus passer de trafic."),
     ("Renew it before it expires.", "Renouvelez-le avant son expiration."),
     ("Target: {target}", "Cible : {target}"),
+    ("Behind it: {names}", "Derrière : {names}"),
     ("Due on {date}.", "Échéance le {date}."),
     ("Planned for {date}.", "Prévu le {date}."),
     ("To decide by {date}.", "À décider avant le {date}."),

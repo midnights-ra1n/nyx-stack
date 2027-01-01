@@ -242,6 +242,8 @@ pub struct Alerting {
     pub levels: Thresholds,
     /// Mount points, services and containers never alerted on.
     pub ignore: Vec<String>,
+    /// The probe of what it is reached through, such as a switch: see [`crate::depends`].
+    pub depends_on: String,
 }
 
 impl Alerting {
@@ -261,6 +263,7 @@ impl Alerting {
     /// Trust boundary: it comes from the browser.
     pub fn clean(mut self) -> Result<Self, String> {
         self.levels.check()?;
+        self.depends_on.truncate(self.depends_on.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(self.depends_on.len()));
         self.ignore = self.ignore.iter().map(|i| i.trim().chars().take(200).collect::<String>()).filter(|i| !i.is_empty()).take(50).collect();
         Ok(self)
     }
@@ -741,7 +744,7 @@ impl Host {
 
 /// Whether the server a host runs on explains its silence: it is silent too, or just back and
 /// still starting its guests. Only when that server alerts for itself, so that one alert goes out.
-fn explained_by(parent: &Host, now: i64, global: &Thresholds) -> bool {
+pub(crate) fn explained_by(parent: &Host, now: i64, global: &Thresholds) -> bool {
     let pace = if parent.interval_s == 0 { IDLE_INTERVAL_S } else { parent.interval_s.max(REPORT_INTERVAL_S) };
     // A single late report is enough: the guest may cross its own delay a few seconds earlier.
     let late = now - parent.last_seen > pace as i64 + 10;
@@ -1305,7 +1308,17 @@ impl App {
         for id in expired {
             self.core.pb.update("hosts", &id, &json!({"muted": false, "muted_until": ""})).await?;
         }
-        let silent = self.lock().silent_hosts(now);
+        let silent: Vec<(String, Option<Wanted>)> = {
+            let mut guard = self.lock();
+            let st = &mut *guard;
+            let all = st.silent_hosts(now);
+            // An alert already open stays, as below for guests.
+            all.into_iter().map(|(id, wanted)| {
+                let (on, seen) = st.hosts.get(&id).map(|h| (h.alerting.depends_on.clone(), h.last_seen)).unwrap_or_default();
+                let held = wanted.is_some() && !on.is_empty() && !st.alerts.contains_key(&format!("offline:{id}")) && crate::depends::blocked(st, &on, seen, now);
+                (id, wanted.filter(|_| !held))
+            }).collect()
+        };
         for (id, wanted) in silent {
             self.reconcile(&format!("offline:{id}"), wanted.into_iter().collect()).await?;
         }

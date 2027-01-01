@@ -151,7 +151,7 @@ export function placeChoices(nodes: string[], current = "") {
   return (all.includes(kept) ? all : [...all, kept]).map((value) => ({ value, label: placesLabel(value ? value.split(",") : []), raw: true }))
 }
 
-function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats: any[]; category?: string; onDone: () => void }) {
+function ProbeForm({ row, cats, category = "", probes, hosts, onDone }: { row: any | null; cats: any[]; category?: string; probes: any[]; hosts: any[]; onDone: () => void }) {
   const nodes: string[] = (useApi("/api/cluster", { poll: false }).data?.nodes ?? []).map((n: any) => n.name)
   const [f, setF] = useState<any>(row ?? { name: "", type: "ping", target: "", interval_s: 60, enabled: true, dns_server: "", expect_status: 0, keyword: "", warn_days: 21, category })
   const until = f.muted_until ? Date.parse(String(f.muted_until).replace(" ", "T")) / 1000 : 0
@@ -181,6 +181,9 @@ function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats
         {beat && <Select label="Expected" value={period} onChange={(e) => e.target.value && set("interval_s", Number(e.target.value))} options={[...(period ? [] : [{ value: "", label: t("Every {n} s", { n: f.interval_s }) }]), ...PERIODS.map(([s, label]) => ({ value: String(s), label }))]} hint="A tenth of it is left as slack: a daily job alerts about 2 hours and a half late." />}
         {!beat && <Input label="Interval (seconds)" type="number" min={10} value={f.interval_s} onChange={(e) => set("interval_s", Number(e.target.value))} />}
         {!beat && (nodes.length > 0 || f.run_from) && <Select label="Checked from" value={f.run_from ?? ""} onChange={(e) => set("run_from", e.target.value)} options={placeChoices(nodes, f.run_from)} hint="The second place is asked when the first is silent or sees the target down. The chart of response times only holds those of the first, so two sites never mix in it." />}
+        {(probes.length > (row ? 1 : 0) || hosts.length > 0) && <Select label="Reached through" value={f.depends_on ?? ""} onChange={(e) => set("depends_on", e.target.value)}
+          options={[{ value: "", label: "Nothing" }, ...probes.filter((p) => p.id !== row?.id).map((p) => ({ value: p.id, label: p.name, raw: true })), ...hosts.map((h) => ({ value: `host:${h.id}`, label: `${t("Host")} ${h.name}`, raw: true }))]}
+          hint="A switch, a router, or the host it runs on. While that is down, this probe does not alert: only what is in the way does." />}
         {f.type === "dns" && <Input label="DNS server" value={f.dns_server} hint="IP to query. Empty uses the DNS for probes from Settings, or the system's resolver." onChange={(e) => set("dns_server", e.target.value)} />}
         {(f.type === "ping" || f.type === "http") && <Input label="DNS server" value={f.dns_server} placeholder={t("The DNS for probes from Settings")} hint="IP that resolves the host name, for example 1.1.1.1 so the checks stay out of a local NextDNS or Pi-hole log." onChange={(e) => set("dns_server", e.target.value)} />}
         {f.type === "http" && <Input label="Expected status" type="number" value={f.expect_status || ""} hint="Empty accepts any 2xx or 3xx." onChange={(e) => set("expect_status", Number(e.target.value))} />}
@@ -567,7 +570,7 @@ export function Network() {
     <>
       <PageHeader title={t("Network")} subtitle="Ping, website, DNS, certificate and SNMP probes" onRefresh={live.reload} actions={<><CustomizeButton /><Button onClick={() => setDnsOpen(true)}><GlobeAltIcon className="size-5" aria-hidden />{t("Probe DNS")}</Button><Button variant="primary" onClick={() => add("")}><PlusIcon className="size-5" aria-hidden />{t("Add probe")}</Button></>} />
       <Board id="network" panels={panels} desktop={{ cols: [["summary", "probes", "vpn"]], hidden: ["certs"] }} phone={{ cols: [["summary", "probes", "vpn"]], hidden: ["certs"] }} />
-      {edit !== undefined && <ProbeForm row={edit} cats={cats} category={addTo} onDone={done} />}
+      {edit !== undefined && <ProbeForm row={edit} cats={cats} category={addTo} probes={defs.data?.items ?? []} hosts={hosts.data ?? []} onDone={done} />}
       {dnsOpen && <ProbeDns defs={defs.data?.items ?? []} onDone={done} />}
     </>
   )

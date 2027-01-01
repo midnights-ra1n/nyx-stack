@@ -11,6 +11,7 @@ mod assistant;
 mod cluster;
 mod compact;
 mod cve;
+mod depends;
 mod forecast;
 mod images;
 mod ingest;

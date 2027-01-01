@@ -46,6 +46,8 @@ What users notice in each stable release. Files and betas are on the
   nobody took care of after some minutes, and say it again until someone does.
 - **Planned maintenance**: hosts, tags and probes that raise no alert at set times, once or every
   day, week or month.
+- **What is reached through what**: when a switch or a router fails, it alerts alone, and names the
+  probes and hosts behind it.
 - **Automatic backups** of each server to a folder, S3 storage or Nextcloud, at the hour you choose,
   with a notification when one fails.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and

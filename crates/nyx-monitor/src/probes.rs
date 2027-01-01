@@ -128,6 +128,8 @@ pub struct ProbeDef {
     /// Where it runs, in order: [`cluster::HERE`](crate::cluster::HERE) or the name of a node.
     /// Empty: here, and the nodes confirm what fails.
     pub run_from: Vec<String>,
+    /// What it is reached through, see [`crate::depends`].
+    pub depends_on: String,
 }
 
 impl ProbeDef {
@@ -155,6 +157,9 @@ pub struct ProbeLive {
     pub heard_at: i64,
     /// When it was last seen up.
     up_at: i64,
+    /// When the failures under way began, and when the last ones ended.
+    down_at: i64,
+    pub back_at: i64,
     /// Heartbeats: last time the job said it was done, 0 for never, and whether it failed since.
     pub last_push: i64,
     push_failed: bool,
@@ -180,7 +185,7 @@ impl ProbeLive {
         let last_push = def.last_push;
         Self {
             last_push, push_failed: false, saved_push: last_push, maintained: false, def, next: Instant::now() + Duration::from_secs(offset), running: false, up: None, latency_ms: 0.0, message: String::new(), cert_days: None,
-            fails: 0, checked_at: 0, from: String::new(), heard_at: 0, up_at: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(),
+            fails: 0, checked_at: 0, from: String::new(), heard_at: 0, up_at: 0, down_at: 0, back_at: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(),
             window_up: 0, window_total: 0, window_latency: 0.0, window_timed: 0, window_values: HashMap::new(),
         }
     }
@@ -206,6 +211,11 @@ impl ProbeLive {
         (self.checked_at, self.from) = (Utc::now().timestamp(), from.into());
         if up {
             self.up_at = self.checked_at;
+        }
+        match (up, self.fails) {
+            (false, 0) => self.down_at = self.checked_at,
+            (true, 1..) => self.back_at = self.checked_at,
+            _ => {}
         }
         self.fails = if up { 0 } else { self.fails + 1 };
         if self.history.len() == HISTORY {
@@ -285,6 +295,7 @@ pub(crate) fn parse_def(r: &Value) -> ProbeDef {
         muted: r["muted"].as_bool().unwrap_or(false),
         mcp_hidden: r["mcp_hidden"].as_bool().unwrap_or(false),
         run_from: crate::cluster::places(&r["run_from"]),
+        depends_on: s("depends_on"),
     }
 }
 
@@ -298,7 +309,8 @@ pub async fn reload(app: &App) -> anyhow::Result<()> {
             *r = app.core.pb.update("probes", r["id"].as_str().unwrap_or_default(), &p).await?;
         }
     }
-    let defs: Vec<ProbeDef> = rows.iter().map(parse_def).collect();
+    let mut defs: Vec<ProbeDef> = rows.iter().map(parse_def).collect();
+    crate::depends::untie(&mut defs);
     let muted: Vec<String> = defs.iter().filter(|d| d.muted).map(|d| d.id.clone()).collect();
     let live: Vec<String> = defs.iter().map(|d| d.id.clone()).collect();
     {
@@ -443,7 +455,21 @@ async fn conclude(app: &App, def: &ProbeDef, round: Round) -> anyhow::Result<()>
         if p.up == Some(false) && !st.cluster.vouches(p.up_at) {
             return Ok(());
         }
-        alerts_for(p, &st.cluster, Utc::now().timestamp())
+        let now = Utc::now().timestamp();
+        let (mut wanted, down_at, key) = (alerts_for(p, &st.cluster, now), p.down_at, format!("probe:{}", def.id));
+        if let Some(i) = wanted.iter().position(|w| w.key == key) {
+            // One already open stays: closing it would say the probe is back.
+            if !def.depends_on.is_empty() && !st.alerts.contains_key(&key) && crate::depends::blocked(st, &def.depends_on, down_at, now) {
+                wanted.remove(i);
+            } else {
+                let names = crate::depends::behind(st, &def.id);
+                if !names.is_empty() {
+                    let gap = if wanted[i].detail.is_empty() { "" } else { "\n" };
+                    wanted[i].detail += &format!("{gap}Behind it: {}", names.join(", "));
+                }
+            }
+        }
+        wanted
     };
     app.reconcile(&format!("probe:{}", def.id), wanted).await
 }

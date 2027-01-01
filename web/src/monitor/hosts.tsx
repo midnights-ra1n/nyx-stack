@@ -39,12 +39,14 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
   const [checks, setChecks] = useState<string[]>(a.checks ?? th?.checks ?? [])
   const [num, setNum] = useState<Record<string, string>>(Object.fromEntries(NUMBERS.map((k) => [k, a[k] || OLD_PAIR[k] && a[OLD_PAIR[k]]]).map(([k, v]) => [k, v ? String(v) : ""])))
   const [ignore, setIgnore] = useState((a.ignore ?? []).join("\n"))
+  const [through, setThrough] = useState<string>(a.depends_on ?? "")
+  const probes = useApi<any[]>("/api/probes", { poll: false }).data?.filter((p) => !p.cluster) ?? []
   const [error, setError] = useState("")
   const physical = h.kind === "physical" || h.kind === "proxmox"
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     // The same alerts as everywhere: the host keeps following the settings.
-    const alerting = { ...alertBody(checks, num), checks: sameChecks(checks, th?.checks ?? []) ? null : checks, ignore: ignore.split("\n").map((l: string) => l.trim()).filter(Boolean) }
+    const alerting = { ...alertBody(checks, num), checks: sameChecks(checks, th?.checks ?? []) ? null : checks, ignore: ignore.split("\n").map((l: string) => l.trim()).filter(Boolean), depends_on: through }
     try { await api(`/api/hosts/${h.id}`, { method: "PATCH", body: { muted, muted_until: mute.until, mcp_hidden: hidden, alerting } }); onSaved(); onClose() } catch (err) { setError((err as Error).message) }
   }
   return (
@@ -60,6 +62,8 @@ function AlertSettings({ h, th, onClose, onSaved }: { h: any; th: any; onClose: 
             <AlertList checks={checks} onChecks={setChecks} num={num} onNum={(v) => setNum(v)} inherited={th ?? {}} shown={ALERTS.filter((c) => c.key !== "smart" || physical || h.pools?.length)} />
             <p className="mt-2 text-[13px] text-fg3">{t("Empty fields follow the settings, shown in grey. What differs from them stays on this host when they change.")}</p>
           </div>
+          {(probes.length > 0 || through) && <Select label="Reached through" value={through} onChange={(e) => setThrough(e.target.value)} options={[{ value: "", label: "Nothing" }, ...probes.map((p) => ({ value: p.id, label: p.name, raw: true }))]}
+            hint="The probe of a switch or a router. While it is down, this host does not alert that it stopped answering." />}
           <TextArea label="Never alert on" rows={4} value={ignore} placeholder={"/boot/efi\nnginx.service\nwatchtower"} onChange={(e) => setIgnore(e.target.value)} hint="One per line, as named in Nyx: a mount point, a disk, a service, a container or a VPN interface." />
         </fieldset>
         <ErrorNote>{error}</ErrorNote>
