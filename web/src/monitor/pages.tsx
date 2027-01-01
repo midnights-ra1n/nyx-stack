@@ -584,6 +584,7 @@ export function Alerts() {
   const since = new Date(Date.now() - HISTORY_DAYS * 864e5).toISOString().replace("T", " ").slice(0, 10)
   const open = useApi("/api/c/alerts?filter=open%3Dtrue&sort=-created&perPage=200")
   const past = useApi(`/api/c/alerts?filter=${encodeURIComponent(`open=false && resolved_at>="${since}"`)}&sort=-resolved_at&perPage=${shown}`)
+  const todo = useApi<Record<string, { title: string; url: string }[]>>("/api/alerts/runbooks").data
   const [taking, setTaking] = useState<any>()
   const release = async (a: any) => { await api(`/api/alerts/${a.id}/ack`, { method: "DELETE" }); open.reload() }
   const row = (a: any, resolved: boolean) => (
@@ -591,6 +592,7 @@ export function Alerts() {
       <Td>
         {tn(a.message)}
         {a.acked_by && <p className="text-[13px] text-fg3">{t("Taken care of by {who}, {ago}", { who: a.acked_by, ago: fmt.ago(a.acked_at) })}{a.ack_note && ` · ${a.ack_note}`}</p>}
+        {!resolved && todo?.[a.id]?.map((r) => <p key={r.title + r.url} className="text-[13px] text-fg2">{r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="text-accent">{t("Runbook: {title}", { title: r.title })}</a> : t("Runbook: {title}", { title: r.title })}</p>)}
       </Td>
       <Td className="text-fg2">{a.host || "—"}</Td>
       <Td className="text-fg2">{fmt.ago(resolved ? a.resolved_at : a.started_at || a.created)}</Td>

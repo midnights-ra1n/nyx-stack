@@ -37,6 +37,7 @@ const FR: &[(&str, &str)] = &[
     ("Renew it before it expires.", "Renouvelez-le avant son expiration."),
     ("Target: {target}", "Cible : {target}"),
     ("Behind it: {names}", "Derrière : {names}"),
+    ("Runbook: {title}", "Procédure : {title}"),
     ("Due on {date}.", "Échéance le {date}."),
     ("Planned for {date}.", "Prévu le {date}."),
     ("To decide by {date}.", "À décider avant le {date}."),

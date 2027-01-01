@@ -24,6 +24,7 @@ mod pipelines;
 mod power;
 mod probes;
 mod reports;
+mod runbooks;
 mod snmp;
 mod standin;
 mod state;
@@ -82,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(shared)
         .merge(api::router(app.clone()))
         .merge(alerts::router(app.clone()))
+        .merge(runbooks::router(app.clone()))
         .merge(windows::router(app.clone()))
         .merge(ingest::router(app.clone()))
         .merge(link::router(app.clone()))

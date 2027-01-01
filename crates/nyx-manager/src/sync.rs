@@ -119,6 +119,27 @@ pub async fn sync(app: &App) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Gives the monitor the title and link of each runbook that names a machine: its alerts about
+/// that machine then say what to do.
+pub async fn runbooks(app: &App) -> anyhow::Result<()> {
+    if link::config(app).await?.is_none() {
+        return Ok(());
+    }
+    let pb = &app.core.pb;
+    let guests = pb.list("virtual_assets", "hostname != ''", "").await?;
+    let rows = pb.list("runbooks", "assets != ''", "title").await?;
+    link::put(app, "runbooks", &rows.iter().map(|r| runbook(r, &guests, &app.core.env.public_url)).collect::<Vec<_>>()).await
+}
+
+fn runbook(r: &Value, guests: &[Value], base: &str) -> Value {
+    let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    let mut assets: Vec<String> = text(&r["assets"]).split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+    // The monitor may know a guest by its host name only.
+    let others: Vec<String> = guests.iter().filter(|g| assets.iter().any(|a| a.eq_ignore_ascii_case(&text(&g["name"])))).map(|g| text(&g["hostname"])).collect();
+    assets.extend(others);
+    json!({"title": r["title"], "url": format!("{base}/runbooks/{}", text(&r["id"])), "assets": assets})
+}
+
 /// Backups tied to a heartbeat of the monitor take their date from its last call.
 pub async fn backups(app: &App) -> anyhow::Result<()> {
     let rows = app.core.pb.list("backups", "heartbeat != ''", "").await?;
@@ -183,6 +204,13 @@ mod tests {
         assert_eq!(newer_backup(&row("nightly backup", "2026-12-10 00:00:00.000Z"), &beats), None, "known already");
         assert_eq!(newer_backup(&row("nightly backup", "2026-12-11 00:00:00.000Z"), &beats), None, "typed by hand, later");
         assert_eq!((newer_backup(&row("never", ""), &beats), newer_backup(&row("gone", ""), &beats)), (None, None));
+    }
+
+    #[test]
+    fn a_runbook_goes_with_every_name_of_its_machines() {
+        let guests = [json!({"name": "Web", "hostname": "web.lan"}), json!({"name": "db", "hostname": "db.lan"})];
+        let r = json!({"id": "abc", "title": "Restart", "assets": "web, NAS"});
+        assert_eq!(runbook(&r, &guests, "https://m.lan"), json!({"title": "Restart", "url": "https://m.lan/runbooks/abc", "assets": ["web", "NAS", "web.lan"]}));
     }
 
     #[test]

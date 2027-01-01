@@ -186,6 +186,8 @@ password an administrator replaces. API tokens stay until they are revoked.
 - PocketBase holds channel URLs and integration passwords in clear, in collections only
   the superuser can read. Protect `/var/lib/nyx` and its backups.
 - Settings pages return integration passwords to administrators.
+- The manager link token reads the monitor, and can only write the titles and links of runbooks, which
+  end in notifications: links other than `http` and `https` are dropped.
 - MCP tokens and the manager link token are stored as hashes on the side that checks
   them. The manager keeps the link token in clear to use it.
 

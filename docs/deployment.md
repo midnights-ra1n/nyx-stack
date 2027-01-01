@@ -684,6 +684,9 @@ monitor's hosts into its inventory: a first sync runs at once, then every five m
 Bare metal and Proxmox hosts become hardware, VMs, VPS and containers virtual assets, and
 only the fields still empty are filled, so nothing typed by hand is overwritten.
 
+The manager changes nothing in the monitor. It only gives it the title, link and machines of each
+[runbook](manager.md#runbooks), so that an alert can say what to do.
+
 ## Backups
 
 ### From the web interface

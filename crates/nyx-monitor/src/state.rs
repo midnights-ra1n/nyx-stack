@@ -1058,6 +1058,8 @@ pub struct State {
     pub by_token: HashMap<String, String>,
     pub alerts: HashMap<String, OpenAlert>,
     pub probes: HashMap<String, crate::probes::ProbeLive>,
+    /// What the linked manager says to do, by machine.
+    pub runbooks: Vec<crate::runbooks::Runbook>,
     /// Planned maintenance, whether under way or not.
     pub windows: Vec<crate::windows::Window>,
     pub pipelines: HashMap<String, crate::pipelines::Live>,
@@ -1185,7 +1187,9 @@ impl App {
         *self.probes.dns.write().unwrap() = crate::probes::parse_servers(probe_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
         let agent_dns = self.core.pb.setting("agent_dns").await?.unwrap_or_default();
         let windows = crate::windows::load(&self.core.pb).await?;
+        let runbooks = crate::runbooks::parse(self.core.pb.setting(crate::runbooks::SETTING).await?);
         let mut st = self.lock();
+        st.runbooks = runbooks;
         st.windows = windows;
         st.agent_dns = crate::probes::parse_servers(agent_dns["servers"].as_str().unwrap_or_default()).unwrap_or_default();
         st.map_layout = map_layout;
@@ -1242,7 +1246,9 @@ impl App {
                 st.open_incident(&w.key, w.severity, Utc::now().timestamp());
                 st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Utc::now()), calm_since: Default::default(), acked });
             }
-            notify::emit(&self.core, w.kind, w.severity, &w.message, &w.detail, &w.host).await;
+            let todo = crate::runbooks::lines(&self.lock(), &w.key);
+            let detail = [w.detail.as_str(), &todo].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
+            notify::emit(&self.core, w.kind, w.severity, &w.message, &detail, &w.host).await;
         }
         Ok(())
     }

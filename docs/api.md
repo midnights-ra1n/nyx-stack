@@ -125,6 +125,7 @@ Settings: `thresholds` (what every host alerts on: `checks`, the list of `PATCH 
 | GET | `/api/probes` | Session | Probes and latest results, with `uptime_90d`, `muted` and `mcp_hidden`. `type` is `ping`, `http`, `tcp`, `dns`, `cert`, `snmp` or `push`. A probe record's `muted` keeps it out of alerts while it runs; `mcp_hidden` keeps it out of the MCP server's answers |
 | GET, POST | `/api/push/{token}` | Public | Call of a [heartbeat probe](monitoring.md#heartbeats): the job is done. The token in the address is the only key |
 | POST, DELETE | `/api/alerts/{id}/ack` | Session | [Take care](monitoring.md#taking-care-of-an-alert) of an open alert, with an optional `{"note"}`, or hand it back. 400 once it is over |
+| GET | `/api/alerts/runbooks` | Session | The manager's runbooks for the open alerts, by alert id: `{"ID": [{"title", "url"}]}` |
 | GET | `/api/maintenance` | Session | [Planned maintenance](monitoring.md#planned-maintenance), with `until` when one is under way and the `next` start, in Unix seconds. Edit it through `/api/c/maintenance_windows`; a GET here applies a change at once, else it takes up to a minute |
 | GET, POST | `/api/push/{token}/fail` | Public | The same job failed: alerts at once |
 | POST | `/api/probes/reload` | Session | Apply probe changes now |
@@ -158,6 +159,7 @@ Settings: `thresholds` (what every host alerts on: `checks`, the list of `PATCH 
 | GET | `/api/public/pages/{slug}` | Key | Filtered page data. A wall with a rotation also returns `rotation`: `count` and `seconds` |
 | GET | `/api/public/pages/{slug}/{step}` | Key | Page at that position of a wall's rotation, with the first wall's key |
 | GET | `/status/{slug}` | Public | The status page itself, framable if the page allows it |
+| PUT | `/api/link/runbooks` | Link | The manager's runbooks, all at once: `[{"title", "url", "assets"}]`, `assets` being names of machines |
 | POST | `/api/link/token` | Browser | Create the manager link token |
 | GET, DELETE | `/api/metrics` | Session | Whether `/metrics` is on, and its URL; turn it off |
 | POST | `/api/metrics/token` | Browser | Create the metrics token, replacing the old one |

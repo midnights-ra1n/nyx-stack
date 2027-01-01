@@ -80,6 +80,17 @@ pub async fn get<T: serde::de::DeserializeOwned>(app: &App, path: &str) -> anyho
     Ok(Some(ok(&path, res)?))
 }
 
+/// `PUT /api/link/{path}` on the linked monitor, if there is one that takes it.
+pub async fn put(app: &App, path: &str, body: &impl serde::Serialize) -> anyhow::Result<()> {
+    let Some(link) = config(app).await? else { return Ok(()) };
+    let path = format!("/api/link/{path}");
+    let (status, answer) = call(app, &link, "PUT", &path, Some(body)).await?;
+    if status >= 400 && !lacks_route(status, &answer) {
+        bail!("monitor: {path}: http status {status}: {}", String::from_utf8_lossy(&answer));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::lacks_route;

@@ -1,5 +1,5 @@
 //! Optional link used by nyx-manager, authenticated with a bearer token: read-only, for
-//! the manager's overview panels.
+//! the manager's overview panels. All it may give are its runbooks, see `runbooks.rs`.
 
 use crate::{api, integrations, state::App};
 use axum::{

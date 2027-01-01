@@ -2433,6 +2433,34 @@
         }
       }
     },
+    "/api/alerts/runbooks": {
+      "get": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The manager's runbooks for the open alerts, by alert id",
+        "description": "The manager's runbooks for the open alerts, by alert id: {\"ID\": [{\"title\", \"url\"}]}\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/maintenance": {
       "get": {
         "tags": [
@@ -3573,6 +3601,41 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/link/runbooks": {
+      "put": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "The manager's runbooks, all at once",
+        "description": "The manager's runbooks, all at once: [{\"title\", \"url\", \"assets\"}], assets being names of machines\n\nAccess: Link.",
+        "security": [
+          {
+            "linkToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }

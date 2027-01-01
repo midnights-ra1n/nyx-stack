@@ -1016,6 +1016,12 @@ shows the result beside it as you type. **Applies to** names the devices and gue
 runbook is about: it then shows on their **Runbooks** tab, ready to read where you need
 it. A runbook keeps the history of its changes and can hold files.
 
+With a [linked monitor](deployment.md#linking-manager-and-monitor), its alerts about a machine name
+the runbooks that apply to it, in the **Alerts** page and in notifications, with a link that opens
+here. Machines are matched by name, without regard to case, and guests by host name too; a probe
+counts as the machine its target points to. A new runbook reaches the monitor within five minutes.
+Set `NYX_PUBLIC_URL` on the manager, or the links lead nowhere.
+
 ### Progress
 
 The **Progress** panel of the [overview](#overview) sums up where everything stands:

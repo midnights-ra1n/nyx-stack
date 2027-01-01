@@ -47,7 +47,7 @@ const SAME_S: i64 = 150;
 /// Copied whole: what is gone from the primary goes from the copy.
 const COPIED: [&str; 10] = ["maintenance_windows", "hosts", "probes", "probe_categories", "pipelines", "pages", "notif_channels", "notif_rules", "mcp_tokens", "reports"];
 /// Settings besides those of [`api::SETTINGS`].
-const SETTINGS: [&str; 7] = ["interface_monitor", "history", "link_token_hash", "metrics", "power_token_hash", "tempo_told", "tempo_synced"];
+const SETTINGS: [&str; 8] = ["runbooks", "interface_monitor", "history", "link_token_hash", "metrics", "power_token_hash", "tempo_told", "tempo_synced"];
 /// Time series, with the field that says whose each row is.
 const HISTORY: [(&str, &str); 3] = [("rollups", "host"), ("probe_rollups", "probe"), ("power_samples", "plug")];
 

@@ -115,6 +115,7 @@ fn spawn_loops(app: Arc<App>) {
     task!(30, "nextcloud sync", nextcloud::sync);
     task!(300, "monitor sync", sync::sync);
     task!(300, "backup dates", sync::backups);
+    task!(300, "runbooks", sync::runbooks);
     task!(300, "dns sync", dns_sync::run);
     // Before the scans, so that a device with a lease is known to them.
     task!(300, "dhcp leases", dhcp::run);

@@ -186,7 +186,7 @@ export function Settings() {
           { key: "url", label: "Monitor URL", hint: "For example https://monitor.lan:8081." },
           { key: "token", label: "Link token", type: "password", hint: "Create it in the monitor, under Settings, Integrations." },
           { key: "relay_key", label: "Monitor's relay key", type: "password", hint: "Only when the URL above is the monitor's Cloudflare relay: the part after #relay= of the link in the monitor's Settings, This server. Calls are then sealed, so Cloudflare cannot read them." }]}>
-          <p className="text-fg2">{t("Shows the fleet's health, EDF Tempo and the pipelines on the overview. It only reads: the monitor's hosts stay in the monitor.")}</p>
+          <p className="text-fg2">{t("Shows the fleet's health, EDF Tempo and the pipelines on the overview. It changes nothing in the monitor, and only gives it the titles and links of your runbooks, for its alerts to show.")}</p>
         </SettingForm>
         <SettingForm title={t("Nextcloud tasks")} setting="nextcloud" needs={["url", "user", "password", "calendar"]} fields={[
           { key: "url", label: "Nextcloud URL" }, { key: "user", label: "User" },
