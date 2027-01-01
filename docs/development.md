@@ -114,7 +114,9 @@ unset NYX_PB_URL NYX_PB_EMAIL NYX_PB_PASSWORD   # to see the first-start choice
 NYX_PB_BIN=$(command -v pocketbase) cargo run -p nyx-monitor   # data in ./nyx-data
 ```
 
-`make pocketbase bins` does this for Linux, with the version set in the `Makefile`.
+`make pocketbase bins` does this for Linux, with the version set in the `Makefile`. The download
+must match the checksums written there. To change version, take the new ones from the
+`checksums.txt` of that release, and set the same version in `server/go.mod`.
 
 The agent is a Go module of its own, in `agent/`. `make agent ARCH=amd64` builds it for Linux
 from any system, and `go test ./...` there runs its tests; the ones that read a real kernel and
@@ -226,7 +228,13 @@ key and every server needs one update by hand, with the installer.
 
 The `install` job of the CI installs the packages on a real Ubuntu, over those of 1.4.2, runs
 the updater and the agent, then removes them (`packaging/install.ci.sh`). The `audit` job looks for known
-vulnerabilities in the Rust, Go and npm dependencies, also every Monday.
+vulnerabilities in the Rust, Go and npm dependencies, also every Monday. Its last steps
+(`packaging/docker/audit.sh`) scan with [Trivy](https://trivy.dev) the Alpine packages of the
+agent's image and the PocketBase executable, where a high or critical flaw fails the job, and the
+images named in `compose.yaml`, where only a critical one does. Flaws without a fix are left out.
+
+GitHub Actions are named by commit, with their version in a comment: a tag can be moved to other
+code, a commit cannot. Dependabot updates both.
 
 `packaging/next-version.sh` computes the version. Stable takes `version` from the root
 `Cargo.toml`, or one patch above the last release once that one is taken. Beta numbers

@@ -2,7 +2,8 @@
 # Compiling once per architecture on native runners is far faster than under QEMU,
 # and the images then hold exactly the binaries shipped in the packages.
 FROM alpine:3.25 AS base
-RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 nyx
+# Upgraded, as Alpine fixes its packages more often than it publishes its image.
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 nyx
 COPY LICENSE THIRD-PARTY.md licenses/UFL-1.0.txt /usr/share/doc/nyx/
 
 # The servers are static binaries that never run a shell, so their images start from
@@ -46,9 +47,12 @@ USER nyx
 EXPOSE 8090
 ENTRYPOINT ["nyx-db"]
 
-# Runs as root with host namespaces: see docs/deployment.md.
-FROM base AS agent
-ARG TARGETARCH
+# All that the agent's image holds besides Nyx: what packaging/docker/audit.sh looks at.
+FROM base AS agent-base
 RUN apk add --no-cache smartmontools
+
+# Runs as root with host namespaces: see docs/deployment.md.
+FROM agent-base AS agent
+ARG TARGETARCH
 COPY dist/linux-${TARGETARCH}/nyx-agent /usr/local/bin/
 ENTRYPOINT ["nyx-agent", "run"]

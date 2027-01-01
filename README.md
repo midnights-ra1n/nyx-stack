@@ -199,7 +199,7 @@ work together, and [THIRD-PARTY.md](THIRD-PARTY.md) lists the licences.
 | **Secrets at rest** | Device passwords sealed with AES-256-GCM, with a key kept out of the database and its backups |
 | **Probes** | ICMP ([surge-ping](https://github.com/kolapapa/surge-ping)), DNS ([hickory](https://github.com/hickory-dns/hickory-dns)), HTTP ([reqwest](https://github.com/seanmonstar/reqwest)), SNMP ([snmp2](https://crates.io/crates/snmp2)), certificates ([x509-parser](https://github.com/rusticata/x509-parser)) |
 | **Cloudflare relay**, optional | A Worker in TypeScript that only forwards traffic sealed with AES-256-GCM |
-| **Releases** | Static musl binaries for x86_64 and arm64, signed with ECDSA P-256 and checked before any update. The CI looks for known vulnerabilities with `cargo audit`, `govulncheck` and `pnpm audit` |
+| **Releases** | Static musl binaries for x86_64 and arm64, signed with ECDSA P-256 and checked before any update. The CI looks for known vulnerabilities with `cargo audit`, `govulncheck`, `pnpm audit` and Trivy |
 
 A server in Go is [in the making](docs/development.md#the-server-in-go), to replace the two in Rust
 later. Releases do not include it yet.

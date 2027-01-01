@@ -1,7 +1,11 @@
 # `make bins` needs a static-friendly toolchain: CI runs it inside rust:alpine.
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+# With its checksums, and the same version in server/go.mod. Kept here, as those published
+# next to the files would be replaced along with them.
 PB_VERSION := 0.43.3
+PB_SHA256_amd64 := 9e34bd66faa6fbb972d17964f980a47947c1f1e8175edaecc9ad02845f07f607
+PB_SHA256_arm64 := 003b7f6a7046bd6643df71cb9f467e452b64c0a57294ba84f71966e409a7e366
 PB_DOWNLOAD := https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v$(PB_VERSION)
 LICENSE ?= GPL-3.0-or-later
 # GitHub rewrites the `~` of default package names, so files are named by hand.
@@ -53,12 +57,10 @@ notifier:
 	cd notifier && CGO_ENABLED=0 GOARCH=$(ARCH) go build -tags goolm -trimpath -ldflags '-s -w' -o ../dist/linux-$(ARCH)/nyx-notify .
 
 # nfpm does not expand variables in `contents`, hence the sed in `packages`.
-# Verified against PocketBase's published checksums.
 pocketbase:
 	mkdir -p dist/pb/$(ARCH)
 	cd dist/pb && curl -fsSLO $(PB_DOWNLOAD)/pocketbase_$(PB_VERSION)_linux_$(ARCH).zip \
-	  && curl -fsSLO $(PB_DOWNLOAD)/checksums.txt \
-	  && grep "linux_$(ARCH).zip" checksums.txt | sha256sum -c - && unzip -o -q pocketbase_$(PB_VERSION)_linux_$(ARCH).zip pocketbase -d $(ARCH)
+	  && echo "$(PB_SHA256_$(ARCH))  pocketbase_$(PB_VERSION)_linux_$(ARCH).zip" | sha256sum -c - && unzip -o -q pocketbase_$(PB_VERSION)_linux_$(ARCH).zip pocketbase -d $(ARCH)
 
 packages:
 	mkdir -p dist/packages
