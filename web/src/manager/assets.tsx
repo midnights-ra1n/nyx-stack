@@ -155,7 +155,7 @@ export function MachineCosts() {
   const hardware = list("hardware"), guests = list("virtual_assets"), subs = list("subscriptions")
   const [years, setYears] = useStored("nyx.costs.years", 5)
   const ready = hardware && guests && subs && e.cfg.data && (e.hours.data !== undefined || e.hours.error)
-  const machines = [...(hardware ?? []).filter((h) => h.status !== "Decommissioned").map((h) => ({ ...h, to: `/hardware/${h.id}` })), ...(guests ?? []).map((g) => ({ id: g.id, name: g.name, to: `/virtual/${g.id}` }))]
+  const machines = [...(hardware ?? []).filter((h) => h.status !== "Retired").map((h) => ({ ...h, to: `/hardware/${h.id}` })), ...(guests ?? []).map((g) => ({ id: g.id, name: g.name, to: `/virtual/${g.id}` }))]
   const rows = ready ? machineCosts(machines, subs, e.hours.data, e.priceAt, years) : []
   const sum = (k: "month" | "power" | "subs" | "purchase") => rows.reduce((n, r) => n + r[k], 0)
   const cell = (v: number) => <Td className="text-right tabular-nums">{v > 0 ? money(v, e.cur) : <span className="text-fg3">—</span>}</Td>

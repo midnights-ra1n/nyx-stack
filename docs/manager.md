@@ -356,7 +356,7 @@ The monitor keeps one sample per plug every 5 minutes; the manager reads them pe
 
 Plugs and subscriptions tied to no machine are listed after them, so the total is that of the whole
 homelab. A guest only counts its own subscriptions: the electricity stays with the server it runs on.
-Decommissioned devices are left out.
+Retired devices are left out.
 
 ### Electricity prices
 
