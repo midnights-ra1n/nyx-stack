@@ -83,6 +83,8 @@ func TestServer(t *testing.T) {
 		t.Error("session cookie", k)
 	}
 	nobody.want(409, "POST", "/api/auth/setup", row{"email": "b@nyx.lan", "password": ownerPassword})
+	// Whoever reaches the database itself, as on a shared one, cannot sign up there.
+	(&client{t: t, s: s.embedded.handler}).want(403, "POST", "/api/collections/users/records", row{"email": "b@nyx.lan", "password": ownerPassword, "passwordConfirm": ownerPassword})
 
 	// Every route but the public ones refuses someone unknown.
 	for _, path := range []string{"/api/c/hardware", "/api/accounts", "/api/tokens", "/api/audit", "/api/auth/passkeys"} {

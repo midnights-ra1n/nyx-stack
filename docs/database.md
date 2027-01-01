@@ -75,7 +75,9 @@ it. Changing it afterwards does not change the superuser.
 
 ### 2. Make it reachable, and only by the servers
 
-That login reads and writes everything, so the port must not be open to the world.
+That login reads and writes everything, so the port must not be open to the world. Up to 1.5.3,
+whoever reached the port could also make an account without it: update, then look for accounts you
+do not know in **Settings, Security, Accounts**.
 
 | Servers are | Do this |
 | --- | --- |

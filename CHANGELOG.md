@@ -5,6 +5,13 @@ What users notice in each stable release. Files and betas are on the
 
 ## Unreleased
 
+### Security
+
+- **Shared database**: anyone who could reach the port of `nyx-db` could make an account there,
+  an administrator of Nyx. Only the servers can now. If you use a shared database, update, then check
+  **Settings, Security, Accounts** for accounts you do not know. The database inside each server was
+  never reachable.
+
 ### Changed
 
 - **Storage**: file systems are grouped by server, guests under their Proxmox host, with a
