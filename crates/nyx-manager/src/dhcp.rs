@@ -61,7 +61,7 @@ fn kea(v: &Value) -> anyhow::Result<Vec<Lease>> {
     match a["result"].as_i64() {
         Some(0) => {}
         Some(3) => return Ok(vec![]), // none yet
-        _ => bail!("Kea answered: {}", a["text"].as_str().unwrap_or("nothing it says")),
+        _ => bail!("Kea answered: {}", a["text"].as_str().unwrap_or("an error it does not explain")),
     }
     // State 0 is a lease in use; 1 was declined, 2 ended.
     Ok(a["arguments"]["leases"].as_array().into_iter().flatten().filter(|r| r["state"].as_i64().unwrap_or(0) == 0).filter_map(|r| lease(r, "ip-address", &["hw-address"], "hostname")).collect())

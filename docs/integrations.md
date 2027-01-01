@@ -262,6 +262,29 @@ Each server keeps its own key, so the manager works without a monitor. The calls
 
 Once the monitor has the key, its `/metrics` also serves the last 24 hours to [Grafana](grafana.md): `nyx_nextdns_queries_24h`, `nyx_nextdns_blocked_24h` and `nyx_nextdns_blocked_domain_24h{domain}` for the ten most blocked domains.
 
+## DHCP leases
+
+The manager can keep the leases of your DHCP server in the [IPAM](manager.md): each device with its
+address, MAC address and name. Add the server in the manager's **Settings, Integrations, DHCP leases**:
+
+| Server | What to give |
+| --- | --- |
+| OPNsense | Its address, and the key and secret of an API user (**System, Access, Users**). Give that user the lease pages of the DHCP server you use, nothing more. Kea, Dnsmasq and ISC are all tried |
+| Pi-hole 6 | Its address and an app password (**Settings, Web interface / API**) |
+| Kea | The address of its control API, such as `http://192.168.1.2:8000`, with the `lease_cmds` hook loaded, and the user and password if it has any |
+
+Leases are read every 5 minutes and nothing is ever changed on the server.
+
+- Only leases inside a **subnet recorded in the IPAM** are kept. Add the subnet first.
+- They come in state **DHCP** with the note **From DHCP**, and follow their device: a new address
+  moves its row, a new name renames it. A device without a lease for 14 days leaves the IPAM.
+- An address typed by hand keeps what it says. It only takes the name or the MAC address it lacks.
+- Change the note or the state of a row, and it is yours: Nyx no longer follows nor deletes it.
+- A device never seen before sends an information `state`
+  [notification](notifications.md). Those of the first import do not.
+
+The password is stored [encrypted](security.md#accounts).
+
 ## Apps
 
 The monitor reads the apps of your lab through their own API, once a minute, and serves

@@ -3,6 +3,7 @@
 
 mod api;
 mod assistant;
+mod dhcp;
 mod dns_sync;
 mod ipam;
 mod link;
@@ -62,6 +63,7 @@ pub struct App {
     pub http: reqwest::Client,
     pub ctag: tokio::sync::Mutex<String>,
     pub mirror: mirror::Mirror,
+    pub dhcp: dhcp::Reads,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -69,7 +71,7 @@ async fn main() -> anyhow::Result<()> {
     let env = Env::load("0.0.0.0:8082")?;
     let core = Core::start::<Ui>(env, COLLECTIONS).await?;
     let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build()?;
-    let app = Arc::new(App { core: core.clone(), http, ctag: Default::default(), mirror: Default::default() });
+    let app = Arc::new(App { core: core.clone(), http, ctag: Default::default(), mirror: Default::default(), dhcp: Default::default() });
     mirror::init(&app).await?;
     notify::spawn(core.clone());
     spawn_loops(app.clone());
@@ -81,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(api::router(app.clone()))
         .merge(records::router(app.clone()))
         .merge(scan::router(app.clone()))
+        .merge(dhcp::router(app.clone()))
         .merge(mirror::router(app.clone()))
         .merge(mcp::router(core.clone(), assistant::tools(app.clone())))
         .fallback(web::spa::<Ui>)
@@ -113,6 +116,8 @@ fn spawn_loops(app: Arc<App>) {
     task!(300, "monitor sync", sync::sync);
     task!(300, "backup dates", sync::backups);
     task!(300, "dns sync", dns_sync::run);
+    // Before the scans, so that a device with a lease is known to them.
+    task!(300, "dhcp leases", dhcp::run);
     task!(scan::EVERY_S, "subnet scans", scan::tick);
     let a = app.clone();
     web::every(Duration::from_secs(mirror::EVERY_S), "copy of the other manager", move || {

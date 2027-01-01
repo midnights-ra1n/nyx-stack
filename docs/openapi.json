@@ -4666,6 +4666,100 @@
         }
       }
     },
+    "/api/dhcp": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "The DHCP servers whose leases are kept in the IPAM: {\"list\": [{\"name\", \"kind\", \"url\", \"user\", \"password\", \"insecure\"}]},",
+        "description": "The DHCP servers whose leases are kept in the IPAM: {\"list\": [{\"name\", \"kind\", \"url\", \"user\", \"password\", \"insecure\"}]}, kind being opnsense, pihole or kea. GET adds state to each: at, leases, error\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "The DHCP servers whose leases are kept in the IPAM: {\"list\": [{\"name\", \"kind\", \"url\", \"user\", \"password\", \"insecure\"}]},",
+        "description": "The DHCP servers whose leases are kept in the IPAM: {\"list\": [{\"name\", \"kind\", \"url\", \"user\", \"password\", \"insecure\"}]}, kind being opnsense, pihole or kea. GET adds state to each: at, leases, error\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Read the leases now",
+        "description": "Read the leases now\n\nAccess: Session.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/ipam/scan/{id}": {
       "post": {
         "tags": [

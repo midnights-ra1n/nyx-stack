@@ -43,6 +43,7 @@ const FR: &[(&str, &str)] = &[
     ("Ends on {date}.", "Se termine le {date}."),
     ("Ended on {date}.", "Terminé le {date}."),
     ("New device on {name}: {ip}", "Nouvel appareil sur {name} : {ip}"),
+    ("It got a DHCP lease: {names}", "Il a obtenu un bail DHCP : {names}"),
     ("The IPAM does not know it. Its MAC address: {mac}", "L'IPAM ne le connaît pas. Son adresse MAC : {mac}"),
     ("The IPAM does not know it.", "L'IPAM ne le connaît pas."),
     ("Automatic backup of the {role} failed", "La sauvegarde automatique du {role} a échoué"),

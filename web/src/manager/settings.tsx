@@ -1,7 +1,7 @@
 import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, CircleStackIcon, Cog6ToothIcon, PuzzlePieceIcon, ShieldCheckIcon } from "@heroicons/react/24/outline"
 import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
-import { ask, Button, Check, Copy, ErrorNote, Input, Mono, Panel, Status } from "../ui/components"
+import { ask, Button, Check, Copy, ErrorNote, Input, Mono, Panel, Select, Status } from "../ui/components"
 import { api, fmt, useApi } from "../ui/lib"
 import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, CodeSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { NextDnsSettings } from "../ui/nextdns"
@@ -101,6 +101,56 @@ function Mirror() {
   )
 }
 
+const DHCP_KINDS = [{ value: "opnsense", label: "OPNsense" }, { value: "pihole", label: "Pi-hole 6" }, { value: "kea", label: "Kea" }]
+const DHCP_HINT: Record<string, string> = {
+  opnsense: "A key and its secret, made in System, Access, Users. Its Kea, Dnsmasq and ISC servers are all read.",
+  pihole: "An app password, made in Settings, Web interface / API.",
+  kea: "The address of its API, with the lease_cmds hook loaded. The user and password are those of the API, if it has any.",
+}
+
+/** The servers whose DHCP leases are kept in the IPAM. */
+function Dhcp() {
+  const { data, reload } = useApi("/api/dhcp", { poll: false })
+  const [form, setForm] = useState<any[]>()
+  const [note, setNote] = useState("")
+  const [error, setError] = useState("")
+  const list: any[] = form ?? data?.list ?? []
+  const set = (i: number, part: object) => setForm(list.map((c, n) => (n === i ? { ...c, ...part } : c)))
+  const save = async () => {
+    setError(""); setNote("Reading…")
+    try { await api("/api/dhcp", { method: "PUT", body: { list } }); setForm(undefined); setNote("Saved.") } catch (e) { setError((e as Error).message); setNote("") }
+    reload()
+  }
+  return (
+    <Panel title={t("DHCP leases")} badge={data?.list.length ? <Status level={data.list.some((c: any) => c.state?.error) ? "crit" : "ok"} label={data.list.some((c: any) => c.state?.error) ? "Failing" : "Configured"} /> : undefined}>
+      <div className="flex flex-col gap-4">
+        <p className="text-fg2">{t("Keeps the leases of your DHCP server in the IPAM, for the subnets recorded there. Read every 5 minutes, never changed. Addresses you typed keep what they say.")}</p>
+        {list.map((c, i) => (
+          <fieldset key={i} className="flex flex-col gap-3 rounded-box border border-line p-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input label="Name" required value={c.name ?? ""} onChange={(e) => set(i, { name: e.target.value })} />
+              <Select label="Type" value={c.kind} onChange={(e) => set(i, { kind: e.target.value })} options={DHCP_KINDS} />
+              <Input label="Address" required value={c.url ?? ""} placeholder="https://192.168.1.1" onChange={(e) => set(i, { url: e.target.value })} />
+              {c.kind !== "pihole" && <Input label={c.kind === "opnsense" ? "API key" : "User"} autoComplete="off" value={c.user ?? ""} onChange={(e) => set(i, { user: e.target.value })} />}
+              <Input label={c.kind === "opnsense" ? "API secret" : "Password"} type="password" autoComplete="off" value={c.password ?? ""} onChange={(e) => set(i, { password: e.target.value })} />
+            </div>
+            <p className="text-[13px] text-fg3">{t(DHCP_HINT[c.kind])}</p>
+            <Check label="Accept a self-signed certificate" checked={!!c.insecure} onChange={(e) => set(i, { insecure: e.target.checked })} />
+            {c.state && <p className={`text-[13px] ${c.state.error ? "text-crit" : "text-fg2"}`}>{c.state.error || t("{n} leases, read {ago}", { n: c.state.leases, ago: fmt.ago(new Date(c.state.at * 1000).toISOString()) })}</p>}
+            <div><Button variant="ghost" onClick={() => setForm(list.filter((_, n) => n !== i))}>{t("Remove")}</Button></div>
+          </fieldset>
+        ))}
+        <ErrorNote>{error}</ErrorNote>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={() => setForm([...list, { name: "", kind: "opnsense", url: "" }])}>{t("Add a DHCP server")}</Button>
+          {form && <Button variant="primary" onClick={save}>{t("Save")}</Button>}
+          <span role="status" className="text-[13px] text-fg2">{t(note)}</span>
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
 function Data() {
   const [note, setNote] = useState("")
   const save = async () => { setNote(""); try { await exportInventory() } catch (e) { setNote((e as Error).message) } }
@@ -144,6 +194,7 @@ export function Settings() {
           { key: "calendar", label: "Calendar", hint: "The name in the calendar's link, for example personal." }]} />
         <ProxmoxSettings />
         <NextDnsSettings rewrites />
+        <Dhcp />
         <Sync />
       </> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <NotificationSettings /> },

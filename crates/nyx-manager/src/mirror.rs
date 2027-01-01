@@ -21,7 +21,7 @@ use nyx_proto::sha256_hex;
 use nyx_srv::{
     auth::{Person, Session},
     copy::{authorize, bare, changes, id, remove},
-    random_hex, ApiError, ApiResult,
+    random_hex, vault, ApiError, ApiResult,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -33,7 +33,7 @@ use std::{
 pub const EVERY_S: u64 = 900;
 const SOURCE: &str = "mirror";
 const TOKEN: &str = "mirror_token_hash";
-const SETTINGS: [&str; 8] = ["link", "nextcloud", "proxmox", "nextdns", "reminders", "dashboard", "costs", "interface_manager"];
+const SETTINGS: [&str; 9] = ["dhcp", "link", "nextcloud", "proxmox", "nextdns", "reminders", "dashboard", "costs", "interface_manager"];
 /// What makes a manager more than a fresh install.
 const MAIN: [&str; 6] = ["hardware", "virtual_assets", "subnets", "ip_addresses", "deployments", "interventions"];
 /// Messages already sent are of no use elsewhere; files go apart, one by one.
@@ -104,7 +104,12 @@ async fn rows(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<Ask
     let pb = &app.core.pb;
     authorize(pb, &headers, TOKEN).await?;
     let rows: Vec<Value> = match q.coll.as_str() {
-        "settings" => pb.list("settings", "", "key").await?.iter().filter(|r| r["key"].as_str().is_some_and(|k| SETTINGS.contains(&k))).map(|r| json!({"key": r["key"], "value": r["value"]})).collect(),
+        "settings" => pb.list("settings", "", "key").await?.iter().filter(|r| r["key"].as_str().is_some_and(|k| SETTINGS.contains(&k))).map(|r| {
+            // Sealed with a key of this manager, which the copy has not.
+            let mut value = r["value"].clone();
+            vault::open_all(&mut value);
+            json!({"key": r["key"], "value": value})
+        }).collect(),
         c if c == "attachments" || collections(&app).any(|n| n == c) => pb.list(c, "", "id").await?.iter().map(bare).collect(),
         _ => return Err(ApiError::not_found()),
     };

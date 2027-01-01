@@ -50,6 +50,8 @@ What users notice in each stable release. Files and betas are on the
   probes and hosts behind it.
 - **Scheduled scans** of your subnets in the IPAM, with a notification when a device nobody recorded
   shows up.
+- **DHCP leases in the IPAM**, from OPNsense, Pi-hole or Kea: addresses, MAC addresses and names kept
+  up to date, and a word when a new device joins.
 - **Automatic backups** of each server to a folder, S3 storage or Nextcloud, at the hour you choose,
   with a notification when one fails.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and

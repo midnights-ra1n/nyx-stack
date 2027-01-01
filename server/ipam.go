@@ -380,7 +380,8 @@ func inventoryChecks(addresses, hardware, virtual []row) []conflict {
 	}
 	for _, a := range addresses {
 		device := str(a, "device")
-		if key := strings.ToLower(device); str(a, "note") != fromMonitoring && key != "" && !names[key] {
+		// Nor is every phone with a lease a machine to keep an inventory of.
+		if key := strings.ToLower(device); str(a, "note") != fromMonitoring && str(a, "state") != "DHCP" && key != "" && !names[key] {
 			names[key] = true // said once
 			out = append(out, conflict{Severity: "info", Message: fmt.Sprintf("%s (%s) is in the IPAM, not in the inventory", device, str(a, "address"))})
 		}

@@ -261,7 +261,8 @@ pub fn inventory_checks(addresses: &[Value], hardware: &[Value], virtual_assets:
     }
     let names: HashSet<String> = hardware.iter().chain(virtual_assets).flat_map(|r| [s(r, "name"), s(r, "hostname")]).filter(|n| !n.is_empty()).map(str::to_lowercase).collect();
     let mut seen = HashSet::new();
-    for a in addresses.iter().filter(|a| s(a, "note") != "From monitoring") {
+    // Nor is every phone with a lease a machine to keep an inventory of.
+    for a in addresses.iter().filter(|a| s(a, "note") != "From monitoring" && s(a, "state") != "DHCP") {
         let device = s(a, "device");
         if !device.is_empty() && !names.contains(&device.to_lowercase()) && seen.insert(device.to_lowercase()) {
             out.push(info(format!("{device} ({}) is in the IPAM, not in the inventory", s(a, "address"))));
