@@ -83,13 +83,14 @@ type haSettings struct {
 	Kind     string `json:"kind"`
 	DNS      string `json:"dns,omitempty"`
 	RelayKey string `json:"relay_key,omitempty"`
+	Backups  string `json:"backup_urls,omitempty"`
 }
 
 // haEnv gives the app's settings under the names of the environment, which comes first.
 func haEnv(options string, env func(string) string) func(string) string {
 	var o haSettings
 	decode(options, &o)
-	named := map[string]string{"NYX_URL": o.URL, "NYX_TOKEN": o.Token, "NYX_KEY": o.Key, "NYX_KIND": o.Kind, "NYX_DNS": o.DNS, "NYX_RELAY_KEY": o.RelayKey}
+	named := map[string]string{"NYX_URL": o.URL, "NYX_TOKEN": o.Token, "NYX_KEY": o.Key, "NYX_KIND": o.Kind, "NYX_DNS": o.DNS, "NYX_RELAY_KEY": o.RelayKey, "NYX_BACKUP_URLS": o.Backups}
 	return func(k string) string {
 		if v := env(k); v != "" {
 			return v
@@ -101,7 +102,7 @@ func haEnv(options string, env func(string) string) func(string) string {
 // haSave keeps a change made from the monitor in the app's own settings: a file of the
 // container would be lost with its next update.
 func haSave(c Config) error {
-	_, err := haCall("POST", "/addons/self/options", "application/json", map[string]any{"options": haSettings{c.url, c.token, c.key, c.kind, strings.Join(c.dnsNames(), ","), c.relayKey}})
+	_, err := haCall("POST", "/addons/self/options", "application/json", map[string]any{"options": haSettings{c.url, c.token, c.key, c.kind, strings.Join(c.dnsNames(), ","), c.relayKey, strings.Join(c.backups, ",")}})
 	return err
 }
 

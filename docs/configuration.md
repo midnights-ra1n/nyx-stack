@@ -40,6 +40,7 @@ variables of the same name win, which is how the Docker image is configured.
 | `NYX_KIND` | `vm`, `lxc`, `physical`, `proxmox` or `vps` |
 | `NYX_CT_AUTOINSTALL` | `1` to watch the LXC containers of a Proxmox host, without an agent inside |
 | `NYX_DNS` | DNS servers that resolve the monitor's name, such as `1.1.1.1,1.0.0.1`. Empty uses the system's resolver |
+| `NYX_BACKUP_URLS` | Addresses of the monitors that [stand in](monitoring.md#a-stand-in) for this one, comma-separated. The agent writes it itself, from what its monitor says |
 | `NYX_METRICS_LISTEN` | Address and port of the agent's own Prometheus endpoint, such as `127.0.0.1:9101`. Unset: off. See [Grafana](grafana.md#scraping-the-agents-directly) |
 | `NYX_METRICS_TOKEN` | Bearer token for that endpoint, 16 characters or more. Required unless it listens on loopback |
 | `NYX_RELAY_KEY` | Relay key, 64 hex characters, when `NYX_URL` is the [Cloudflare relay](cloudflare.md). Every call is then sealed with it |

@@ -17,3 +17,6 @@ configuration:
   relay_key:
     name: Clé du relais
     description: Seulement derrière le relais Cloudflare
+  backup_urls:
+    name: Monitorings de secours
+    description: Rempli par l'agent lui-même quand votre monitoring en a un. Séparés par des virgules

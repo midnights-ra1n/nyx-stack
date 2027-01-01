@@ -30,3 +30,5 @@ schema:
   kind: list(vm|physical|vps)
   dns: str?
   relay_key: password?
+  # Filled in by the agent: the monitors that stand in for this one.
+  backup_urls: str?

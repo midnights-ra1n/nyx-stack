@@ -25,6 +25,8 @@ type Config struct {
 	metricsToken  string
 	// Seals every call for a monitor behind the Cloudflare relay; empty when direct.
 	relayKey string
+	// Addresses of the monitors that stand in for this one, see failover.go.
+	backups []string
 }
 
 func loadConfig(path string) (Config, error) {
@@ -59,6 +61,9 @@ func parseConfig(path, file string, env func(string) string) (Config, error) {
 	}
 	var err error
 	if c.dns, err = parseDNS(get("NYX_DNS")); err != nil {
+		return c, err
+	}
+	if c.backups, err = parseBackups(get("NYX_BACKUP_URLS")); err != nil {
 		return c, err
 	}
 	if v := get("NYX_METRICS_LISTEN"); v != "" {
@@ -116,6 +121,9 @@ func (c Config) save() error {
 	// Only when set, so that a file without them stays as the user wrote it.
 	if c.relayKey != "" {
 		body += "NYX_RELAY_KEY=" + c.relayKey + "\n"
+	}
+	if len(c.backups) > 0 {
+		body += "NYX_BACKUP_URLS=" + strings.Join(c.backups, ",") + "\n"
 	}
 	if c.metricsListen.IsValid() {
 		body += fmt.Sprintf("NYX_METRICS_LISTEN=%s\nNYX_METRICS_TOKEN=%s\n", c.metricsListen, c.metricsToken)

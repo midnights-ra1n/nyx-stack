@@ -297,6 +297,14 @@ minute. Commands such as a deploy or an update also start at that next report. W
 displays, status pages and MCP calls do not speed agents up. A host goes offline after
 two missed reports at its pace, plus 30 seconds: 1 minute at full pace, 2.5 minutes idle.
 
+### When the monitor is out of reach
+
+The agent keeps trying, and what it measured meanwhile is not sent later. When the monitor has
+a [stand-in](monitoring.md#a-stand-in), the agent knows its address from the monitor's answers
+and keeps it in its configuration (`NYX_BACKUP_URLS`). After a minute without the monitor it
+reports to the stand-in, with the same token and key, asks the monitor again every minute, and
+goes back as soon as it answers. An address is only taken from a signed answer.
+
 ### One connection
 
 The agent keeps one WebSocket open to the monitor (`/agent/v1/ws`) or to the

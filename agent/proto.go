@@ -333,6 +333,8 @@ type Reply struct {
 	Resync    bool      `json:"resync"`
 	Commands  []Command `json:"commands"`
 	LiveLogs  bool      `json:"live_logs"`
+	// The monitors that stand in for this one. Nil says nothing of them, as from a stand-in.
+	Backups []string `json:"backups"`
 }
 
 type Command struct {

@@ -17,3 +17,6 @@ configuration:
   relay_key:
     name: Relay key
     description: Only behind the Cloudflare relay
+  backup_urls:
+    name: Stand-in monitors
+    description: Filled in by the agent itself when your monitor has one. Separated by commas

@@ -102,13 +102,19 @@ func (a *agent) tell(f func(*collector)) {
 	f(a.collector)
 }
 
+// job is a command with the settings of the monitor that sent it: its own copy, as the loop of
+// run changes them.
+type job struct {
+	from Config
+	Command
+}
+
 func run(cfg Config) error {
 	a := &agent{link: newLink(cfg.dns), collector: newCollector(), wake: make(chan struct{}, 1)}
-	jobs := make(chan Command, 1000)
-	worker := cfg // its own copy: the loop below changes the type
+	jobs := make(chan job, 1000)
 	go func() {
-		for c := range jobs {
-			a.run(worker, c)
+		for j := range jobs {
+			a.run(j.from, j.Command)
 			select {
 			case a.wake <- struct{}{}:
 			default:
@@ -122,7 +128,17 @@ func run(cfg Config) error {
 		}
 	}
 	interval := 15 * time.Second
+	var route failover
+	last := 0
 	for {
+		to := route.target(time.Now(), len(cfg.backups), func() bool { return answers(&cfg) })
+		monitor := cfg.monitor(to)
+		if to != last {
+			logf("reporting to %s from now on", monitor.url)
+			a.link.reset()
+			a.tell((*collector).resync) // it knows nothing of what the other one was sent
+			last = to
+		}
 		var report *Report
 		var restart bool
 		a.tell(func(c *collector) {
@@ -131,10 +147,14 @@ func run(cfg Config) error {
 				latest.Store(ptr(c.metrics(report)))
 			}
 		})
-		reply, err := a.link.report(&cfg, report)
+		reply, err := a.link.report(monitor, report)
+		again := route.done(time.Now(), to, len(cfg.backups), err)
 		if err != nil {
 			logf("report failed: %v", err)
 			a.tell(func(c *collector) { c.restore(report) })
+			if again {
+				continue
+			}
 		} else {
 			if restart && onHaos() {
 				return haRestart()
@@ -142,16 +162,16 @@ func run(cfg Config) error {
 			if restart {
 				return nil // systemd brings the new binary up
 			}
-			a.handle(reply, &cfg, jobs)
+			a.handle(reply, &cfg, *monitor, jobs)
 			interval = time.Duration(min(max(reply.IntervalS, 5), 300)) * time.Second
 		}
 		next := time.Now().Add(interval)
 		if err == nil && reply.LiveLogs {
-			a.tailLogs(&cfg, next)
+			a.tailLogs(monitor, next)
 		} else {
 			forgetLiveLogs()
 		}
-		a.link.wait(&cfg, next, a.wake)
+		a.link.wait(monitor, next, a.wake)
 	}
 }
 
@@ -170,10 +190,14 @@ func (a *agent) tailLogs(cfg *Config, until time.Time) {
 	}
 }
 
-// handle carries out what the loop owns, the configuration, and hands the rest over.
-func (a *agent) handle(reply Reply, cfg *Config, jobs chan<- Command) {
+// handle carries out what the loop owns, the configuration, and hands the rest over. `from` is
+// the monitor that answered: the one of cfg, or a stand-in.
+func (a *agent) handle(reply Reply, cfg *Config, from Config, jobs chan<- job) {
 	if reply.Resync {
 		a.tell((*collector).resync)
+	}
+	if reply.Backups != nil {
+		cfg.learn(reply.Backups)
 	}
 	for _, c := range reply.Commands {
 		act := c.Action
@@ -200,7 +224,7 @@ func (a *agent) handle(reply Reply, cfg *Config, jobs chan<- Command) {
 			a.finish(c.ID, "shutting down", err)
 		default:
 			select {
-			case jobs <- c:
+			case jobs <- job{from, c}:
 			default:
 				a.finish(c.ID, "", errText("too many commands are waiting on this host"))
 			}

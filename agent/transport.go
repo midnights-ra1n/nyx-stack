@@ -279,6 +279,14 @@ func (l *link) drop() {
 	}
 }
 
+// reset forgets what was learnt of a monitor, before the calls go to another one.
+func (l *link) reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.drop()
+	l.addrs, l.httpsUntil, l.nextTry, l.backoff = nil, time.Time{}, time.Time{}, firstBackoff
+}
+
 func (l *link) httpsOnly() bool { return time.Now().Before(l.httpsUntil) }
 
 var errUseHTTPS = errors.New("use HTTPS")
@@ -388,9 +396,11 @@ func (l *link) post(cfg *Config, name string, body []byte, out any) error {
 	}
 	// A monitor older than this agent does not sign. TLS or the relay's seal vouch for it; over plain
 	// HTTP, anyone on the network could have written this.
-	if r, ok := out.(*Reply); ok && signed == "" && cfg.relayKey == "" && !strings.HasPrefix(cfg.url, "https://") && len(r.Commands) > 0 {
-		logf("%d commands refused: unsigned, over plain HTTP. Update the monitor, or use HTTPS", len(r.Commands))
-		r.Commands = nil
+	if r, ok := out.(*Reply); ok && signed == "" && cfg.relayKey == "" && !strings.HasPrefix(cfg.url, "https://") {
+		if len(r.Commands) > 0 {
+			logf("%d commands refused: unsigned, over plain HTTP. Update the monitor, or use HTTPS", len(r.Commands))
+		}
+		r.Commands, r.Backups = nil, nil
 	}
 	return nil
 }
@@ -526,16 +536,21 @@ func monitorReachable(cfg *Config) bool {
 		if attempt > 0 {
 			time.Sleep(2 * time.Second)
 		}
-		c := newClient(cfg.dns)
-		c.Timeout = 5 * time.Second
-		res, err := c.Get(cfg.url + "/api/health")
-		if err == nil {
-			res.Body.Close()
-			c.CloseIdleConnections()
-			if res.StatusCode < 400 {
-				return true
-			}
+		if answers(cfg) {
+			return true
 		}
 	}
 	return false
+}
+
+func answers(cfg *Config) bool {
+	c := newClient(cfg.dns)
+	c.Timeout = 5 * time.Second
+	defer c.CloseIdleConnections()
+	res, err := c.Get(cfg.url + "/api/health")
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode < 400
 }
