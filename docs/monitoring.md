@@ -555,6 +555,26 @@ needs to reach the node, which can stay behind NAT. On the primary:
 | Calls, and sees it down too | Alerts as usual | Alerts as usual |
 | Has not called for 90 s | Does not alert if the node last saw it up | Does not alert |
 
+#### Where a probe runs
+
+A ping from the VPS to the lab measures the way there, not the lab. Once a node has called,
+each probe has a **Checked from** choice, SNMP included:
+
+| Checked from | State | Response times |
+| --- | --- | --- |
+| **This monitor, confirmed by every node** (default) | The primary's. A failure a node does not see is held back | The primary's |
+| **Only this monitor**, or **Only home** | That place's alone. The others do not run the probe | That place's |
+| **First home, then this monitor** | Home's while it calls and sees the target up, else the primary's | Home's only |
+| **First this monitor, then home** | The primary's while it sees the target up, else home's | The primary's only |
+
+- The chart of response times, and its averages, only hold those of the first place. When the
+  second one answers, the probe stays up and the chart has a gap, not a jump. The probe's page
+  says where its last result came from, and the response time each node sees.
+- A probe no place can tell about, such as **Only home** while home is silent, is neither up
+  nor down: nothing is recorded, and an open alert stays as it was.
+- A node sends its latest results every 30 seconds: under that interval, the checks in between
+  are not recorded on the primary. SNMP passwords reach a node over its call, and stay in memory.
+
 A silent node raises one critical alert, *Cluster node home is not calling*, and it closes when
 the node calls again. The probes and hosts it held back then alert on their own if they are
 still down. Each probe's page shows what every node sees.

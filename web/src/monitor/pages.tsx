@@ -137,7 +137,22 @@ const TARGET_HINT: Record<string, string> = {
   ping: "Host name or IP address.", http: "Full URL.", dns: "Name to resolve.", tcp: "Host and port, such as nas.lan:22.", cert: "Host or URL.", snmp: "Host or IP, with :port if it is not 161.",
 }
 
+/** The places a probe runs from, in words: a node's name is kept as typed. */
+const placeName = (p: string) => (p === "primary" ? t("this monitor") : p)
+function placesLabel(places: string[]) {
+  if (!places.length) return t("This monitor, confirmed by every node")
+  if (places.length === 1) return places[0] === "primary" ? t("Only this monitor") : t("Only {name}", { name: places[0] })
+  return t("First {name}, then {other}", { name: placeName(places[0]), other: places.slice(1).map(placeName).join(", ") })
+}
+/** What a cluster offers to run a probe from: each place alone, then each pair in both orders. */
+export function placeChoices(nodes: string[], current = "") {
+  const all = ["", "primary", ...nodes, ...nodes.flatMap((n) => [`${n},primary`, `primary,${n}`])]
+  const kept = current.split(",").map((p) => p.trim()).filter(Boolean).join(",")
+  return (all.includes(kept) ? all : [...all, kept]).map((value) => ({ value, label: placesLabel(value ? value.split(",") : []), raw: true }))
+}
+
 function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats: any[]; category?: string; onDone: () => void }) {
+  const nodes: string[] = (useApi("/api/cluster", { poll: false }).data?.nodes ?? []).map((n: any) => n.name)
   const [f, setF] = useState<any>(row ?? { name: "", type: "ping", target: "", interval_s: 60, enabled: true, dns_server: "", expect_status: 0, keyword: "", warn_days: 21, category })
   const until = f.muted_until ? Date.parse(String(f.muted_until).replace(" ", "T")) / 1000 : 0
   const beat = f.type === "push"
@@ -165,6 +180,7 @@ function ProbeForm({ row, cats, category = "", onDone }: { row: any | null; cats
         {cats.length > 0 && <Select label="Category" value={f.category ?? ""} onChange={(e) => set("category", e.target.value)} options={[{ value: "", label: t("No category") }, ...cats.map((c) => ({ value: c.id, label: c.name }))]} />}
         {beat && <Select label="Expected" value={period} onChange={(e) => e.target.value && set("interval_s", Number(e.target.value))} options={[...(period ? [] : [{ value: "", label: t("Every {n} s", { n: f.interval_s }) }]), ...PERIODS.map(([s, label]) => ({ value: String(s), label }))]} hint="A tenth of it is left as slack: a daily job alerts about 2 hours and a half late." />}
         {!beat && <Input label="Interval (seconds)" type="number" min={10} value={f.interval_s} onChange={(e) => set("interval_s", Number(e.target.value))} />}
+        {!beat && (nodes.length > 0 || f.run_from) && <Select label="Checked from" value={f.run_from ?? ""} onChange={(e) => set("run_from", e.target.value)} options={placeChoices(nodes, f.run_from)} hint="The second place is asked when the first is silent or sees the target down. The chart of response times only holds those of the first, so two sites never mix in it." />}
         {f.type === "dns" && <Input label="DNS server" value={f.dns_server} hint="IP to query. Empty uses the DNS for probes from Settings, or the system's resolver." onChange={(e) => set("dns_server", e.target.value)} />}
         {(f.type === "ping" || f.type === "http") && <Input label="DNS server" value={f.dns_server} placeholder={t("The DNS for probes from Settings")} hint="IP that resolves the host name, for example 1.1.1.1 so the checks stay out of a local NextDNS or Pi-hole log." onChange={(e) => set("dns_server", e.target.value)} />}
         {f.type === "http" && <Input label="Expected status" type="number" value={f.expect_status || ""} hint="Empty accepts any 2xx or 3xx." onChange={(e) => set("expect_status", Number(e.target.value))} />}
@@ -327,14 +343,15 @@ function ProbeView({ def, probe, onEdit, onToggle, onDelete }: { def: any; probe
         </div>
       </div>
       {def.type === "push" && <HeartbeatHelp def={def} last={probe?.last_push} />}
+      {def.run_from && <p className="text-[13px] text-fg2">{placesLabel(def.run_from.split(","))}{probe?.from && probe.up != null && <span className="text-fg3"> · {t("Last result from {name}", { name: placeName(probe.from) })}</span>}</p>}
       {probe?.nodes?.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {probe.nodes.map((n: any) => <span key={n.name} title={n.message || undefined} className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-xs"><span className="text-fg2">{t("Seen from {name}", { name: n.name })}</span><Status level={n.up ? "ok" : "crit"} label={n.up ? "Up" : "Down"} /></span>)}
+          {probe.nodes.map((n: any) => <span key={n.name} title={n.message || undefined} className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-xs"><span className="text-fg2">{t("Seen from {name}", { name: n.name })}{n.up && <span className="ml-1.5 tabular-nums text-fg3">{fmt.num(n.latency_ms, n.latency_ms < 10 ? 1 : 0)} ms</span>}</span><Status level={n.up ? "ok" : "crit"} label={n.up ? "Up" : "Down"} /></span>)}
         </div>
       )}
       <div className="flex flex-col gap-1">
         <Heartbeats values={probe?.history} count={60} tall />
-        <div className="flex justify-between gap-4 text-xs text-fg3"><span className="shrink-0">{probe?.interval_s ? t("Every {n} s", { n: probe.interval_s }) : ""}</span><span className="min-w-0 text-right break-words">{def.enabled && probe?.message}</span></div>
+        <div className="flex justify-between gap-4 text-xs text-fg3"><span className="shrink-0">{probe?.interval_s ? t("Every {n} s", { n: probe.interval_s }) : ""}</span><span className="min-w-0 text-right break-words">{def.enabled && tn(probe?.message ?? "")}</span></div>
       </div>
       <div className="grid grid-cols-5 gap-4 max-lg:grid-cols-3 max-sm:grid-cols-2">
         <Stat label="Response" value={probe?.up ? `${probe.latency_ms.toFixed(0)} ms` : "—"} sub="Current" />

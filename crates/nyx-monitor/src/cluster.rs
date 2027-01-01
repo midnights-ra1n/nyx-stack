@@ -7,7 +7,8 @@
 //! the probes to run: nothing listens on the node, which can sit behind NAT.
 
 use crate::{
-    probes::{self, ProbeLive},
+    probes::{self, Outcome, ProbeLive},
+    snmp::Reading,
     state::{App, Wanted},
 };
 use axum::{
@@ -32,15 +33,50 @@ pub const SYNC_S: u64 = 30;
 const SILENT_S: i64 = 3 * SYNC_S as i64;
 /// Probes of the primary run on a node under these ids, apart from its own.
 pub const PREFIX: &str = "cluster:";
+/// The primary among the places a probe runs from, next to the names of nodes.
+pub const HERE: &str = "primary";
 
 /// What a node last said of one probe.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
 pub struct Seen {
     pub up: bool,
-    #[serde(default)]
     pub latency_ms: f64,
-    #[serde(default)]
     pub message: String,
+    pub cert_days: Option<i64>,
+    pub readings: Vec<Value>,
+    /// When the node checked it, by its own clock: only compared with itself.
+    pub at: i64,
+}
+
+impl Seen {
+    fn of(p: &ProbeLive) -> Option<Self> {
+        Some(Self { up: p.up?, latency_ms: p.latency_ms, message: p.message.clone(), cert_days: p.cert_days, readings: p.readings.iter().map(|r| json!(r)).collect(), at: p.checked_at })
+    }
+
+    /// As if the check had been made here.
+    pub fn outcome(&self) -> anyhow::Result<Outcome> {
+        if !self.up {
+            anyhow::bail!("{}", self.message);
+        }
+        let text = |r: &Value, k: &str| r[k].as_str().unwrap_or_default().to_string();
+        let readings = self.readings.iter().map(|r| Reading {
+            label: text(r, "label"), unit: text(r, "unit"), value: r["value"].as_f64(), text: text(r, "text"),
+            level: match r["level"].as_str() { Some("crit") => "crit", Some("warn") => "warn", _ => "ok" },
+        }).collect::<Vec<_>>();
+        Ok(Outcome { latency_ms: self.latency_ms, message: self.message.clone(), cert_days: self.cert_days, readings: Some(readings).filter(|r| !r.is_empty()), ..Outcome::default() })
+    }
+}
+
+/// The `run_from` of a probe: where it runs, in order.
+pub fn places(v: &Value) -> Vec<String> {
+    v.as_str().unwrap_or_default().split(',').map(str::trim).filter(|p| !p.is_empty()).map(String::from).collect()
+}
+
+/// Whether a node runs a probe: those with places of their own run there and nowhere else.
+fn runs(r: &Value, node: &str) -> bool {
+    let places = places(&r["run_from"]);
+    places.is_empty() || places.iter().any(|p| p == node)
 }
 
 #[derive(Default)]
@@ -64,6 +100,11 @@ impl Cluster {
         now - n.last_seen > SILENT_S
     }
 
+    /// What a node that still calls last said of a probe.
+    pub fn sees(&self, node: &str, probe: &str, now: i64) -> Option<&Seen> {
+        self.nodes.get(node).filter(|n| !Self::silent(n, now))?.results.get(probe)
+    }
+
     /// A node still calling that sees the probe up: what fails is the way from here.
     pub fn up_elsewhere(&self, probe: &str, now: i64) -> Option<&str> {
         self.nodes.iter().find(|(_, n)| !Self::silent(n, now) && n.results.get(probe).is_some_and(|s| s.up)).map(|(name, _)| name.as_str())
@@ -81,7 +122,7 @@ impl Cluster {
 }
 
 fn name_ok(name: &str) -> bool {
-    (1..=40).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+    (1..=40).contains(&name.len()) && name != HERE && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
 }
 
 #[derive(Deserialize)]
@@ -95,12 +136,13 @@ struct Call {
 
 /// Primary side: a node's results in, the probes it is to run out. Heartbeats stay here,
 /// as jobs call this monitor.
-async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Json<Call>) -> ApiResult<Json<Value>> {
+async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Json<Call>) -> ApiResult<Json<Value>> {
     crate::link::authorize_with(&app, &headers, "cluster_token_hash").await?;
     if !name_ok(&c.name) {
         return Err(ApiError::bad_request("a node name is letters, digits, - and _"));
     }
     let mut rows = app.core.pb.list("probes", "enabled = true && type != 'push'", "").await?;
+    rows.retain(|r| runs(r, &c.name));
     for r in &mut rows {
         if let Some(o) = r.as_object_mut() {
             o.retain(|k, _| !["push_token", "last_push", "collectionId", "collectionName"].contains(&k.as_str()));
@@ -111,8 +153,17 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Json<C
         }
     }
     let back = {
-        let mut st = app.lock();
+        let mut guard = app.lock();
+        let st = &mut *guard;
         let now = Utc::now().timestamp();
+        // A node of 1.5 does not say when it checked: each of its calls is news.
+        c.results.values_mut().filter(|s| s.at == 0).for_each(|s| s.at = now);
+        // The probes it runs for this monitor are judged now, not at their next round.
+        for p in st.probes.values_mut().filter(|p| p.def.run_from.first() == Some(&c.name)) {
+            if c.results.get(&p.def.id).is_some_and(|s| s.at != p.heard_at) {
+                p.next = std::time::Instant::now();
+            }
+        }
         let n = st.cluster.nodes.entry(c.name.clone()).or_default();
         let back = Cluster::silent(n, now) && n.last_seen > 0;
         (n.last_seen, n.version, n.results) = (now, c.version, c.results);
@@ -157,7 +208,7 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
         return Ok(());
     };
     let results: HashMap<String, Seen> = app.lock().probes.iter().filter_map(|(id, p)| {
-        Some((id.strip_prefix(PREFIX)?.to_string(), Seen { up: p.up?, latency_ms: p.latency_ms, message: p.message.clone() }))
+        Some((id.strip_prefix(PREFIX)?.to_string(), Seen::of(p)?))
     }).collect();
     let body = json!({"name": j.name, "version": env!("CARGO_PKG_VERSION"), "results": results});
     let url = format!("{}/api/cluster/report", j.primary.trim_end_matches('/'));
@@ -278,5 +329,31 @@ mod tests {
     #[test]
     fn node_names_stay_simple() {
         assert!(name_ok("home-lab_2") && !name_ok("") && !name_ok("a b") && !name_ok(&"x".repeat(41)));
+        assert!(!name_ok(HERE), "a place of its own");
+    }
+
+    #[test]
+    fn a_probe_with_places_runs_there_only() {
+        let at = |v: &str| json!({"run_from": v});
+        assert!(runs(&json!({}), "home") && runs(&at(""), "home"), "every node confirms by default");
+        assert!(runs(&at("primary, home"), "home") && !runs(&at("primary"), "home") && !runs(&at("office,primary"), "home"));
+    }
+
+    #[test]
+    fn a_result_crosses_the_cluster_whole() {
+        let sent = Seen { up: true, latency_ms: 3.5, message: "2 of 2 values read".into(), cert_days: Some(12), readings: vec![json!(Reading { label: "Battery".into(), unit: "%".into(), value: Some(12.0), text: String::new(), level: "crit" })], at: 7 };
+        let got: Seen = serde_json::from_value(json!(sent)).unwrap();
+        let o = got.outcome().unwrap();
+        assert_eq!((o.latency_ms, o.cert_days, o.readings.unwrap()[0].level), (3.5, Some(12), "crit"));
+        let down: Seen = serde_json::from_value(json!({"up": false, "message": "no reply"})).unwrap();
+        assert_eq!(down.outcome().unwrap_err().to_string(), "no reply");
+    }
+
+    #[test]
+    fn a_silent_node_is_not_heard() {
+        let mut c = Cluster::default();
+        c.nodes.insert("home".into(), node(1000, true));
+        assert!(c.sees("home", "p1", 1010).is_some() && c.sees("home", "p2", 1010).is_none());
+        assert!(c.sees("home", "p1", 1000 + SILENT_S + 1).is_none() && c.sees("office", "p1", 1010).is_none());
     }
 }

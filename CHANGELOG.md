@@ -19,6 +19,9 @@ What users notice in each stable release. Files and betas are on the
 - **Categories for the work** in the manager: sort tasks, interventions, deployments and
   decisions into categories of your own, with a colour. The page shows what is left and late in
   each, and filters, groups and changes many at once.
+- **Where each probe runs**, in a monitoring cluster: from the VPS, from a node at home, or from
+  one then the other. Response times only come from the first, so the chart never mixes two
+  sites. Works for ping, websites, DNS, ports, certificates and SNMP.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and
   every host and probe, next to the period before. A notification rule can send them.
 - **MCP server**: twice as many tools on the monitor (history of hosts and probes, past alerts,

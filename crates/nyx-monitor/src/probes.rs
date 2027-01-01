@@ -125,6 +125,16 @@ pub struct ProbeDef {
     pub muted: bool,
     /// Left out of what the MCP server answers.
     pub mcp_hidden: bool,
+    /// Where it runs, in order: [`cluster::HERE`](crate::cluster::HERE) or the name of a node.
+    /// Empty: here, and the nodes confirm what fails.
+    pub run_from: Vec<String>,
+}
+
+impl ProbeDef {
+    /// Run for the primary of a cluster, whatever the places: the primary sorts them out.
+    fn lent(&self) -> bool {
+        self.id.starts_with(crate::cluster::PREFIX)
+    }
 }
 
 pub struct ProbeLive {
@@ -136,6 +146,11 @@ pub struct ProbeLive {
     pub message: String,
     pub cert_days: Option<i64>,
     pub fails: u32,
+    /// When it was last checked, in Unix seconds, and from where when it has places.
+    pub checked_at: i64,
+    from: String,
+    /// The check of its first place, when that is a node, already taken in.
+    pub heard_at: i64,
     /// Heartbeats: last time the job said it was done, 0 for never, and whether it failed since.
     pub last_push: i64,
     push_failed: bool,
@@ -148,6 +163,8 @@ pub struct ProbeLive {
     window_up: u32,
     window_total: u32,
     window_latency: f64,
+    /// Checks the latency above sums: those of the first place only.
+    window_timed: u32,
     /// Sum and sample count per SNMP value since the last rollup.
     window_values: HashMap<String, (f64, u32)>,
 }
@@ -159,22 +176,30 @@ impl ProbeLive {
         let last_push = def.last_push;
         Self {
             last_push, push_failed: false, saved_push: last_push, def, next: Instant::now() + Duration::from_secs(offset), running: false, up: None, latency_ms: 0.0, message: String::new(), cert_days: None,
-            fails: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(), window_up: 0, window_total: 0, window_latency: 0.0, window_values: HashMap::new(),
+            fails: 0, checked_at: 0, from: String::new(), heard_at: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(),
+            window_up: 0, window_total: 0, window_latency: 0.0, window_timed: 0, window_values: HashMap::new(),
         }
     }
 
     /// `(up, total, mean latency, mean SNMP values)` since the last call.
     pub fn take_rollup(&mut self) -> (u32, u32, f64, Value) {
-        let latency = if self.window_up > 0 { self.window_latency / self.window_up as f64 } else { 0.0 };
+        let latency = if self.window_timed > 0 { self.window_latency / self.window_timed as f64 } else { 0.0 };
         let values: serde_json::Map<String, Value> = self.window_values.drain().map(|(k, (sum, n))| (k, json!(sum / n as f64))).collect();
         let out = (self.window_up, self.window_total, latency, Value::Object(values));
-        (self.window_up, self.window_total, self.window_latency) = (0, 0, 0.0);
+        (self.window_up, self.window_total, self.window_latency, self.window_timed) = (0, 0, 0.0, 0);
         out
     }
 
     fn record(&mut self, result: anyhow::Result<Outcome>) {
+        self.record_from(result, "", true);
+    }
+
+    /// `timed`: its response time belongs on the chart. From a second place, it would show a
+    /// slowdown where only the way there changed.
+    fn record_from(&mut self, result: anyhow::Result<Outcome>, from: &str, timed: bool) {
         let up = result.is_ok();
         self.up = Some(up);
+        (self.checked_at, self.from) = (Utc::now().timestamp(), from.into());
         self.fails = if up { 0 } else { self.fails + 1 };
         if self.history.len() == HISTORY {
             self.history.pop_front();
@@ -184,16 +209,24 @@ impl ProbeLive {
         match result {
             Ok(o) => {
                 self.window_up += 1;
-                self.window_latency += o.latency_ms;
                 self.latency_ms = o.latency_ms;
-                if self.latencies.len() == crate::state::RAM_POINTS {
-                    self.latencies.pop_front();
+                if timed {
+                    self.window_latency += o.latency_ms;
+                    self.window_timed += 1;
+                    if self.latencies.len() == crate::state::RAM_POINTS {
+                        self.latencies.pop_front();
+                    }
+                    self.latencies.push_back((self.checked_at, o.latency_ms as f32));
                 }
-                self.latencies.push_back((chrono::Utc::now().timestamp(), o.latency_ms as f32));
                 self.message = o.message;
                 self.cert_days = o.cert_days;
-                if let Some(cfg) = &self.def.snmp {
-                    self.readings = snmp::readings(&cfg.items, o.snmp, &mut self.counters, Instant::now());
+                let readings = match (o.readings, &self.def.snmp) {
+                    (Some(r), _) => Some(r),
+                    (None, Some(cfg)) => Some(snmp::readings(&cfg.items, o.snmp, &mut self.counters, Instant::now())),
+                    (None, None) => None,
+                };
+                if let Some(readings) = readings {
+                    self.readings = readings;
                     for r in &self.readings {
                         if let Some(v) = r.value {
                             let e = self.window_values.entry(r.label.clone()).or_default();
@@ -210,16 +243,19 @@ impl ProbeLive {
     pub fn to_json(&self) -> Value {
         json!({"id": self.def.id, "name": self.def.name, "type": self.def.kind, "target": self.def.target, "up": self.up,
             "latency_ms": self.latency_ms, "message": self.message, "cert_days": self.cert_days, "warn_days": self.def.warn_days,
+            "from": self.from, "run_from": self.def.run_from, "checked_at": self.checked_at,
             "last_push": self.last_push, "readings": self.readings, "history": self.history.iter().collect::<Vec<_>>(), "muted": self.def.muted, "mcp_hidden": self.def.mcp_hidden})
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Outcome {
-    latency_ms: f64,
-    message: String,
-    cert_days: Option<i64>,
-    snmp: Vec<snmp::Val>,
+    pub latency_ms: f64,
+    pub message: String,
+    pub cert_days: Option<i64>,
+    pub snmp: Vec<snmp::Val>,
+    /// Values already worked out, by the node that read the device.
+    pub readings: Option<Vec<snmp::Reading>>,
 }
 
 pub(crate) fn parse_def(r: &Value) -> ProbeDef {
@@ -241,6 +277,7 @@ pub(crate) fn parse_def(r: &Value) -> ProbeDef {
         snmp: (r["type"] == "snmp").then(|| serde_json::from_value(r["snmp"].clone()).unwrap_or_default()).map(Arc::new),
         muted: r["muted"].as_bool().unwrap_or(false),
         mcp_hidden: r["mcp_hidden"].as_bool().unwrap_or(false),
+        run_from: crate::cluster::places(&r["run_from"]),
     }
 }
 
@@ -314,11 +351,8 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
     for def in due {
         let app = app.clone();
         tokio::spawn(async move {
-            let Ok(_slot) = app.probes.limit.acquire().await else { return };
-            let started = Instant::now();
-            let limit = if def.snmp.is_some() { SNMP_TIMEOUT } else { CHECK_TIMEOUT };
-            let result = tokio::time::timeout(limit, check(&app, &def, started)).await.unwrap_or_else(|_| Err(anyhow::anyhow!("timed out")));
-            if let Err(e) = conclude(&app, &def, result).await {
+            let round = round(&app, &def).await;
+            if let Err(e) = conclude(&app, &def, round).await {
                 eprintln!("probe {}: {e:#}", def.name);
             }
         });
@@ -326,15 +360,71 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn conclude(app: &App, def: &ProbeDef, result: anyhow::Result<Outcome>) -> anyhow::Result<()> {
+/// What one round of a probe brought.
+enum Round {
+    /// A result, the place it comes from, and whether that is the first one.
+    Told(anyhow::Result<Outcome>, String, bool),
+    /// The node that runs it has not checked it again since the last round.
+    Nothing,
+    /// No place it runs from can be heard: neither up nor down.
+    Silent,
+}
+
+/// The check itself, from here.
+async fn here(app: &App, def: &ProbeDef) -> anyhow::Result<Outcome> {
+    let _slot = app.probes.limit.acquire().await?;
+    let limit = if def.snmp.is_some() { SNMP_TIMEOUT } else { CHECK_TIMEOUT };
+    tokio::time::timeout(limit, check(app, def, Instant::now())).await.unwrap_or_else(|_| Err(anyhow::anyhow!("timed out")))
+}
+
+/// Asks the places of a probe in order, until one sees it up. Down from all those that can be
+/// heard, it is down, in the words of the first.
+async fn round(app: &App, def: &ProbeDef) -> Round {
+    if def.run_from.is_empty() || def.lent() {
+        return Round::Told(here(app, def).await, String::new(), true);
+    }
+    let mut failed = None;
+    for (i, place) in def.run_from.iter().enumerate() {
+        let result = if place == crate::cluster::HERE {
+            here(app, def).await
+        } else {
+            let mut guard = app.lock();
+            let st = &mut *guard;
+            let Some(seen) = st.cluster.sees(place, &def.id, Utc::now().timestamp()) else { continue };
+            if i == 0 {
+                let Some(p) = st.probes.get_mut(&def.id) else { return Round::Nothing };
+                if p.heard_at == seen.at {
+                    return Round::Nothing;
+                }
+                p.heard_at = seen.at;
+            }
+            seen.outcome()
+        };
+        match result {
+            Ok(o) => return Round::Told(Ok(o), place.clone(), i == 0),
+            Err(e) => { failed.get_or_insert((e, place)); }
+        }
+    }
+    failed.map_or(Round::Silent, |(e, place)| Round::Told(Err(e), place.clone(), true))
+}
+
+async fn conclude(app: &App, def: &ProbeDef, round: Round) -> anyhow::Result<()> {
     let wanted = {
         let mut guard = app.lock();
         let st = &mut *guard;
         let Some(p) = st.probes.get_mut(&def.id) else { return Ok(()) };
         p.running = false;
-        p.record(result);
+        match round {
+            Round::Told(result, from, first) => p.record_from(result, &from, first),
+            Round::Nothing => return Ok(()),
+            // An open alert stays: nobody saw it come back.
+            Round::Silent => {
+                (p.up, p.message) = (None, format!("No news from {}", def.run_from.join(", ")));
+                return Ok(());
+            }
+        }
         // Run for a primary, which alerts on what this node sees.
-        if def.id.starts_with(crate::cluster::PREFIX) {
+        if def.lent() {
             return Ok(());
         }
         alerts_for(p, &st.cluster, Utc::now().timestamp())
@@ -349,7 +439,8 @@ fn alerts_for(p: &ProbeLive, cluster: &crate::cluster::Cluster, now: i64) -> Vec
         return out;
     }
     // Another site of the cluster sees it up, or saw it up before its own site went silent.
-    let held = cluster.up_elsewhere(&d.id, now).or_else(|| cluster.waits_for(&d.id, now)).is_some();
+    // With places of its own, the probe was already asked there.
+    let held = d.run_from.is_empty() && cluster.up_elsewhere(&d.id, now).or_else(|| cluster.waits_for(&d.id, now)).is_some();
     // A missed heartbeat already had its delay: no lost packet to rule out.
     if !held && p.fails >= if d.kind == "push" { 1 } else { FAILS_TO_ALERT } {
         out.push(Wanted { key: format!("probe:{}", d.id), kind: "state", severity: "crit", message: format!("{} is down: {}", d.name, p.message), detail: if d.kind == "push" { String::new() } else { format!("Target: {}", d.target) }, host: if d.kind == "push" { d.name.clone() } else { d.target.clone() } });
@@ -637,6 +728,27 @@ mod tests {
         assert!(alerts_for(&p, &c, 5000).is_empty(), "home went silent while it saw it up");
         c.nodes.get_mut("home").unwrap().results.clear();
         assert_eq!(alerts_for(&p, &c, 1010).len(), 1, "home does not run it");
+    }
+
+    #[test]
+    fn only_the_first_place_draws_the_response_time() {
+        let mut p = ProbeLive::new(parse_def(&json!({"id": "p", "name": "nas", "type": "ping", "target": "x", "run_from": "home, primary"})));
+        assert_eq!(p.def.run_from, ["home", "primary"]);
+        let at = |latency_ms| Ok(Outcome { latency_ms, ..Outcome::default() });
+        p.record_from(at(2.0), "home", true);
+        p.record_from(at(80.0), "primary", false);
+        assert_eq!((p.latencies.len(), p.latency_ms, p.to_json()["from"].as_str()), (1, 80.0, Some("primary")));
+        let (up, total, latency, _) = p.take_rollup();
+        assert_eq!((up, total, latency), (2, 2, 2.0), "both count as up, only home is on the chart");
+    }
+
+    #[test]
+    fn values_read_by_a_node_are_taken_as_they_are() {
+        let mut p = ProbeLive::new(parse_def(&json!({"id": "p", "name": "ups", "type": "snmp", "target": "x", "run_from": "home", "snmp": {"items": [{"oid": "1.3", "label": "Load", "rate": true}]}})));
+        let r = snmp::Reading { label: "Load".into(), unit: "%".into(), value: Some(95.0), text: String::new(), level: "crit" };
+        p.record_from(Ok(Outcome { readings: Some(vec![r]), ..Outcome::default() }), "home", true);
+        assert_eq!(alerts_for(&p, &Default::default(), 0)[0].message, "ups: Load is 95.0 %");
+        assert_eq!(p.take_rollup().3["Load"], 95.0);
     }
 
     #[test]
