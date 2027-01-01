@@ -372,7 +372,7 @@ func (s *Server) repeatInterventions(ctx context.Context) error {
 			done = time.Now().UTC()
 		}
 		if next := nextDate(done, int(num(i, "every")), str(i, "every_unit")); !next.IsZero() {
-			again := only([]row{i}, "title", "type", "asset", "owner", "tags", "every", "every_unit")[0]
+			again := only([]row{i}, "title", "type", "asset", "owner", "category", "tags", "every", "every_unit")[0]
 			again["status"], again["scheduled_at"] = "todo", next.Format("2006-01-02")+" 00:00:00.000Z"
 			again["checklist"] = ticked.ReplaceAllString(str(i, "checklist"), "${1}- [ ]")
 			if _, err := s.db.create(ctx, "interventions", again); err != nil {

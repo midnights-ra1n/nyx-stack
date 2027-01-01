@@ -295,7 +295,7 @@ pub async fn repeat_interventions(app: &App) -> anyhow::Result<()> {
         let every = i["every"].as_f64().unwrap_or(0.0).max(0.0) as u32;
         if let Some(next) = next_date(done, every, i["every_unit"].as_str().unwrap_or_default()) {
             pb.create("interventions", &json!({
-                "title": i["title"], "type": i["type"], "asset": i["asset"], "owner": i["owner"], "tags": i["tags"], "status": "todo",
+                "title": i["title"], "type": i["type"], "asset": i["asset"], "owner": i["owner"], "category": i["category"], "tags": i["tags"], "status": "todo",
                 "scheduled_at": format!("{next} 00:00:00.000Z"), "every": i["every"], "every_unit": i["every_unit"], "checklist": untick(i["checklist"].as_str().unwrap_or_default()),
             }))
             .await?;

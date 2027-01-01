@@ -16,6 +16,9 @@ What users notice in each stable release. Files and betas are on the
 - **Agent for Home Assistant OS**, as an app (add-on): the machine, its apps with what they
   use, the updates on offer, and the warnings and errors of Home Assistant. **Add host** has
   a tab with the repository and the settings to paste.
+- **Categories for the work** in the manager: sort tasks, interventions, deployments and
+  decisions into categories of your own, with a colour. The page shows what is left and late in
+  each, and filters, groups and changes many at once.
 
 ## 1.5.3 (2026-12-19)
 

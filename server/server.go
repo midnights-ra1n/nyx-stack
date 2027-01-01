@@ -45,7 +45,7 @@ type Server struct {
 var roles = map[string][]spec{
 	"manager": {
 		{name: "hardware", history: true}, {name: "components"}, {name: "virtual_assets", history: true}, {name: "subnets"}, {name: "ip_addresses"},
-		{name: "routes"}, {name: "vlans"}, {name: "vrfs"}, {name: "deployments"}, {name: "interventions"}, {name: "decisions", history: true},
+		{name: "routes"}, {name: "vlans"}, {name: "vrfs"}, {name: "deployments"}, {name: "interventions"}, {name: "decisions", history: true}, {name: "work_categories"},
 		{name: "attachments"}, {name: "subscriptions", history: true}, {name: "relations"}, {name: "backups", history: true}, {name: "dns_records"},
 		{name: "runbooks", history: true}, {name: "shares", hidden: []string{"token_hash"}}, {name: "ports"}, {name: "racks"}, {name: "stock_places"},
 		{name: "map_nodes"}, {name: "map_links"}, {name: "map_zones"}, {name: "vpn_links"}, {name: "mcp_tokens", hidden: []string{"token_hash"}},

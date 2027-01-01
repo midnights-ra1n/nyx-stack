@@ -392,6 +392,8 @@ func (s *Server) pushNow(ctx context.Context, t row) {
 type taskBody struct {
 	Title, Description, Due, Status, Tags, Kind string
 	Done                                        bool
+	// The id of a work category. Nil, as from an app that knows none, it stays.
+	Category *string
 }
 
 // fields are those of a task, with `done` following its state: a cancelled one needs no reminder.
@@ -410,7 +412,11 @@ func (b taskBody) fields() (row, error) {
 			tags = append(tags, t)
 		}
 	}
-	return row{"title": b.Title, "description": b.Description, "due": b.Due, "done": e.closed(), "status": e.status, "tags": strings.Join(tags, ",")}, nil
+	f := row{"title": b.Title, "description": b.Description, "due": b.Due, "done": e.closed(), "status": e.status, "tags": strings.Join(tags, ",")}
+	if b.Category != nil {
+		f["category"] = *b.Category
+	}
+	return f, nil
 }
 
 // ownTask gives a task, or an event made here. Those of other apps are only shown: Nyx would

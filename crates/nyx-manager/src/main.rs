@@ -32,6 +32,7 @@ const COLLECTIONS: &[crud::Spec] = &[
     crud::Spec { name: "deployments", hidden: &[], history: false },
     crud::Spec { name: "interventions", hidden: &[], history: false },
     crud::Spec { name: "decisions", hidden: &[], history: true },
+    crud::Spec { name: "work_categories", hidden: &[], history: false },
     crud::Spec { name: "attachments", hidden: &[], history: false },
     crud::Spec { name: "subscriptions", hidden: &[], history: true },
     crud::Spec { name: "relations", hidden: &[], history: false },

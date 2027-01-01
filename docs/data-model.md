@@ -59,6 +59,7 @@ contains the texts, theme, panels and the `embed` option. Each item a panel list
 | `vlans` | Number, name, domain |
 | `vrfs` | Name, route distinguisher |
 | `routes` | Device, destination, next hop, metric, for the simulation |
+| `work_categories` | Categories of the work: `name`, `color` (`s1` to `s8`) and `position`. `tasks`, `interventions`, `deployments` and `decisions` each hold the id of theirs in `category`, empty for none |
 | `deployments` | Deployment log, due dates and tags. The Node.js sites of 1.0 became deployments tagged `nodejs` |
 | `interventions` | Work on a device: `title`, `type` (`Maintenance`, `Repair`, `Upgrade`, `Installation` or `Check`), `asset` (the name of a hardware or virtual record), `status` (`todo`, `doing`, `done` or `cancelled`), `scheduled_at`, `done_at`, `owner`, `tags`, `notes` (the report), `reminded_at`. Repeating: `every` and `every_unit` (`days`, `weeks`, `months` or `years`), `checklist` (Markdown `- [ ]` lines), `next_made` once the next one is planned |
 | `decisions` | Decision records: `title`, `status` (`proposed`, `accepted`, `rejected` or `superseded`), `scope` (what it is about), `scheduled_at` (decide by), `done_at`, `owner`, `tags`, `context`, `options`, `notes` (the decision and its consequences), `reminded_at`. Changes are kept in `history` |

@@ -1,4 +1,4 @@
-import { ArrowPathIcon, CalendarDaysIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, Squares2X2Icon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
+import { ArrowPathIcon, CalendarDaysIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, RocketLaunchIcon, ScaleIcon, Squares2X2Icon, SwatchIcon, TrashIcon, WrenchScrewdriverIcon, XMarkIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, type Icon, Dropdown, IconButton, Input, Panel, Pill, Progress, SearchInput, Select, Stat, Status, Table, Tabs, Td, TextArea, Variable, ask } from "../ui/components"
 import { type Col, Editor, EditorGroup, GroupRow, ownClick, RecordForm, RowDetails, Unfold, useSteps } from "../ui/crud"
@@ -9,6 +9,7 @@ import { splitTags, TagInput, TagList, tagOptions } from "../ui/tags"
 import { type Item, joinChecklist, splitChecklist } from "./progress"
 import { Impact } from "./records"
 import { Markdown } from "../ui/markdown"
+import { CategoryBadge, categoryChoices, CategoryDot, CategoryManager, useCategories, type WorkCategory } from "./work-categories"
 
 export interface WorkState { id: string; label: string; level: Level }
 export type Kind = "task" | "intervention" | "deployment" | "decision"
@@ -31,6 +32,8 @@ export interface WorkItem {
   title: string
   state: string
   tags: string[]
+  /** The id of its category, empty for none. */
+  category: string
   due?: string
   /** Still to be done: only then a past due date is late. */
   open: boolean
@@ -45,7 +48,7 @@ export interface WorkItem {
 export const fromTask = (x: any): WorkItem => {
   const list = splitChecklist(x.description).items
   return {
-    id: x.id, kind: "task", title: x.title, state: x.status || (x.done ? "done" : "todo"), tags: splitTags(x.tags), due: x.due,
+    id: x.id, kind: "task", title: x.title, state: x.status || (x.done ? "done" : "todo"), tags: splitTags(x.tags), category: x.category ?? "", due: x.due,
     open: !x.done, from: x.uid ? "Nextcloud" : "",
     checklist: { done: list.filter((i) => i.done).length, total: list.length }, row: x,
   }
@@ -53,17 +56,17 @@ export const fromTask = (x: any): WorkItem => {
 const checklistOf = (md?: string) => { const list = splitChecklist(md).items; return { done: list.filter((i) => i.done).length, total: list.length } }
 
 export const fromIntervention = (x: any): WorkItem => ({
-  id: x.id, kind: "intervention", title: x.title, state: x.status || "todo", tags: splitTags(x.tags), due: x.scheduled_at,
+  id: x.id, kind: "intervention", title: x.title, state: x.status || "todo", tags: splitTags(x.tags), category: x.category ?? "", due: x.scheduled_at,
   open: !KINDS.intervention.closed.includes(x.status), target: x.asset, from: x.every > 0 ? `${x.type || "Intervention"} · ${t("every {n} {unit}", { n: x.every, unit: t(x.every_unit || "months") })}` : x.type,
   checklist: checklistOf(x.checklist), row: x,
 })
 export const fromDeployment = (x: any): WorkItem => ({
-  id: x.id, kind: "deployment", title: x.name, state: x.status || "planned", tags: splitTags(x.tags), due: x.scheduled_at,
+  id: x.id, kind: "deployment", title: x.name, state: x.status || "planned", tags: splitTags(x.tags), category: x.category ?? "", due: x.scheduled_at,
   open: !KINDS.deployment.closed.includes(x.status), target: x.target, from: x.version, row: x,
 })
 
 export const fromDecision = (x: any): WorkItem => ({
-  id: x.id, kind: "decision", title: x.title, state: x.status || "proposed", tags: splitTags(x.tags), due: x.scheduled_at,
+  id: x.id, kind: "decision", title: x.title, state: x.status || "proposed", tags: splitTags(x.tags), category: x.category ?? "", due: x.scheduled_at,
   open: !KINDS.decision.closed.includes(x.status), target: x.scope, row: x,
 })
 
@@ -134,6 +137,10 @@ const DECISION_COLS: Col[] = [
   { key: "notes", label: "Decision and consequences", type: "area", hint: "What was chosen, why, and what it changes." },
 ]
 
+/** The category goes before the tags of a kind's form, once there is one to choose. */
+const withCategory = (cols: Col[], cats: WorkCategory[]): Col[] =>
+  cats.length ? cols.flatMap((c): Col[] => (c.key === "tags" ? [{ key: "category", label: "Category", type: "select", choices: categoryChoices(cats) }, c] : [c])) : cols
+
 /** Names of the inventory's devices and virtual assets, for what an intervention is about. */
 function useAssets() {
   const hw = useApi("/api/c/hardware?sort=name&perPage=500&fields=name", { poll: false })
@@ -155,6 +162,9 @@ async function moveTo(w: WorkItem, state: string) {
   return api(pathOf(w), { method: "PATCH", body: { status: state, ...(closing ? { done_at: pbNow() } : {}) } })
 }
 
+/** The API of tasks takes the whole task, as Nextcloud does. */
+const setCategory = (w: WorkItem, category: string) => api(pathOf(w), { method: "PATCH", body: w.kind === "task" ? { ...w.row, category } : { category } })
+
 function Due({ item }: { item: WorkItem }) {
   if (!item.due) return <span className="text-fg3">—</span>
   const late = item.open && isOverdue(item.due)
@@ -175,7 +185,7 @@ function StateSelect({ item, onMove }: { item: WorkItem; onMove: (state: string)
   )
 }
 
-function Kanban({ items, states, onMove, onOpen, onPick }: { items: WorkItem[]; states: WorkState[]; onMove: (w: WorkItem, state: string) => void; onOpen: (w: WorkItem) => void; onPick: (t: string) => void }) {
+function Kanban({ items, states, cats, onMove, onOpen, onPick }: { items: WorkItem[]; states: WorkState[]; cats: WorkCategory[]; onMove: (w: WorkItem, state: string) => void; onOpen: (w: WorkItem) => void; onPick: (t: string) => void }) {
   const [over, setOver] = useState<string>()
   const drop = (e: React.DragEvent, state: string) => {
     e.preventDefault()
@@ -193,6 +203,7 @@ function Kanban({ items, states, onMove, onOpen, onPick }: { items: WorkItem[]; 
             <ul className="flex flex-col gap-2">
               {cards.map((w) => (
                 <li key={w.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", w.id)} className="flex cursor-grab flex-col gap-2 rounded-box border border-line bg-surface p-3 active:cursor-grabbing">
+                  <CategoryBadge cat={cats.find((c) => c.id === w.category)} />
                   <button type="button" className="text-left font-medium hover:text-accent" onClick={() => onOpen(w)}>{w.title}</button>
                   {(w.target || w.from) && <span className="truncate text-[13px] text-fg3">{[w.target, w.from && t(w.from)].filter(Boolean).join(" · ")}</span>}
                   <Checklist item={w} />
@@ -208,9 +219,9 @@ function Kanban({ items, states, onMove, onOpen, onPick }: { items: WorkItem[]; 
   )
 }
 
-function TaskForm({ row, defaults, onDone }: { row: any | null; defaults?: any; onDone: () => void }) {
+function TaskForm({ row, defaults, cats, onDone }: { row: any | null; defaults?: any; cats: WorkCategory[]; onDone: () => void }) {
   const split = splitChecklist(row?.description)
-  const [f, setF] = useState({ title: row?.title ?? "", notes: split.notes, due: row?.due?.slice(0, 10) ?? defaults?.due ?? "", status: row ? fromTask(row).state : "todo", tags: row?.tags?.replaceAll(",", ", ") ?? "" })
+  const [f, setF] = useState({ title: row?.title ?? "", notes: split.notes, due: row?.due?.slice(0, 10) ?? defaults?.due ?? "", status: row ? fromTask(row).state : "todo", category: row?.category ?? defaults?.category ?? "", tags: row?.tags?.replaceAll(",", ", ") ?? "" })
   const [items, setItems] = useState<Item[]>(split.items)
   const [error, setError] = useState("")
   const steps = useSteps(3, !row)
@@ -228,6 +239,7 @@ function TaskForm({ row, defaults, onDone }: { row: any | null; defaults?: any; 
         <div className="col-span-full"><Input label="Title" required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
         <Select label="State" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} options={TASK_STATES.map((s) => ({ value: s.id, label: s.label }))} />
         <Input label="Due date" type="date" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} />
+        {cats.length > 0 && <Select label="Category" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} options={[{ value: "", label: "None" }, ...categoryChoices(cats)]} />}
         <div className="col-span-full"><TagInput label="Tags" value={splitTags(f.tags)} onChange={(v) => setF({ ...f, tags: v.join(", ") })} hint="They sync with Nextcloud as categories, and the progress is shown per tag." /></div>
       </EditorGroup></div>
       <div data-step={1} hidden={steps.hidden(1)}><EditorGroup title={t("Checklist")}>
@@ -247,12 +259,13 @@ function TaskForm({ row, defaults, onDone }: { row: any | null; defaults?: any; 
 /** The form of any kind of work: a task with its checklist, or a record of the other two. */
 function WorkForm({ kind, row, defaults, onDone }: { kind: Kind; row: any | null; defaults?: any; onDone: () => void }) {
   const assets = useAssets()
-  if (kind === "task") return <TaskForm row={row} defaults={defaults} onDone={onDone} />
+  const { cats } = useCategories()
+  if (kind === "task") return <TaskForm row={row} defaults={defaults} cats={cats} onDone={onDone} />
   const title = row ? t("Edit {name}", { name: row.title ?? row.name }) : t(KINDS[kind].add)
-  if (kind === "decision") return <RecordForm cols={DECISION_COLS} row={row} collection="decisions" title={title} defaults={{ status: "proposed", ...defaults }} onDone={onDone} />
+  if (kind === "decision") return <RecordForm cols={withCategory(DECISION_COLS, cats)} row={row} collection="decisions" title={title} defaults={{ status: "proposed", ...defaults }} onDone={onDone} />
   return kind === "intervention"
-    ? <RecordForm cols={interventionCols(assets)} row={row} collection="interventions" title={title} defaults={{ status: "todo", every_unit: "months", ...defaults }} onDone={onDone} />
-    : <RecordForm cols={DEPLOYMENT_COLS} row={row} collection="deployments" title={title} defaults={{ status: "planned", ...defaults }} onDone={onDone} />
+    ? <RecordForm cols={withCategory(interventionCols(assets), cats)} row={row} collection="interventions" title={title} defaults={{ status: "todo", every_unit: "months", ...defaults }} onDone={onDone} />
+    : <RecordForm cols={withCategory(DEPLOYMENT_COLS, cats)} row={row} collection="deployments" title={title} defaults={{ status: "planned", ...defaults }} onDone={onDone} />
 }
 
 /** "Add" for one kind, or a choice of them all. */
@@ -270,7 +283,7 @@ function AddButton({ kind, onAdd }: { kind: Kind | ""; onAdd: (k: Kind) => void 
 
 const VIEWS = [{ id: "table", label: "Table" }, { id: "board", label: "Board" }]
 const SHOW = [{ value: "open", label: "To do" }, { value: "closed", label: "Finished" }, { value: "all", label: "All" }]
-const GROUP_BY = [{ value: "", label: "None" }, { value: "kind", label: "Kind" }, { value: "state", label: "State" }, { value: "target", label: "Target" }, { value: "due", label: "Due" }]
+const GROUP_BY = [{ value: "", label: "None" }, { value: "category", label: "Category" }, { value: "kind", label: "Kind" }, { value: "state", label: "State" }, { value: "target", label: "Target" }, { value: "due", label: "Due" }]
 const HEAD = ["", "Title", "Target", "State", "Due", "Who", "Tags", ""]
 const TITLE = 1, TARGET = 2, STATE = 3, DUE = 4, WHO = 5, TAGS = 6
 
@@ -323,10 +336,11 @@ export function periodOf(w: WorkItem, today = new Date().setHours(0, 0, 0, 0)) {
 const PERIODS = ["Late", "Today", "Next 7 days", "Next 30 days", "Later", "Earlier", "No date"]
 export const stateLabel = (w: WorkItem) => KINDS[w.kind].states.find((s) => s.id === w.state)?.label ?? w.state
 
-/** Work under headings: by kind, state, target or due period, in a steady order. Untranslated labels. */
-export function groupWork(items: WorkItem[], by: string, today?: number): [string, WorkItem[]][] {
-  const key = (w: WorkItem) => (by === "kind" ? KINDS[w.kind].label : by === "state" ? stateLabel(w) : by === "target" ? w.target || "No target" : periodOf(w, today))
-  const order = by === "kind" ? Object.values(KINDS).map((k) => k.label)
+/** Work under headings: by category, kind, state, target or due period, in a steady order. Untranslated labels. */
+export function groupWork(items: WorkItem[], by: string, today?: number, cats: { id: string; name: string }[] = []): [string, WorkItem[]][] {
+  const key = (w: WorkItem) => (by === "category" ? cats.find((c) => c.id === w.category)?.name ?? "No category" : by === "kind" ? KINDS[w.kind].label : by === "state" ? stateLabel(w) : by === "target" ? w.target || "No target" : periodOf(w, today))
+  const order = by === "category" ? [...new Set([...cats.map((c) => c.name), "No category"])]
+    : by === "kind" ? Object.values(KINDS).map((k) => k.label)
     : by === "state" ? [...new Set([...Object.values(KINDS).flatMap((k) => k.states.map((s) => s.label)), "Event"])]
     : by === "due" ? PERIODS
     : [...new Set(items.map(key))].sort((a, b) => Number(a === "No target") - Number(b === "No target") || a.localeCompare(b, undefined, { numeric: true }))
@@ -347,7 +361,7 @@ function WorkDetails({ w, onSaved }: { w: WorkItem; onSaved: () => void }) {
   const cols: Col[] = w.kind === "task" ? [] : w.kind === "intervention" ? interventionCols([]) : w.kind === "deployment" ? DEPLOYMENT_COLS : DECISION_COLS
   return (
     <RowDetails cols={[...cols, { key: "created", label: "Created", type: "date" }, { key: "updated", label: "Updated", type: "date" }]} row={w.row}
-      skip={["title", "name", "asset", "target", "scope", "status", "scheduled_at", "tags", "notes", "checklist"]}>
+      skip={["title", "name", "asset", "target", "scope", "status", "scheduled_at", "category", "tags", "notes", "checklist"]}>
       {items.length > 0 && (
         <fieldset className="flex flex-col gap-1">
           <legend className="mb-1 text-[13px] text-fg3">{t("Checklist")}</legend>
@@ -362,8 +376,8 @@ function WorkDetails({ w, onSaved }: { w: WorkItem; onSaved: () => void }) {
   )
 }
 
-/** Many items at once: moved to a state when all are of one kind, finished, or deleted. */
-function WorkBulk({ items, onRun, onClear }: { items: WorkItem[]; onRun: (f: () => Promise<unknown>) => void; onClear: () => void }) {
+/** Many items at once: moved to a state when all are of one kind, put in a category, finished, or deleted. */
+function WorkBulk({ items, cats, onRun, onClear }: { items: WorkItem[]; cats: WorkCategory[]; onRun: (f: () => Promise<unknown>) => void; onClear: () => void }) {
   const kinds = [...new Set(items.map((w) => w.kind))]
   const all = (f: (w: WorkItem) => Promise<unknown>) => onRun(() => Promise.all(items.map(f)))
   const remove = async () => { if (await ask(t("Delete {n} items?", { n: items.length }), { action: "Delete", danger: true })) all((w) => api(pathOf(w), { method: "DELETE" })) }
@@ -371,10 +385,36 @@ function WorkBulk({ items, onRun, onClear }: { items: WorkItem[]; onRun: (f: () 
     <div role="region" aria-label={t("Change the selected items")} className="flex flex-wrap items-center gap-3 rounded-panel border border-accent/40 bg-surface p-3">
       <span className="font-medium">{t("{n} selected", { n: items.length })}</span>
       {kinds.length === 1 && <div className="w-48"><Dropdown label="Move to" value="" onChange={(s) => all((w) => moveTo(w, s))} options={[{ value: "", label: "Move to…", disabled: true }, ...KINDS[kinds[0]].states.map((s) => ({ value: s.id, label: s.label }))]} /></div>}
+      {cats.length > 0 && <div className="w-48"><Dropdown label="Category" value="" onChange={(c) => all((w) => setCategory(w, c === NO_CATEGORY ? "" : c))} options={[{ value: "", label: "Set category…", disabled: true }, ...categoryChoices(cats), { value: NO_CATEGORY, label: "No category" }]} /></div>}
       <Button onClick={() => all((w) => moveTo(w, KINDS[w.kind].closed[0]))}><CheckCircleIcon className="size-5" aria-hidden />{t("Mark finished")}</Button>
       <Button variant="danger" onClick={remove}><TrashIcon className="size-5" aria-hidden />{t("Delete")}</Button>
       <Button variant="ghost" onClick={onClear}>{t("Clear selection")}</Button>
     </div>
+  )
+}
+
+/** Stands for "in no category" where an empty value means "any". */
+const NO_CATEGORY = "none"
+
+/** What is left and how far along each category is; a click keeps only that one. */
+function Categories({ items, cats, value, onPick }: { items: WorkItem[]; cats: WorkCategory[]; value: string; onPick: (id: string) => void }) {
+  // Cancelled and rejected work was not done, but is no longer to do: it counts on neither side.
+  const counted = items.filter((w) => !["cancelled", "rejected"].includes(w.state))
+  const rows = cats.map((c) => ({ c, all: counted.filter((w) => w.category === c.id) }))
+  return (
+    <ul aria-label={t("Categories")} className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
+      {rows.map(({ c, all }) => {
+        const left = all.filter((w) => w.open), late = left.filter((w) => isOverdue(w.due)).length
+        return (
+          <li key={c.id}>
+            <button type="button" aria-pressed={value === c.id} onClick={() => onPick(value === c.id ? "" : c.id)} className={`flex w-full flex-col gap-2 rounded-box border px-3 py-2 text-left ${value === c.id ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line2"}`}>
+              <span className="flex w-full items-center gap-2 text-[13px]"><CategoryDot cat={c} /><span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>{late > 0 && <span className="text-xs text-crit">{t("{n} late", { n: late })}</span>}</span>
+              <span className="flex w-full items-center gap-2 text-xs text-fg3"><span className="flex-1"><Progress thin pct={all.length ? Math.round(((all.length - left.length) / all.length) * 100) : 0} label={c.name} /></span>{t("{n} to do", { n: left.length })}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -385,6 +425,9 @@ function WorkBulk({ items, onRun, onClear }: { items: WorkItem[]; onRun: (f: () 
  */
 export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
   const { all, reload, loading, error } = useWork()
+  const { cats, reload: reloadCats } = useCategories()
+  const [category, setCategoryFilter] = useState("")
+  const [managing, setManaging] = useState(false)
   const [show, setShow] = useStored("nyx.work.show", "open")
   const [view, setView] = useStored("nyx.work.view", "table")
   const [order, setOrder] = useStored("nyx.work.sort.v2", { col: DUE, desc: false })
@@ -397,14 +440,18 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
   const [query, setQuery] = useState("")
   const [quick, setQuick] = useState("")
   const [note, setNote] = useState("")
-  const [edit, setEdit] = useState<{ kind: Kind; row: any | null }>()
+  const [edit, setEdit] = useState<{ kind: Kind; row: any | null; defaults?: any }>()
   const run = async (f: () => Promise<unknown>) => { try { await f(); setNote(""); setSelected(new Set()); reload() } catch (e) { setNote((e as Error).message); reload() } }
   const keyOf = (w: WorkItem) => `${w.kind}${w.id}`
   const flip = (set: typeof setSelected, k: string) => set((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
 
   const mine = all.filter((w) => !kind || w.kind === kind)
   const needle = query.trim().toLowerCase()
-  const matching = mine.filter((w) => (!tag || w.tags.includes(tag)) && (!needle || [w.title, w.target, w.from, ...w.tags].some((v) => v?.toLowerCase().includes(needle))))
+  const catOf = (w: WorkItem) => cats.find((c) => c.id === w.category)
+  const inCategory = (w: WorkItem) => !category || (category === NO_CATEGORY ? !catOf(w) : w.category === category)
+  const matching = mine.filter((w) => inCategory(w) && (!tag || w.tags.includes(tag)) && (!needle || [w.title, w.target, w.from, catOf(w)?.name, ...w.tags].some((v) => v?.toLowerCase().includes(needle))))
+  // Work added while a category is shown belongs to it.
+  const inherited = category && category !== NO_CATEGORY ? { category } : {}
   // The board shows every state in its columns; the table only what is asked.
   const today = new Date().setHours(0, 0, 0, 0)
   // A summary tile picked overrides the To do / Finished choice: it says itself which it shows.
@@ -425,18 +472,22 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
     e.preventDefault()
     const title = quick.trim(), k = kind || "task"
     if (!title) return
-    run(async () => { await api(KINDS[k].api, { body: k === "deployment" ? { name: title, status: "planned" } : { title, status: k === "decision" ? "proposed" : "todo" } }); setQuick("") })
+    run(async () => { await api(KINDS[k].api, { body: { ...inherited, ...(k === "deployment" ? { name: title, status: "planned" } : { title, status: k === "decision" ? "proposed" : "todo" }) } }); setQuick("") })
   }
 
   return (
     <>
       <PageHeader title={t(kind ? KINDS[kind].label : "Work")} subtitle={note || [t("{n} to do", { n: pending.length }), late > 0 && t("{n} late", { n: late })].filter(Boolean).join(" · ")} onRefresh={reload} actions={<>
         {(kind === "" || kind === "task") && <Button onClick={() => run(() => api("/api/sync", { method: "POST" }))}><ArrowPathIcon className="size-5" aria-hidden />{t("Sync")}</Button>}
-        <AddButton kind={kind} onAdd={(k) => setEdit({ kind: k, row: null })} />
+        <Button onClick={() => setManaging(true)}><SwatchIcon className="size-5" aria-hidden />{t("Categories")}</Button>
+        <AddButton kind={kind} onAdd={(k) => setEdit({ kind: k, row: null, defaults: inherited })} />
       </>} />
-      {edit && <WorkForm key={`${edit.kind}${edit.row?.id ?? "new"}`} kind={edit.kind} row={edit.row} onDone={() => { setEdit(undefined); reload() }} />}
+      {edit && <WorkForm key={`${edit.kind}${edit.row?.id ?? "new"}`} kind={edit.kind} row={edit.row} defaults={edit.defaults} onDone={() => { setEdit(undefined); reload() }} />}
+      {managing && <CategoryManager cats={cats} used={(id) => all.filter((w) => w.category === id).length} onClose={() => setManaging(false)} reload={() => { reloadCats(); reload() }}
+        onClear={(id) => { if (category === id) setCategoryFilter(""); return Promise.all(all.filter((w) => w.category === id).map((w) => setCategory(w, ""))) }} />}
       <Section>
         <Summary items={mine} focus={focus} onFocus={setFocus} />
+        {cats.length > 0 && <Categories items={mine} cats={cats} value={category} onPick={setCategoryFilter} />}
         <div className="flex flex-wrap items-center gap-3">
           <nav aria-label={t("Filter")} className="flex flex-wrap gap-2">
             <Pill on={!kind} icon={Squares2X2Icon} label={t("All")} count={count("")} onClick={() => navigate("/work")} />
@@ -445,12 +496,13 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
           <SearchInput placeholder={t("Title, device or tag")} value={query} onChange={(e) => setQuery(e.target.value)} />
           {!(kind && view === "board") && !focus && <Variable label="Show" value={show} onChange={setShow} options={SHOW} />}
           {!(kind && view === "board") && <Variable label="Group by" value={group} onChange={setGroup} options={GROUP_BY} />}
+          {cats.length > 0 && <Variable label="Category" value={category} onChange={setCategoryFilter} options={[{ value: "", label: "All" }, ...categoryChoices(cats), { value: NO_CATEGORY, label: "No category" }]} />}
           {tags.length > 0 && <Variable label="Tag" value={tag} onChange={setTag} options={tagOptions(tags)} />}
           {kind && <div className="ml-auto max-sm:ml-0"><Tabs tabs={VIEWS} value={view} onChange={setView} /></div>}
         </div>
         <ErrorNote>{error}</ErrorNote>
-        {chosen.length > 0 && !(kind && view === "board") && <WorkBulk items={chosen} onRun={run} onClear={() => setSelected(new Set())} />}
-        {kind && view === "board" ? <Kanban items={matching} states={KINDS[kind].states} onMove={(w, s) => run(() => moveTo(w, s))} onOpen={open} onPick={setTag} /> : (
+        {chosen.length > 0 && !(kind && view === "board") && <WorkBulk items={chosen} cats={cats} onRun={run} onClear={() => setSelected(new Set())} />}
+        {kind && view === "board" ? <Kanban items={matching} states={KINDS[kind].states} cats={cats} onMove={(w, s) => run(() => moveTo(w, s))} onOpen={open} onPick={setTag} /> : (
           <Panel title={t(kind ? KINDS[kind].label : "Everything to do")} flush loading={loading}>
             <form onSubmit={add} className="flex gap-2 px-5 pb-3">
               <input aria-label={t(quickKind.add)} placeholder={t(quickKind.quick)} value={quick} onChange={(e) => setQuick(e.target.value)} className="field h-9 max-sm:h-11 flex-1 rounded-control border border-line2 bg-raised px-4 placeholder:text-fg3 max-sm:text-base" />
@@ -459,7 +511,7 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
             {!loading && shown.length === 0 ? <div className="px-5 pb-5"><Empty>{mine.length ? t("Nothing matches.") : t(kind === "decision" ? "No decision yet. Write down the choices that shape the homelab, such as a file system or a VLAN plan, and why." : "Nothing to do. Add a task, plan an intervention on a device or a deployment, or link Nextcloud in Settings to sync your tasks.")}</Empty></div> : (
               <Table head={[<input key="all" type="checkbox" aria-label={t("Select all shown")} className="size-4 accent-accent" checked={chosen.length > 0 && chosen.length === editable.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < editable.length }} onChange={(e) => setSelected(new Set(e.target.checked ? editable.map(keyOf) : []))} />, ...HEAD.slice(1)]}
                 sort={order} onSort={(col) => col >= TITLE && col <= TAGS && setOrder({ col, desc: order.col === col && !order.desc })}>
-                {(group ? groupWork(sorted, group) : [["", sorted] as [string, WorkItem[]]]).flatMap(([name, rows]) => [
+                {(group ? groupWork(sorted, group, undefined, cats) : [["", sorted] as [string, WorkItem[]]]).flatMap(([name, rows]) => [
                   name ? <GroupRow key={`g:${name}`} label={t(name)} n={rows.length} span={HEAD.length} folded={folded.includes(`${group}:${name}`)} onFold={() => setFolded(folded.includes(`${group}:${name}`) ? folded.filter((f) => f !== `${group}:${name}`) : [...folded, `${group}:${name}`])} /> : null,
                   ...(name && folded.includes(`${group}:${name}`) ? [] : rows.flatMap((w) => {
                   const I = KINDS[w.kind].icon, k = keyOf(w), late = w.open && isOverdue(w.due)
@@ -474,7 +526,7 @@ export function Work({ initial: kind = "" }: { initial?: Kind | "" }) {
                           {!kind && <I className="size-4 shrink-0 text-fg3" aria-label={t(KINDS[w.kind].label)} />}
                           <button type="button" className="min-h-9 max-sm:min-h-11 text-left hover:text-accent" onClick={() => open(w)}>{w.title}</button>
                         </span>
-                        {w.from && <span className="block text-xs font-normal text-fg3">{t(w.from)}</span>}
+                        {(w.from || catOf(w)) && <span className="flex flex-wrap items-center gap-x-3 text-xs font-normal text-fg3"><CategoryBadge cat={catOf(w)} onPick={setCategoryFilter} />{w.from && t(w.from)}</span>}
                         <Checklist item={w} />
                       </Td>
                       <Td className="text-fg2">{w.target ? <Link to={`/search?q=${encodeURIComponent(w.target)}`} className="hover:text-accent">{w.target}</Link> : "—"}</Td>

@@ -34,7 +34,7 @@ export interface Col {
   /** Tab of the record page, for this field and the next ones. */
   tab?: string
   /** Options of a select whose value differs from what it shows, such as a record id. */
-  choices?: { value: string; label: string; group?: string }[]
+  choices?: { value: string; label: string; group?: string; /** A name typed by the user, shown as it is. */ raw?: boolean }[]
   /** An editor of its own in the form, across the whole width, for a value kept as text. */
   input?: (value: string, set: (v: string) => void) => ReactNode
   /** Shown under the field, from the values being typed: a consequence of the choice. */

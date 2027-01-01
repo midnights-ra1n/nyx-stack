@@ -34,5 +34,8 @@ describe("grouping work", () => {
     expect(groupWork(items, "kind").map(([g]) => g)).toEqual(["Tasks", "Interventions", "Deployments"])
     expect(groupWork(items, "target").map(([g, rows]) => [g, rows.length])).toEqual([["nas", 2], ["pve", 1], ["No target", 1]])
     expect(groupWork(items, "state").map(([g]) => g)).toEqual(["To do", "Done", "Planned"])
+    const cats = [{ id: "k1", name: "Storage" }, { id: "k2", name: "Network" }]
+    const sorted = [fromTask({ id: "x", title: "a", category: "k2" }), fromTask({ id: "y", title: "b", category: "k1" }), fromTask({ id: "z", title: "c", category: "deleted" })]
+    expect(groupWork(sorted, "category", today, cats).map(([g, rows]) => [g, rows.map((w) => w.id)])).toEqual([["Storage", ["y"]], ["Network", ["x"]], ["No category", ["z"]]])
   })
 })

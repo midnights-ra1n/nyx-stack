@@ -895,13 +895,13 @@ the last 30 days. Calendar events are never counted here: they live in the
   sort on it. On **All**, an icon before the title tells the kind.
 - **Show** keeps what is **To do** (the default), what is **Finished**, or all of it.
   The search looks in titles, targets and tags; click a tag to show only that tag.
-- **Group by** puts the rows under headings: by kind, state, target, or due period (late,
-  today, next 7 days, next 30 days, later, earlier, no date). Click a heading to fold it.
+- **Group by** puts the rows under headings: by category, kind, state, target, or due period
+  (late, today, next 7 days, next 30 days, later, earlier, no date). Click a heading to fold it.
 - The chevron before a row unfolds it: its notes or report, its other fields and dates,
   and its checklist, whose steps tick right there, for tasks (synced to Nextcloud as
   usual) and interventions.
 - Tick rows to act on them together: **Move to** a state when they are all of one kind,
-  **Mark finished** (done, succeeded or accepted), or **Delete**.
+  **Set category**, **Mark finished** (done, succeeded or accepted), or **Delete**.
 - Change the state from the menu on each row, which also works from the keyboard and on
   a phone. A past due date on something still open shows as late.
 - Type a title in the field above the table and press Enter to add one at once, of the
@@ -911,6 +911,18 @@ the last 30 days. Calendar events are never counted here: they live in the
 
 An intervention or a deployment moved to a closing state (done or cancelled, succeeded or
 failed) gets today as its done date, unless it has one.
+
+#### Categories
+
+**Categories**, at the top of the page, sorts the work by area: network, storage, backups, or
+whatever fits the lab. Each has a name, a colour and a place in the list; **Add the usual
+ones** starts with six. An item is in one category at most, where it can have many tags.
+
+Once there is a category, the page shows a tile for each, with what is left, what is late and
+how much is done. Click a tile to keep only that category: what you add meanwhile goes in it.
+The category is also in each form, on the board's cards, in the search and in **Group by**, and
+can be set on many ticked rows at once. Deleting a category keeps its work, without a category.
+Categories stay in Nyx: Nextcloud gets the tags of a task, not its category.
 
 ### Tasks
 
@@ -937,8 +949,8 @@ the device, the form lists what its [relations](#relations) say will be down mea
 
 An intervention can **repeat**: every so many days, weeks, months or years, such as a UPS
 battery every 3 years or the dust filters every 6 months. Once it is done, the next one
-is planned that long after its done date, with the same title, type, device, owner, tags
-and checklist. Its **checklist** holds the steps to tick, as for tasks; the next one gets
+is planned that long after its done date, with the same title, type, device, owner,
+category, tags and checklist. Its **checklist** holds the steps to tick, as for tasks; the next one gets
 them unticked, so the checklist serves as a template.
 
 Each hardware and virtual page has an **Interventions** tab: the history of that device,
