@@ -67,6 +67,22 @@ The first account is an administrator. Add others in **Settings, Security, Accou
 - Nobody can change or delete their own account, so there is always an administrator left.
 - With a [shared database](database.md), an account has the same role on both servers.
 
+## Code at sign-in
+
+**Settings, Security, Code at sign-in** asks, after the password, for the six digits of an
+authenticator app (TOTP). It works without HTTPS, unlike [passkeys](integrations.md#passkeys), which
+remain the stronger choice: a code can be typed into a fake page.
+
+- Scan the QR code, enter a first code, then keep the eight **recovery codes**: each signs in once
+  without the phone. Other browsers of the account are signed out.
+- A code serves once. Codes count as attempts: five wrong ones lock the account for a minute.
+- The secret is stored encrypted with `secret.key`. On a [shared database](database.md) it is not,
+  as both servers must read it.
+- Passkeys and API tokens ask for no code. The desktop app signs in on its own, so it needs an
+  account without one, such as a read-only account.
+- Phone lost? Use a recovery code, or ask another administrator: **Accounts** has a button for it.
+  Alone, start the server once with `NYX_RESET_CODES=you@example.org`, then remove the variable.
+
 ## Audit log
 
 **Settings, Security, Audit log** lists every change made by an account or an API token, and

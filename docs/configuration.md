@@ -17,6 +17,7 @@ Servers read environment variables. With packages, put them in
 | `NYX_NOTIFIER_BIN` | `nyx-notify` | Path to the notifier |
 | `NYX_AGENT_DIR` | `/usr/share/nyx/agents` | Monitor only. Agent binaries served to hosts |
 | `NYX_UPDATE_DIR` | unset | Enables package self-update. Set by the systemd units |
+| `NYX_RESET_CODES` | unset | Email of an account that lost its authenticator app: it signs in with the password alone. Remove it after one start. See [Code at sign-in](security.md#code-at-sign-in) |
 | `NYX_RELAY_URL` | unset | Address of the [Cloudflare relay](cloudflare.md), such as `https://nyx-relay.you.workers.dev`. The server links to it on its own, with no open port |
 | `NYX_RELAY_SECRET` | unset | The Worker's `RELAY_SECRET`, 32 characters or more. Required with `NYX_RELAY_URL` |
 | `NYX_RELAY_KEY` | unset | The relay key, 64 hex characters from `openssl rand -hex 32`. Cloudflare never gets it. Required with `NYX_RELAY_URL` |

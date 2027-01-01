@@ -311,7 +311,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, _ *call) (any, er
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *call) (any, error) {
-	var b struct{ Email, Password string }
+	var b struct{ Email, Password, Code string }
 	if err := body(r, &b); err != nil {
 		return nil, err
 	}
@@ -325,6 +325,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *call) (any, er
 			s.audit(r.Context(), b.Email, "web", "login failed", "", "")
 		}
 		return nil, refuse(http.StatusUnauthorized, "invalid email or password")
+	}
+	if err := s.checkCode(r.Context(), str(u, "id"), b.Code); err != nil {
+		return nil, err
 	}
 	s.limiter.succeeded(b.Email)
 	s.audit(r.Context(), b.Email, "web", "login", "", "password")

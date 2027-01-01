@@ -1,4 +1,4 @@
-import { KeyIcon, TrashIcon } from "@heroicons/react/24/outline"
+import { KeyIcon, LockOpenIcon, TrashIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
 import { ask, Button, Empty, ErrorNote, IconButton, Input, Modal, Panel, Select, Table, Td } from "./components"
 import { api, fmt, useApi } from "./lib"
@@ -17,6 +17,9 @@ export function PeopleSettings() {
   const remove = async (a: any) => {
     if (await ask(t("Delete the account {email}? Its sessions, passkeys and API tokens stop working.", { email: a.email }), { action: "Delete", danger: true })) run(() => api(`/api/accounts/${a.id}`, { method: "DELETE" }))
   }
+  const stopCode = async (a: any) => {
+    if (await ask(t("Let {email} sign in with the password alone? For someone who lost their phone: they can set a new code up afterwards.", { email: a.email }), { action: "Stop asking" })) run(() => api(`/api/accounts/${a.id}`, { method: "PATCH", body: { totp: false } }))
+  }
   return (
     <Panel title={t("Accounts")}>
       <div className="flex flex-col gap-4">
@@ -24,9 +27,10 @@ export function PeopleSettings() {
         <ul className="divide-y divide-line">
           {data?.map((a) => (
             <li key={a.id} className="grid grid-cols-[minmax(0,1fr)_12rem_auto] items-center gap-3 py-2 max-sm:grid-cols-[minmax(0,1fr)_auto]">
-              <span className="truncate">{a.email}{a.me && <span className="text-fg3"> · {t("you")}</span>}</span>
+              <span className="truncate">{a.email}{a.me && <span className="text-fg3"> · {t("you")}</span>}{a.totp && <span className="text-fg3"> · {t("code at sign-in")}</span>}</span>
               {a.me ? <span className="text-fg2">{t("Administrator")}</span> : <Select label="Role" value={a.role} options={ROLES} onChange={(e) => run(() => api(`/api/accounts/${a.id}`, { method: "PATCH", body: { role: e.target.value } }))} />}
               {!a.me && <span className="flex">
+                {a.totp && <IconButton label={t("Stop asking {email} for a code", { email: a.email })} icon={LockOpenIcon} onClick={() => stopCode(a)} />}
                 <IconButton label={t("Set a new password for {email}", { email: a.email })} icon={KeyIcon} onClick={() => setReset({ ...a, password: "" })} />
                 <IconButton label={t("Delete {email}", { email: a.email })} icon={TrashIcon} onClick={() => remove(a)} />
               </span>}
@@ -55,6 +59,7 @@ export function PeopleSettings() {
 
 const ACTIONS: Record<string, string> = {
   "login": "Signed in", "login failed": "Sign-in refused", "POST /api/auth/password": "Changed their password",
+  "POST /api/auth/totp/confirm": "Turned codes on at sign-in", "POST /api/auth/totp/off": "Turned codes off at sign-in",
   "POST /api/auth/passkey/register/finish": "Added a passkey", "DELETE /api/auth/passkeys/{id}": "Deleted a passkey",
   "POST /api/hosts/{id}/command": "Sent a command", "POST /api/hosts/update-all": "Updated every host", "POST /api/system/update": "Updated this server",
   "POST /api/tokens": "Created an API token", "DELETE /api/tokens/{id}": "Revoked an API token",

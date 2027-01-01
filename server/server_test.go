@@ -130,8 +130,21 @@ func TestServer(t *testing.T) {
 	}
 
 	// An account that only reads.
-	owner.want(200, "POST", "/api/accounts", row{"email": "guest@nyx.lan", "password": "guest password", "role": "viewer"})
+	guestRow := owner.want(200, "POST", "/api/accounts", row{"email": "guest@nyx.lan", "password": "guest password", "role": "viewer"}).(row)
 	guest := &client{t: t, s: s.mux}
+	guest.want(200, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password"})
+	// One that asks for a code too, as a server in Rust saved it.
+	factor := row{"secret": "3132333435363738393031323334353637383930", "step": 0, "recovery": []string{sha256Hex("ab12cd34ef")}}
+	if _, err := s.db.update(t.Context(), "users", str(guestRow, "id"), row{"totp": factor}); err != nil {
+		t.Fatal(err)
+	}
+	nobody.want(428, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password"})
+	nobody.want(401, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password", "code": "zzzzzz"})
+	guest.want(200, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password", "code": "AB12C-D34EF"})
+	nobody.want(401, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password", "code": "ab12cd34ef"})
+	if _, err := s.db.update(t.Context(), "users", str(guestRow, "id"), row{"totp": nil}); err != nil {
+		t.Fatal(err)
+	}
 	guest.want(200, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password"})
 	guest.want(200, "GET", "/api/c/hardware", nil)
 	for _, q := range [][2]string{{"POST", "/api/c/hardware"}, {"DELETE", path}, {"GET", "/api/c/notif_channels"}, {"GET", "/api/c/mcp_tokens"}, {"GET", "/api/accounts"}, {"GET", "/api/tokens"}, {"GET", "/api/audit"}} {
@@ -272,6 +285,15 @@ func TestFlowsAreBoundedAndGoOnce(t *testing.T) {
 	}
 	if _, ok := f.take(id); ok {
 		t.Error("taken twice")
+	}
+}
+
+// The vectors of RFC 6238, appendix B.
+func TestCodes(t *testing.T) {
+	for now, want := range map[int64]string{59: "287082", 1111111109: "081804", 20000000000: "353130"} {
+		if got := totpCode([]byte("12345678901234567890"), now/codePeriod); got != want {
+			t.Error(now, got, want)
+		}
 	}
 }
 

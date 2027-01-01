@@ -3,7 +3,7 @@ import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
 import { ask, Button, Check, Copy, ErrorNote, Input, Mono, Panel, Status } from "../ui/components"
 import { api, fmt, useApi } from "../ui/lib"
-import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
+import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, CodeSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { NextDnsSettings } from "../ui/nextdns"
 import { SharesSettings } from "./records"
 import { t } from "../ui/i18n"
@@ -147,7 +147,7 @@ export function Settings() {
         <Sync />
       </> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <NotificationSettings /> },
-      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><PeopleSettings /><McpSettings /><ApiTokenSettings /><SharesSettings /><AuditLog /></> },
+      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><CodeSettings /><PeopleSettings /><McpSettings /><ApiTokenSettings /><SharesSettings /><AuditLog /></> },
       { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <><BackupSettings /><Mirror /></> },
       { id: "data", label: "Data", icon: CircleStackIcon, description: "Get your data out, and keep it safe.", body: <Data /> },
       { id: "updates", label: "Updates", icon: ArrowPathIcon, description: "The version of this server.", body: <SystemUpdates /> },

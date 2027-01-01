@@ -7,10 +7,16 @@ enum NyxAPIError: LocalizedError {
     case network(String)
     case decoding(String)
 
+    var asksCode: Bool {
+        if case .http(428, _) = self { return true }
+        return false
+    }
+
     var errorDescription: String? {
         switch self {
         case .badURL: return "Adresse invalide. Exemple : http://192.168.1.10:8081"
         case .unauthorized: return String(localized: "Session expirée. Reconnectez-vous.")
+        case .http(428, _): return String(localized: "Saisissez le code de votre application d'authentification.")
         case let .http(code, message): return message.isEmpty ? String(localized: "Erreur HTTP \(code)") : message
         case let .network(message): return message
         case .decoding: return String(localized: "Réponse inattendue du serveur. Vérifiez que l'adresse est celle d'un monitoring ou d'un manager Nyx à jour.")
@@ -110,8 +116,10 @@ struct NyxClient {
         try await get("/api/auth/status")
     }
 
-    func login(email: String, password: String) async throws -> AuthStatus {
-        let body = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])
+    /// `code`: of the authenticator app, for an account that asks for one. Without it, the
+    /// server answers 428.
+    func login(email: String, password: String, code: String = "") async throws -> AuthStatus {
+        let body = try JSONSerialization.data(withJSONObject: ["email": email, "password": password, "code": code])
         _ = try await perform(try prepare("/api/auth/login", method: "POST", body: body))
         return try await status()
     }

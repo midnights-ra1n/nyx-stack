@@ -12,7 +12,7 @@ and are rebuilt from agents and rollups after a restart.
 
 | Collection | Purpose | Kept |
 | --- | --- | --- |
-| `users` | Accounts (PocketBase built-in), with their `role`: `viewer`, or anything else for an administrator | Always |
+| `users` | Accounts (PocketBase built-in), with their `role`: `viewer`, or anything else for an administrator, and `totp`, the [code at sign-in](security.md#code-at-sign-in): sealed secret, last code used, hashed recovery codes | Always |
 | `audit` | The [audit log](security.md#audit-log): `who`, `via` (`web` or `token`), `action`, `target`, `detail` | 180 days |
 | `settings` | Key and JSON value: thresholds, integrations, update channel, link token hash, map places, and the monitor's daily `history` snapshot | Always |
 | `passkeys` | WebAuthn credentials per user | Until removed |

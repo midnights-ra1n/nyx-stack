@@ -44,6 +44,50 @@ export function PasskeySettings() {
   )
 }
 
+/** A code after the password, for who has no HTTPS hence no passkey, or wants both. */
+export function CodeSettings() {
+  const { data, reload } = useApi("/api/auth/totp", { poll: false })
+  const [setup, setSetup] = useState<{ secret: string; svg: string }>()
+  const [code, setCode] = useState("")
+  const [codes, setCodes] = useState<string[]>()
+  const [password, setPassword] = useState("")
+  const [error, setError] = useState("")
+  const run = async (f: () => Promise<unknown>) => { setError(""); try { await f() } catch (e) { setError((e as Error).message) } }
+  const start = () => run(async () => { setCodes(undefined); setSetup(await api("/api/auth/totp/start", { method: "POST" })) })
+  const confirm = () => run(async () => { setCodes((await api("/api/auth/totp/confirm", { body: { code } })).codes); setSetup(undefined); setCode(""); reload() })
+  const off = () => run(async () => { await api("/api/auth/totp/off", { body: { password } }); setPassword(""); setCodes(undefined); reload() })
+  if (!data) return null
+  return (
+    <Panel title={t("Code at sign-in")} badge={<Status level={data.on ? "ok" : "off"} label={data.on ? "On" : "Off"} />}>
+      <div className="flex flex-col gap-4">
+        <p className="text-fg2">{t("After the password, Nyx asks for the six digits of an authenticator app such as Aegis, 2FAS or Bitwarden. A passkey signs in without one, and API tokens are not concerned.")}</p>
+        {codes && (
+          <div className="flex flex-col gap-2">
+            <p className="text-warn">{t("Keep these recovery codes somewhere safe: each one signs in once without the phone, and they are not shown again.")}</p>
+            <Copy text={codes.join("\n")} />
+          </div>
+        )}
+        {data.on ? (
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); off() }}>
+            {!codes && <p className="text-[13px] text-fg3">{t("Recovery codes left: {n}", { n: data.recovery })}</p>}
+            <Input label="Current password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <div><Button type="submit">{t("Stop asking for a code")}</Button></div>
+          </form>
+        ) : setup ? (
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); confirm() }}>
+            <p className="text-fg2">{t("Scan this with the app, or type the key in it. Then enter the code it shows.")}</p>
+            <img className="size-52 rounded-box" alt={t("QR code of the key")} src={`data:image/svg+xml,${encodeURIComponent(setup.svg)}`} />
+            <Copy text={setup.secret} />
+            <Input label="Code" autoComplete="one-time-code" inputMode="numeric" required value={code} onChange={(e) => setCode(e.target.value)} />
+            <div><Button variant="primary" type="submit">{t("Turn on")}</Button></div>
+          </form>
+        ) : <div><Button onClick={start}>{t("Set up a code")}</Button></div>}
+        <ErrorNote>{error}</ErrorNote>
+      </div>
+    </Panel>
+  )
+}
+
 export function McpSettings() {
   const { data: status } = useApi("/api/auth/status", { poll: false })
   const tokens = useApi("/api/c/mcp_tokens?sort=name", { poll: false })
@@ -407,7 +451,7 @@ export interface SettingsSection { id: string; label: string; icon: Icon; descri
 
 /** A read-only account has its own look, password and passkeys to set; the rest would be refused. */
 const viewerSections = (sections: SettingsSection[]): SettingsSection[] => sections.filter((s) => s.id === "general" || s.id === "security")
-  .map((s) => (s.id === "general" ? { ...s, description: "This server, and its look on this device.", body: <><AboutPanel /><AppearanceSettings /></> } : { ...s, description: "Your account is read only.", body: <><AccountSettings /><PasskeySettings /></> }))
+  .map((s) => (s.id === "general" ? { ...s, description: "This server, and its look on this device.", body: <><AboutPanel /><AppearanceSettings /></> } : { ...s, description: "Your account is read only.", body: <><AccountSettings /><PasskeySettings /><CodeSettings /></> }))
 
 /** One section at a time. The address keeps it, so a reload or a link lands on the same one. */
 export function SettingsPage({ sections: all }: { sections: SettingsSection[] }) {

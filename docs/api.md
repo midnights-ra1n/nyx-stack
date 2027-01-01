@@ -57,19 +57,23 @@ use a token from a server, a script or an app.
 | GET | `/api/health` | Public | Liveness |
 | GET | `/api/auth/status` | Public | Session state, signed-in email and `role` (`admin` or `viewer`), whether HTTPS, passkeys and a shared database are on |
 | POST | `/api/auth/setup` | Public | Create the first account, once: `{"email", "password", "backup"?}`, where `backup` is a file from `/api/backup` to restore first |
-| POST | `/api/auth/login` | Public | Sign in, rate limited |
+| POST | `/api/auth/login` | Public | Sign in, rate limited: `{"email", "password", "code"?}`. Answers 428 when the password is right and the account asks for a [code](security.md#code-at-sign-in) |
 | POST | `/api/auth/logout` | Session | Sign out |
 | POST | `/api/auth/password` | Browser | Change the password: `{"current", "password"}`, rate limited |
 | POST | `/api/auth/passkey/login/start`, `/finish` | Public | Passkey sign-in |
 | POST | `/api/auth/passkey/register/start`, `/finish` | Browser | Add a passkey |
+| GET | `/api/auth/totp` | Browser | Your code at sign-in: `on`, and the number of `recovery` codes left |
+| POST | `/api/auth/totp/start` | Browser | A new key: `secret`, and `svg`, its QR code. Nothing changes until it is confirmed |
+| POST | `/api/auth/totp/confirm` | Browser | Turn it on with a first `{"code"}`. Returns the recovery `codes`, shown this once |
+| POST | `/api/auth/totp/off` | Browser | Turn it off: `{"password"}`, rate limited |
 | GET | `/api/auth/passkeys` | Browser | List passkeys |
 | DELETE | `/api/auth/passkeys/{id}` | Browser | Remove a passkey |
 | GET | `/api/tokens` | Browser | Your API tokens: `id`, `name`, `hint` (first and last characters), `scope`, `expires`, `last_used`, `created` |
 | POST | `/api/tokens` | Browser | Create one: `{"name", "scope": "read"\|"write", "days"}`, `days` from 1 to 3650, or 0 for never. Returns it with `token`, shown this once |
 | DELETE | `/api/tokens/{id}` | Browser | Revoke a token |
-| GET | `/api/accounts` | Browser | The accounts: `id`, `email`, `role`, and `me` for yours |
+| GET | `/api/accounts` | Browser | The accounts: `id`, `email`, `role`, `totp` when it asks for a code, and `me` for yours |
 | POST | `/api/accounts` | Browser | Add one: `{"email", "password", "role": "admin"\|"viewer"}`, 10 characters at least for the password |
-| PATCH | `/api/accounts/{id}` | Browser | Change the `role` or set a new `password` for someone else. Refused on your own account |
+| PATCH | `/api/accounts/{id}` | Browser | Change the `role`, set a new `password` or stop asking for a code (`"totp": false`) for someone else. Refused on your own account |
 | DELETE | `/api/accounts/{id}` | Browser | Remove an account, its passkeys and its API tokens. Refused on your own |
 | GET | `/api/audit?page=` | Browser | The [audit log](security.md#audit-log), newest first, 100 per page: `{"items": [{"id", "created", "who", "via", "action", "target", "detail"}], "totalItems"}`. `via` is `web` or `token`, `action` the method and route |
 | GET | `/api/openapi.json` | Public | This API in OpenAPI 3.1 |

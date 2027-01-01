@@ -6,6 +6,7 @@
 
 pub mod prom;
 pub mod relay;
+pub mod totp;
 pub mod ups;
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -796,7 +797,7 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex(s: &str) -> Option<Vec<u8>> {
+pub fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || !s.is_ascii() {
         return None;
     }

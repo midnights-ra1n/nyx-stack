@@ -10,6 +10,7 @@ struct ConnectCard: View {
     @State private var address = ""
     @State private var email = ""
     @State private var password = ""
+    @State private var code = ""
 
     private var expired: Bool { store.signedOut.contains(role) }
     private var found: Bool { !address.isEmpty && store.suggested[role] == address }
@@ -37,6 +38,10 @@ struct ConnectCard: View {
                 LoginField(icon: "envelope.fill", placeholder: "vous@homelab.local", text: $email, keyboard: .email)
                 LoginField(icon: "lock.fill", placeholder: String(localized: "Mot de passe"), text: $password, secure: true)
                     .onSubmit(submit)
+                if store.codeAsked {
+                    LoginField(icon: "key.fill", placeholder: String(localized: "Code à 6 chiffres"), text: $code)
+                        .onSubmit(submit)
+                }
                 if let error = store.linkError {
                     ErrorNote(text: error)
                 }
@@ -64,6 +69,6 @@ struct ConnectCard: View {
     }
 
     private func submit() {
-        Task { await store.link(role, address: address, email: email, password: password) }
+        Task { await store.link(role, address: address, email: email, password: password, code: code) }
     }
 }

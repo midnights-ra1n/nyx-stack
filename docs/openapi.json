@@ -143,7 +143,7 @@
           "Both servers"
         ],
         "summary": "Sign in, rate limited",
-        "description": "Sign in, rate limited\n\nAccess: Public.",
+        "description": "Sign in, rate limited: {\"email\", \"password\", \"code\"?}. Answers 428 when the password is right and the account asks for a code\n\nAccess: Public.",
         "security": [],
         "requestBody": {
           "required": false,
@@ -355,6 +355,136 @@
         }
       }
     },
+    "/api/auth/totp": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Your code at sign-in",
+        "description": "Your code at sign-in: on, and the number of recovery codes left\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/totp/start": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "A new key",
+        "description": "A new key: secret, and svg, its QR code. Nothing changes until it is confirmed\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/totp/confirm": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Turn it on with a first {\"code\"}. Returns the recovery codes, shown this once",
+        "description": "Turn it on with a first {\"code\"}. Returns the recovery codes, shown this once\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/totp/off": {
+      "post": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "Turn it off",
+        "description": "Turn it off: {\"password\"}, rate limited\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/auth/passkeys": {
       "get": {
         "tags": [
@@ -514,7 +644,7 @@
           "Both servers"
         ],
         "summary": "The accounts",
-        "description": "The accounts: id, email, role, and me for yours\n\nAccess: Browser.",
+        "description": "The accounts: id, email, role, totp when it asks for a code, and me for yours\n\nAccess: Browser.",
         "security": [
           {
             "session": []
@@ -571,8 +701,8 @@
         "tags": [
           "Both servers"
         ],
-        "summary": "Change the role or set a new password for someone else",
-        "description": "Change the role or set a new password for someone else. Refused on your own account\n\nAccess: Browser.",
+        "summary": "Change the role, set a new password or stop asking for a code (\"totp\": false) for someone else",
+        "description": "Change the role, set a new password or stop asking for a code (\"totp\": false) for someone else. Refused on your own account\n\nAccess: Browser.",
         "parameters": [
           {
             "name": "id",

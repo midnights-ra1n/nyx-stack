@@ -2,7 +2,7 @@ import { ArrowPathIcon, Cog6ToothIcon, EllipsisHorizontalIcon, LanguageIcon, Mag
 import { createRoot } from "react-dom/client"
 import { type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Button, Dialogs, Dropdown, ErrorNote, type Icon, Input, Tabs } from "./components"
-import { api, AUTH_LOST, markUrl, REFRESH, setRefresh, useApi, useOnline, useRefresh, useStored } from "./lib"
+import { api, ApiError, AUTH_LOST, markUrl, REFRESH, setRefresh, useApi, useOnline, useRefresh, useStored } from "./lib"
 import { isKey } from "./envelope"
 import { lang, LANGS, setLang, t } from "./i18n"
 import { arrange, loadLook, phoneTabs, startLook, useLook } from "./look"
@@ -322,12 +322,15 @@ function Gate({ setup, passkeys, onDone, name }: { setup: boolean; passkeys: boo
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [backup, setBackup] = useState<File>()
+  const [asked, setAsked] = useState(false)
+  const [code, setCode] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const run = async (f: () => Promise<unknown>) => {
     setError("")
     setBusy(true)
-    try { await f(); onDone() } catch (e) { setError((e as Error).message) }
+    // 428: the password is right, and the account asks for a code too.
+    try { await f(); onDone() } catch (e) { if (e instanceof ApiError && e.status === 428) setAsked(true); else setError((e as Error).message) }
     setBusy(false)
   }
   const create = async () => {
@@ -340,11 +343,12 @@ function Gate({ setup, passkeys, onDone, name }: { setup: boolean; passkeys: boo
   }
   return (
     <main className="flex min-h-full items-center justify-center p-5">
-      <form className="flex w-full max-w-sm flex-col gap-4 rounded-panel border border-line bg-surface p-6" onSubmit={(e) => { e.preventDefault(); run(setup ? create : () => api("/api/auth/login", { body: { email, password } })) }}>
+      <form className="flex w-full max-w-sm flex-col gap-4 rounded-panel border border-line bg-surface p-6" onSubmit={(e) => { e.preventDefault(); run(setup ? create : () => api("/api/auth/login", { body: { email, password, code } })) }}>
         <div className="flex items-center gap-3"><Logo /><h1 className="text-lg font-medium">{name}</h1></div>
         <p className="text-fg2">{t(setup ? "Create the administrator account." : "Sign in to continue.")}</p>
         <Input label="Email" type="email" autoComplete="username webauthn" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input label="Password" type="password" autoComplete={setup ? "new-password" : "current-password"} required minLength={setup ? 10 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} hint={setup ? "At least 10 characters." : undefined} />
+        {asked && <Input label="Code" autoComplete="one-time-code" autoFocus required value={code} onChange={(e) => setCode(e.target.value)} hint="Six digits from your authenticator app, or a recovery code." />}
         {setup && <Input label="Restore from a backup (optional)" type="file" accept=".json,application/json" onChange={(e) => setBackup(e.target.files?.[0])} hint="Hosts, agents, probes and integrations come back as they were. Keep the same public URL so agents and passkeys reconnect." />}
         <ErrorNote>{error}</ErrorNote>
         <Button variant="primary" type="submit" disabled={busy}>{t(setup ? (busy && backup ? "Restoring…" : backup ? "Create account and restore" : "Create account") : "Sign in")}</Button>

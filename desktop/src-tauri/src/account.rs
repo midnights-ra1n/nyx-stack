@@ -19,7 +19,7 @@
 use crate::chrome::PAGE;
 use crate::{i18n, Shared};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use tauri::webview::Cookie;
 use tauri::{AppHandle, Manager, Url};
@@ -31,6 +31,7 @@ static SERVICE: OnceLock<String> = OnceLock::new();
 pub fn init(app: &AppHandle) {
     let _ = SERVICE.set(app.config().identifier.clone());
 }
+const CODE: &str = "This account asks for a code: save one without, such as a read-only account.";
 /// The one keychain item: every account, keyed by server origin.
 const ITEM: &str = "accounts";
 
@@ -54,8 +55,8 @@ enum Store {
 }
 
 static STORE: Mutex<Store> = Mutex::new(Store::Unread);
-/// Origins whose saved password the server refused.
-static REFUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// Origins whose saved account the server refused, and why.
+static REFUSED: Mutex<Option<HashMap<String, Problem>>> = Mutex::new(None);
 /// Each server's session cookie name, learnt at sign-in. Servers on one host share its cookies
 /// (cookies ignore the port), so only this name says the session is this server's.
 static NAMES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
@@ -76,6 +77,8 @@ pub enum Problem {
     NoAccount,
     /// The server refused the saved password.
     Refused,
+    /// The server wants a code after the password.
+    Code,
     /// The settings name an account the keychain no longer holds (removed by hand, another computer).
     Missing,
     /// The keychain did not give it: an English message, with `{e}` for the detail.
@@ -86,7 +89,7 @@ impl Problem {
     pub fn code(&self) -> &'static str {
         match self {
             Problem::NoAccount => "no_account",
-            Problem::Refused => "refused",
+            Problem::Refused | Problem::Code => "refused",
             Problem::Missing => "missing",
             Problem::Keychain(..) => "keychain",
         }
@@ -96,6 +99,7 @@ impl Problem {
         match self {
             Problem::NoAccount => i18n::t(lang, "No account saved.").into(),
             Problem::Refused => i18n::t(lang, "The saved password is refused: update it in the settings.").into(),
+            Problem::Code => i18n::t(lang, CODE).into(),
             Problem::Missing => i18n::t(lang, "The password is no longer in the keychain: enter it again in the settings.").into(),
             Problem::Keychain(text, e) => i18n::t(lang, text).replace("{e}", e),
         }
@@ -192,7 +196,7 @@ pub fn save(base: &str, email: &str, password: &str) -> Result<(), Problem> {
     change(|a| {
         a.insert(key.clone(), Secret { email: email.into(), password: password.into() });
     })?;
-    lock(&REFUSED).get_or_insert_with(HashSet::new).remove(&key);
+    lock(&REFUSED).get_or_insert_with(HashMap::new).remove(&key);
     Ok(())
 }
 
@@ -211,6 +215,7 @@ pub fn login(agent: &ureq::Agent, base: &str, email: &str, password: &str) -> Re
     let res = match agent.post(format!("{base}/api/auth/login")).header("Accept", "application/json").send_json(&body) {
         Ok(res) => res,
         Err(ureq::Error::StatusCode(401)) => return Err(LoginError::Refused),
+        Err(ureq::Error::StatusCode(428)) => return Err(LoginError::Code),
         Err(ureq::Error::StatusCode(429)) => return Err(LoginError::TooMany),
         Err(ureq::Error::StatusCode(code)) => return Err(LoginError::Other(format!("HTTP {code}"))),
         Err(e) => return Err(LoginError::Unreachable(e.to_string())),
@@ -229,6 +234,8 @@ pub fn login(agent: &ureq::Agent, base: &str, email: &str, password: &str) -> Re
 
 pub enum LoginError {
     Refused,
+    /// The account asks for the code of an authenticator app, which only a person can give.
+    Code,
     TooMany,
     Unreachable(String),
     Other(String),
@@ -238,6 +245,7 @@ impl LoginError {
     pub fn say(&self, lang: &str) -> String {
         match self {
             LoginError::Refused => i18n::t(lang, "Wrong email or password.").into(),
+            LoginError::Code => i18n::t(lang, CODE).into(),
             LoginError::TooMany => i18n::t(lang, "Too many attempts: wait a minute.").into(),
             LoginError::Unreachable(e) => i18n::t(lang, "The server does not answer: {e}").replace("{e}", e),
             LoginError::Other(e) => e.clone(),
@@ -294,8 +302,8 @@ pub fn named(app: &AppHandle, base: &str) -> bool {
 /// Signs in with the saved account and hands the session to the window. Off the main thread.
 pub fn sign_in(app: &AppHandle, agent: &ureq::Agent, base: &str) -> Result<String, Fail> {
     let key = origin(base);
-    if lock(&REFUSED).as_ref().is_some_and(|r| r.contains(&key)) {
-        return Err(Fail::Account(Problem::Refused));
+    if let Some(p) = lock(&REFUSED).as_ref().and_then(|r| r.get(&key)) {
+        return Err(Fail::Account(p.clone()));
     }
     let secret = with_accounts(|a| a.get(&key).cloned()).map_err(Fail::Account)?;
     let Some(secret) = secret else {
@@ -303,9 +311,10 @@ pub fn sign_in(app: &AppHandle, agent: &ureq::Agent, base: &str) -> Result<Strin
     };
     match login(agent, base, &secret.email, &secret.password) {
         Ok(cookie) => Ok(adopt(app, base, cookie)),
-        Err(LoginError::Refused) => {
-            lock(&REFUSED).get_or_insert_with(HashSet::new).insert(key);
-            Err(Fail::Account(Problem::Refused))
+        Err(e @ (LoginError::Refused | LoginError::Code)) => {
+            let p = if matches!(e, LoginError::Code) { Problem::Code } else { Problem::Refused };
+            lock(&REFUSED).get_or_insert_with(HashMap::new).insert(key, p.clone());
+            Err(Fail::Account(p))
         }
         Err(LoginError::Unreachable(e)) => Err(Fail::Offline(e)),
         Err(e) => Err(Fail::Other(e.say("en"))),

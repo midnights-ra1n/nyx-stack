@@ -22,7 +22,7 @@ const PAGE: &str = "100";
 /// Routes that take a body but change nothing anyone would look for later.
 const QUIET: &[&str] = &[
     "/api/notify/preview", "/api/notify/translate", "/api/pages/preview", "/api/probes/reload", "/api/pipelines/refresh",
-    "/api/ipam/simulate", "/api/system/check", "/api/proxmox/test", "/api/dns/check", "/api/costs/cre", "/api/auth/passkey/register/start",
+    "/api/ipam/simulate", "/api/system/check", "/api/proxmox/test", "/api/dns/check", "/api/costs/cre", "/api/auth/passkey/register/start", "/api/auth/totp/start",
 ];
 
 #[derive(Default, Clone)]

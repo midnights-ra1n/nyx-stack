@@ -20,6 +20,7 @@ pub mod proxmox;
 pub mod relay;
 pub mod system;
 pub mod tokens;
+pub mod totp;
 pub mod vault;
 pub mod web;
 
@@ -84,6 +85,7 @@ pub struct Core {
     pub crud: &'static [crud::Spec],
     pub webauthn: Option<webauthn_rs::Webauthn>,
     pub passkey_flows: Mutex<auth::PasskeyFlows>,
+    pub totp: Mutex<totp::Setups>,
     pub limiter: Mutex<auth::Limiter>,
     pub accounts: Mutex<auth::Accounts>,
     /// Stops the server so that its supervisor starts it again, as after a restore.
@@ -114,7 +116,7 @@ impl Core {
             }
         };
         let webauthn = auth::build_webauthn(&env.public_url);
-        Ok(Arc::new(Self {
+        let core = Arc::new(Self {
             pb,
             db,
             shared,
@@ -123,10 +125,13 @@ impl Core {
             crud,
             webauthn,
             passkey_flows: Mutex::default(),
+            totp: Mutex::default(),
             limiter: Mutex::default(),
             accounts: Mutex::default(),
             restart: tokio::sync::Notify::new(),
-        }))
+        });
+        totp::reset(&core).await?;
+        Ok(core)
     }
 
     /// Stops the embedded database, if any. The last thing a server does.

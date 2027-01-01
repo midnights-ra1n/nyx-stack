@@ -1,6 +1,6 @@
 //! Accounts and their roles, dashboard sessions (stateless signed cookie) and passkeys.
 
-use crate::{audit, random_hex, ApiError, ApiResult, Core};
+use crate::{audit, random_hex, totp, ApiError, ApiResult, Core};
 use axum::{
     body::to_bytes,
     extract::{FromRequestParts, Path, Request, State},
@@ -74,7 +74,7 @@ const SESSIONS_SINCE: &str = "sessions_since";
 
 /// Signs an account out everywhere, for a new password. Entries older than a session can last
 /// no longer matter.
-async fn end_sessions(core: &Core, uid: &str) -> anyhow::Result<()> {
+pub(crate) async fn end_sessions(core: &Core, uid: &str) -> anyhow::Result<()> {
     let now = now();
     let mut all = core.pb.setting(SESSIONS_SINCE).await?.and_then(|v| v.as_object().cloned()).unwrap_or_default();
     all.retain(|_, t| t.as_u64().is_some_and(|t| t + SESSION_S > now));
@@ -217,7 +217,7 @@ pub async fn inject(State(core): State<Arc<Core>>, mut req: Request, next: Next)
 
 /// `Secure` follows the page the browser is on, not the public URL: a browser silently drops a
 /// `Secure` cookie on plain HTTP, which sent people opening `http://IP:port` back to the sign-in page.
-fn session_cookie(core: &Core, headers: &HeaderMap, uid: &str) -> String {
+pub(crate) fn session_cookie(core: &Core, headers: &HeaderMap, uid: &str) -> String {
     let https = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()).map_or(core.https_enabled(), |o| o.starts_with("https://"));
     let secure = if https { "; Secure" } else { "" };
     format!("{}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_S}{secure}", cookie_name(&core.secret), encode(&core.secret, uid, now() + SESSION_S))
@@ -235,7 +235,7 @@ pub struct Limiter(HashMap<String, (u32, Instant)>);
 impl Limiter {
     /// Counts an attempt before it is checked, so that many sent at once all count. False
     /// when there were too many.
-    fn attempt(&mut self, id: &str) -> bool {
+    pub(crate) fn attempt(&mut self, id: &str) -> bool {
         self.0.retain(|_, (_, t)| t.elapsed() < LOCKOUT);
         let e = self.0.entry(id.to_lowercase()).or_insert((0, Instant::now()));
         if e.0 >= MAX_FAILS {
@@ -244,8 +244,14 @@ impl Limiter {
         *e = (e.0 + 1, Instant::now());
         true
     }
-    fn succeeded(&mut self, id: &str) {
+    pub(crate) fn succeeded(&mut self, id: &str) {
         self.0.remove(&id.to_lowercase());
+    }
+    /// Takes back one attempt, and no more: the others still count.
+    fn undo(&mut self, id: &str) {
+        if let Some(e) = self.0.get_mut(&id.to_lowercase()) {
+            e.0 = e.0.saturating_sub(1);
+        }
     }
 }
 
@@ -253,6 +259,9 @@ impl Limiter {
 struct Credentials {
     email: String,
     password: String,
+    /// Of the authenticator app, or a recovery code, for an account that asks for one.
+    #[serde(default)]
+    code: String,
 }
 
 async fn has_users(core: &Core) -> anyhow::Result<bool> {
@@ -319,6 +328,14 @@ async fn login(State(core): State<Arc<Core>>, headers: HeaderMap, Json(c): Json<
     }
     match core.pb.user_login(&c.email, &c.password).await {
         Ok(user) => {
+            if let Err(e) = totp::pass(&core, user["id"].as_str().unwrap_or_default(), &c.code).await {
+                match e.0 {
+                    // An app that signs in on its own and knows no code must not lock its owner out.
+                    StatusCode::PRECONDITION_REQUIRED => core.limiter.lock().unwrap().undo(&c.email),
+                    _ => audit::write(&core, &c.email, "web", "login failed", "", "code").await,
+                }
+                return Err(e);
+            }
             core.limiter.lock().unwrap().succeeded(&c.email);
             audit::write(&core, &c.email, "web", "login", "", "password").await;
             Ok(logged_in(&core, &headers, &user))
@@ -366,7 +383,7 @@ async fn change_password(session: Me, State(core): State<Arc<Core>>, headers: He
 
 async fn accounts(Person(uid): Person, State(core): State<Arc<Core>>) -> ApiResult<Json<Value>> {
     let rows = core.pb.list("users", "", "email").await?;
-    Ok(Json(json!(rows.iter().map(|u| json!({"id": u["id"], "email": u["email"], "role": if u["role"] == "viewer" { "viewer" } else { "admin" }, "created": u["created"], "me": u["id"] == uid})).collect::<Vec<_>>())))
+    Ok(Json(json!(rows.iter().map(|u| json!({"id": u["id"], "email": u["email"], "role": if u["role"] == "viewer" { "viewer" } else { "admin" }, "created": u["created"], "me": u["id"] == uid, "totp": totp::of(u).is_some()})).collect::<Vec<_>>())))
 }
 
 #[derive(Deserialize)]
@@ -395,6 +412,8 @@ struct AccountPatch {
     role: Option<String>,
     /// A new one, for someone who forgot theirs.
     password: Option<String>,
+    /// `false` stops asking a code, for someone who lost their phone. Only they can turn it on.
+    totp: Option<bool>,
 }
 
 /// Never one's own: the last administrator could otherwise lock everyone out.
@@ -415,12 +434,15 @@ async fn update_account(Person(me): Person, State(core): State<Arc<Core>>, Path(
         body.insert("password".into(), p.as_str().into());
         body.insert("passwordConfirm".into(), p.as_str().into());
     }
+    if b.totp == Some(false) {
+        body.insert("totp".into(), Value::Null);
+    }
     let user = core.pb.update("users", &id, &Value::Object(body)).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
     core.accounts.lock().unwrap().0.remove(&id);
     if b.password.is_some() {
         end_sessions(&core, &id).await?;
     }
-    trail.note(user["email"].as_str().unwrap_or_default(), b.role.unwrap_or_else(|| "new password".into()));
+    trail.note(user["email"].as_str().unwrap_or_default(), b.role.unwrap_or_else(|| if b.password.is_some() { "new password" } else { "no code at sign-in" }.into()));
     Ok(Json(Value::Null))
 }
 
@@ -586,6 +608,7 @@ pub fn router() -> Router<Arc<Core>> {
         .route("/api/accounts", get(accounts).post(add_account))
         .route("/api/accounts/{id}", patch(update_account).delete(delete_account))
         .merge(crate::tokens::router())
+        .merge(totp::router())
         .merge(audit::router())
 }
 
@@ -631,7 +654,8 @@ mod tests {
         assert!((0..MAX_FAILS).all(|_| l.attempt("a@b")));
         assert!(!l.attempt("a@b") && !l.attempt("A@B") && l.attempt("c"));
         l.succeeded("A@b");
-        assert!(l.attempt("a@b"));
+        assert!((0..20).all(|_| { let ok = l.attempt("a@b"); l.undo("a@b"); ok }), "asking for the code costs nothing");
+        assert!((0..MAX_FAILS).all(|_| l.attempt("a@b")) && !l.attempt("a@b"));
     }
 
     #[test]

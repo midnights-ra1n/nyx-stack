@@ -2574,6 +2574,7 @@ dependencies = [
  "minijinja",
  "nyx-db",
  "nyx-proto",
+ "qrcode",
  "reqwest",
  "rust-embed",
  "rustls",

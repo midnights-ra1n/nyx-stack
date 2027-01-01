@@ -41,6 +41,8 @@ final class NyxStore {
     var linkError: String?
     var email: String?
     var needsSetup = false
+    /// The account asks for a code after its password: the sign-in cards show a field for it.
+    var codeAsked = false
     var isDemo = false
     var isBusy = false
     var isLoading = false
@@ -176,7 +178,7 @@ final class NyxStore {
 
     /// Signs in to the address typed, whichever server it is, then to the other one when it
     /// can be found and the same account opens it.
-    func signIn(server rawServer: String, email rawEmail: String, password: String) async {
+    func signIn(server rawServer: String, email rawEmail: String, password: String, code: String = "") async {
         errorMessage = nil
         let normalized = Self.normalize(rawServer)
         guard let client = NyxClient(normalized) else {
@@ -191,7 +193,8 @@ final class NyxStore {
         }
         let login = rawEmail.trimmingCharacters(in: .whitespaces)
         do {
-            let status = try await client.login(email: login, password: password)
+            let status = try await client.login(email: login, password: password, code: code)
+            codeAsked = false
             guard let role = await client.role() else {
                 errorMessage = String(localized: "Ce serveur répond mais n'est ni un monitoring ni un manager Nyx.")
                 return
@@ -205,6 +208,7 @@ final class NyxStore {
             phase = .ready
             await refresh()
         } catch {
+            if (error as? NyxAPIError)?.asksCode == true { codeAsked = true }
             errorMessage = error.localizedDescription
         }
     }
@@ -244,7 +248,7 @@ final class NyxStore {
     }
 
     /// The card of a missing server: its address, and the account when it is not the same.
-    func link(_ role: ServerRole, address raw: String, email rawEmail: String, password: String) async {
+    func link(_ role: ServerRole, address raw: String, email rawEmail: String, password: String, code: String = "") async {
         linkError = nil
         let url = Self.normalize(raw)
         guard let client = NyxClient(url) else {
@@ -263,8 +267,10 @@ final class NyxStore {
                 return
             }
             do {
-                _ = try await client.login(email: rawEmail.trimmingCharacters(in: .whitespaces), password: password)
+                _ = try await client.login(email: rawEmail.trimmingCharacters(in: .whitespaces), password: password, code: code)
+                codeAsked = false
             } catch {
+                if (error as? NyxAPIError)?.asksCode == true { codeAsked = true }
                 linkError = error.localizedDescription
                 return
             }

@@ -1120,6 +1120,26 @@
         }
       }
     },
+    "Code à 6 chiffres" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6-digit code"
+          }
+        }
+      }
+    },
+    "Saisissez le code de votre application d'authentification." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the code of your authenticator app."
+          }
+        }
+      }
+    },
     "Code source" : {
       "localizations" : {
         "en" : {

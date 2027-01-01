@@ -5,6 +5,7 @@ struct LoginView: View {
     @State private var server = ""
     @State private var email = ""
     @State private var password = ""
+    @State private var code = ""
 
     private var canSubmit: Bool {
         !server.trimmingCharacters(in: .whitespaces).isEmpty
@@ -35,6 +36,10 @@ struct LoginView: View {
                         LoginField(icon: "envelope.fill", placeholder: "vous@homelab.local", text: $email, keyboard: .email)
                         LoginField(icon: "lock.fill", placeholder: String(localized: "Mot de passe"), text: $password, secure: true)
                             .onSubmit(submit)
+                        if store.codeAsked {
+                            LoginField(icon: "key.fill", placeholder: String(localized: "Code à 6 chiffres"), text: $code)
+                                .onSubmit(submit)
+                        }
 
                         Text("Nyx reconnaît le serveur et retrouve l'autre s'il est relié ou sur le port voisin.")
                             .scaledFont(size: 11.5)
@@ -111,7 +116,7 @@ struct LoginView: View {
     private func submit() {
         guard canSubmit else { return }
         Task {
-            await store.signIn(server: server, email: email, password: password)
+            await store.signIn(server: server, email: email, password: password, code: code)
         }
     }
 }

@@ -92,6 +92,7 @@ const FR: &[(&str, &str)] = &[
     ("Keychain: {e}", "Trousseau : {e}"),
     ("No account saved.", "Aucun compte enregistré."),
     ("This layout is too large to save.", "Cette disposition est trop grande pour être enregistrée."),
+    ("This account asks for a code: save one without, such as a read-only account.", "Ce compte demande un code : enregistrez-en un sans code, par exemple un compte en lecture seule."),
     ("The saved password is refused: update it in the settings.", "Le mot de passe enregistré est refusé : mettez-le à jour dans les réglages."),
     ("The password is no longer in the keychain: enter it again in the settings.", "Le mot de passe n'est plus dans le trousseau : saisissez-le à nouveau dans les réglages."),
     ("Access to the keychain was refused.", "L'accès au trousseau a été refusé."),

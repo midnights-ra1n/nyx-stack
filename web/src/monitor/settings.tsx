@@ -4,7 +4,7 @@ import { useState } from "react"
 import { TrashIcon } from "@heroicons/react/24/outline"
 import { ask, Button, Check, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
 import { api, fmt, useApi } from "../ui/lib"
-import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
+import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, CodeSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { SnmpAccess } from "./pages"
 import { upsState } from "./hardware"
 import { NextDnsSettings } from "../ui/nextdns"
@@ -384,7 +384,7 @@ export function Settings() {
       </> },
       { id: "cluster", label: "Cluster (beta)", icon: ServerStackIcon, description: "Other monitors that check from other sites.", body: <Cluster /> },
       { id: "notifications", label: "Notifications", icon: BellIcon, description: "Channels say where a message goes, rules say what and when.", body: <Notifications /> },
-      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><PeopleSettings /><McpSettings /><ApiTokenSettings /><AuditLog /></> },
+      { id: "security", label: "Security", icon: ShieldCheckIcon, description: "Your account, and what can reach this server without it.", body: <><AccountSettings /><PasskeySettings /><CodeSettings /><PeopleSettings /><McpSettings /><ApiTokenSettings /><AuditLog /></> },
       { id: "backup", label: "Backup", icon: ArchiveBoxIcon, description: "Everything needed to rebuild this server elsewhere.", body: <BackupSettings /> },
       { id: "updates", label: "Updates", icon: ArrowPathIcon, description: "The version of this server and its agents.", body: <SystemUpdates agents /> },
     ]} />

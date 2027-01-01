@@ -128,7 +128,7 @@ fn to_folder(dir: &Path, role: &str, name: &str, bytes: &[u8], keep: usize) -> a
 }
 
 /// What S3 wants of a path or a query: everything escaped but the unreserved characters.
-fn escape(s: &str, slash: bool) -> String {
+pub(crate) fn escape(s: &str, slash: bool) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) || (slash && b == b'/') { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
