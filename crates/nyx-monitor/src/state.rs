@@ -962,6 +962,8 @@ pub struct OpenAlert {
     pub opened: String,
     /// Epoch seconds since when the value is back under the threshold of `severity`, 0 while over it.
     pub calm_since: std::cell::Cell<i64>,
+    /// Someone takes care of it.
+    pub acked: bool,
 }
 
 impl OpenAlert {
@@ -1138,7 +1140,7 @@ impl App {
             }
             if open {
                 let opened = Some(s("started_at")).filter(|t| !t.is_empty()).unwrap_or_else(|| s("created"));
-                alerts.insert(s("key"), OpenAlert { id: s("id"), severity: s("severity"), message: s("message"), opened, calm_since: Default::default() });
+                alerts.insert(s("key"), OpenAlert { id: s("id"), severity: s("severity"), message: s("message"), opened, calm_since: Default::default(), acked: epoch(&r["acked_at"]) > 0 });
             }
         }
         incidents.sort_by_key(|i: &Incident| i.start);
@@ -1210,7 +1212,12 @@ impl App {
             notify::emit(&self.core, kind, "ok", &format!("Back to normal: {msg}"), &detail, host).await;
         }
         for (w, existing) in changed {
-            let body = json!({"key": w.key, "type": w.kind, "severity": w.severity, "message": w.message, "detail": w.detail, "host": w.host, "open": true});
+            let mut body = json!({"key": w.key, "type": w.kind, "severity": w.severity, "message": w.message, "detail": w.detail, "host": w.host, "open": true});
+            // Worse than what someone agreed to look at: it is news for everyone again.
+            let acked = existing.is_some() && w.severity != "crit" && self.lock().alerts.get(&w.key).is_some_and(|a| a.acked);
+            if existing.is_some() && !acked {
+                (body["acked_at"], body["acked_by"], body["ack_note"]) = ("".into(), "".into(), "".into());
+            }
             let id = match existing {
                 Some(id) => pb.update("alerts", &id, &body).await?["id"].as_str().unwrap_or_default().to_string(),
                 None => pb.create("alerts", &body).await?["id"].as_str().unwrap_or_default().to_string(),
@@ -1218,7 +1225,7 @@ impl App {
             {
                 let mut st = self.lock();
                 st.open_incident(&w.key, w.severity, Utc::now().timestamp());
-                st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Utc::now()), calm_since: Default::default() });
+                st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Utc::now()), calm_since: Default::default(), acked });
             }
             notify::emit(&self.core, w.kind, w.severity, &w.message, &w.detail, &w.host).await;
         }
@@ -1990,7 +1997,7 @@ mod tests {
         let mut st = State::default();
         st.hosts.insert("pve".into(), Host { last_seen: 1000, ..Host::from_record(&json!({"id": "pve"})) });
         st.hosts.insert("vm".into(), Host { last_seen: 500, ..Host::from_record(&json!({"id": "vm", "parent": "pve"})) });
-        st.alerts.insert("offline:vm".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: String::new(), opened: String::new(), calm_since: Default::default() });
+        st.alerts.insert("offline:vm".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: String::new(), opened: String::new(), calm_since: Default::default(), acked: false });
         assert!(st.silent_hosts(5000).iter().all(|(_, w)| w.is_some()));
     }
 
@@ -2017,7 +2024,7 @@ mod tests {
         assert_eq!((got[1].0.as_str(), got[1].1, got[1].2.as_str()), ("host:h1:pool:tank", "crit", "pve-01: pool tank, DEGRADED"));
         assert_eq!((got[2].1, got[2].2.as_str(), got[2].3.as_str()), ("warn", "pve-01: UPS eaton runs on battery", "Battery at 80%, 20 min left."));
         // Open, the trend clears only once well past the limit; a full disk speaks for itself.
-        let open: HashMap<String, OpenAlert> = [("host:h1:diskfull".to_string(), OpenAlert { id: "a".into(), severity: "warn".into(), message: String::new(), opened: String::new(), calm_since: Default::default() })].into();
+        let open: HashMap<String, OpenAlert> = [("host:h1:diskfull".to_string(), OpenAlert { id: "a".into(), severity: "warn".into(), message: String::new(), opened: String::new(), calm_since: Default::default(), acked: false })].into();
         st.hosts.get_mut("h1").unwrap().full_days = Some(9.0);
         assert!(keys(&st, &open).iter().any(|k| k.0 == "host:h1:diskfull"));
         assert!(!keys(&st, &HashMap::new()).iter().any(|k| k.0 == "host:h1:diskfull"));
@@ -2154,7 +2161,7 @@ mod tests {
     #[test]
     fn an_alert_just_under_its_threshold_closes_after_five_minutes() {
         let mut st = state();
-        let open: HashMap<String, OpenAlert> = [("host:h1:swap".to_string(), OpenAlert { id: "a".into(), severity: "warn".into(), message: String::new(), opened: String::new(), calm_since: Default::default() })].into();
+        let open: HashMap<String, OpenAlert> = [("host:h1:swap".to_string(), OpenAlert { id: "a".into(), severity: "warn".into(), message: String::new(), opened: String::new(), calm_since: Default::default(), acked: false })].into();
         let th = Thresholds::global(Some(json!({"checks": ["swap"]})));
         let mut at = |swap: u64, t: i64| {
             st.apply("h1", Report { swap_used: swap, swap_total: 100, ..report(1.0, 1, 10) }, t);
@@ -2276,7 +2283,7 @@ mod tests {
         };
         for t in [0, 60, 120] { assert!(at(2.0, 80.0, t, &open).is_empty(), "three minutes are not over"); }
         assert_eq!(at(2.0, 80.0, 180, &open), [("warn", "pve-01: load over 5 min at 2 for 3 minutes".into(), "Warning from 1.5, critical from 4.".into())]);
-        open.insert("host:h1:load5".into(), OpenAlert { id: "a".into(), severity: "warn".into(), message: "kept".into(), opened: String::new(), calm_since: Default::default() });
+        open.insert("host:h1:load5".into(), OpenAlert { id: "a".into(), severity: "warn".into(), message: "kept".into(), opened: String::new(), calm_since: Default::default(), acked: false });
         assert_eq!(at(0.1, 80.0, 900, &open)[0].1, "kept", "a silence starts the average over: too soon to close");
         for t in [960, 1020] { at(0.1, 80.0, t, &open); }
         assert!(at(0.1, 80.0, 1400, &HashMap::new()).is_empty());

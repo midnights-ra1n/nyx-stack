@@ -997,7 +997,7 @@ mod tests {
         p.latency_ms = 12.0;
         p.message = "200 from internal.example.lan".into();
         st.probes.insert("p1".into(), p);
-        st.alerts.insert("a".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: "disk full on pve-secret".into(), opened: "2026-11-05".into(), calm_since: Default::default() });
+        st.alerts.insert("a".into(), OpenAlert { id: "a".into(), severity: "crit".into(), message: "disk full on pve-secret".into(), opened: "2026-11-05".into(), calm_since: Default::default(), acked: false });
         st
     }
 
@@ -1348,8 +1348,8 @@ mod tests {
 
         let now = Local::now();
         let mut st = fleet(now.timestamp());
-        st.alerts.insert("host:h1:disk:/".into(), OpenAlert { id: "b".into(), severity: "warn".into(), message: "disk".into(), opened: "2026-11-04".into(), calm_since: Default::default() });
-        st.alerts.insert("probe:p1:cert".into(), OpenAlert { id: "c".into(), severity: "warn".into(), message: "cert".into(), opened: "2026-11-03".into(), calm_since: Default::default() });
+        st.alerts.insert("host:h1:disk:/".into(), OpenAlert { id: "b".into(), severity: "warn".into(), message: "disk".into(), opened: "2026-11-04".into(), calm_since: Default::default(), acked: false });
+        st.alerts.insert("probe:p1:cert".into(), OpenAlert { id: "c".into(), severity: "warn".into(), message: "cert".into(), opened: "2026-11-03".into(), calm_since: Default::default(), acked: false });
         let speeds = set(&[("crit", "2"), ("type:disk", "0.5"), ("type:cert", "0.5"), ("probe:p1", "never")]);
         let cfg = Config { panels: vec![panel("alerts", &[], ""), panel("tiles", &[("host", "h1", ""), ("probe", "p1", "")], "")], speeds, ..Config::default() };
         let wall = build(&st, "wall", &cfg, now);

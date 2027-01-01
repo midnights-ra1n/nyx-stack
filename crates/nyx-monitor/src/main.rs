@@ -4,6 +4,7 @@
 //! rollup every five minutes. Only state *transitions* are written immediately.
 #![recursion_limit = "256"] // the host summary is one large json! literal
 
+mod alerts;
 mod api;
 mod apps;
 mod assistant;
@@ -77,6 +78,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/health", get(|| async { "ok" }))
         .merge(shared)
         .merge(api::router(app.clone()))
+        .merge(alerts::router(app.clone()))
         .merge(ingest::router(app.clone()))
         .merge(link::router(app.clone()))
         .merge(cluster::router(app.clone()))

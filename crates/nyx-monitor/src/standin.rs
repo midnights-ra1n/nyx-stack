@@ -373,6 +373,11 @@ async fn alert_back(app: &App, a: &Value) -> anyhow::Result<()> {
             let mut st = app.lock();
             st.alerts.remove(&key);
             st.end_incident(&key, end);
+        } else if open && epoch(&a["acked_at"]) > 0 {
+            pb.update("alerts", &mine, &json!({"acked_at": a["acked_at"], "acked_by": a["acked_by"], "ack_note": a["ack_note"]})).await?;
+            if let Some(m) = app.lock().alerts.get_mut(&key) {
+                m.acked = true;
+            }
         }
         return Ok(());
     }
@@ -386,7 +391,7 @@ async fn alert_back(app: &App, a: &Value) -> anyhow::Result<()> {
     let mut st = app.lock();
     st.incidents.push(Incident { key: key.clone(), severity: text("severity"), start, end: (!open).then_some(end) });
     if open {
-        st.alerts.insert(key, OpenAlert { id: id(&made).into(), severity: text("severity"), message: text("message"), opened: r["started_at"].as_str().unwrap_or_default().into(), calm_since: Default::default() });
+        st.alerts.insert(key, OpenAlert { id: id(&made).into(), severity: text("severity"), message: text("message"), opened: r["started_at"].as_str().unwrap_or_default().into(), calm_since: Default::default(), acked: epoch(&a["acked_at"]) > 0 });
     }
     Ok(())
 }
@@ -575,11 +580,12 @@ async fn adopt(app: &App) -> anyhow::Result<()> {
 }
 
 /// What the web interface changes on the primary, and the copy would put back.
-const FOLLOWED: [&str; 9] = ["/api/interface", "/api/c/", "/api/settings/", "/api/pages", "/api/hosts", "/api/mcp/tokens", "/api/link/token", "/api/metrics", "/api/integrations/power/token"];
+const FOLLOWED: [&str; 10] = ["/api/alerts/", "/api/interface", "/api/c/", "/api/settings/", "/api/pages", "/api/hosts", "/api/mcp/tokens", "/api/link/token", "/api/metrics", "/api/integrations/power/token"];
 
-/// Whether a change made here would be lost. Orders to hosts are for the monitor they report to.
+/// Whether a change made here would be lost. Orders to hosts are for the monitor they report to,
+/// and who takes care of an alert goes back with it.
 fn lost(path: &str, active: bool) -> bool {
-    let order = path.ends_with("/command") || path == "/api/hosts/update-all";
+    let order = path.ends_with("/command") || path == "/api/hosts/update-all" || path.starts_with("/api/alerts/");
     FOLLOWED.iter().any(|p| path.starts_with(p)) && !(order && active) && path != "/api/settings/updates" && path != "/api/pages/preview"
 }
 
@@ -647,6 +653,7 @@ mod tests {
     #[test]
     fn changes_go_to_the_primary_and_orders_to_who_hears_the_host() {
         assert!(lost("/api/c/probes", false) && lost("/api/hosts/abc", true) && lost("/api/settings/thresholds", true));
+        assert!(lost("/api/alerts/a/ack", false) && !lost("/api/alerts/a/ack", true));
         assert!(lost("/api/hosts/abc/command", false) && !lost("/api/hosts/abc/command", true) && !lost("/api/hosts/update-all", true));
         assert!(!lost("/api/cluster", false) && !lost("/api/auth/login", false) && !lost("/api/settings/updates", false) && !lost("/agent/v1/report", false));
     }

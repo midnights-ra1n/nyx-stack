@@ -818,6 +818,15 @@ five minutes, even by a hair: this prevents flapping.
 are kept at least 90 days, whatever the history setting, as status pages show them as
 incidents.
 
+### Taking care of an alert
+
+**Take care of it**, on an open alert, tells everyone that you are on it, with a note if you like:
+"new disk ordered, here on Friday". Your name and the note show under the alert, and the count
+beside **Alerts** in the menu leaves it out. The alert stays open until the problem is over, and
+closes by itself. Should it turn critical meanwhile, it counts again as an alert nobody looks at.
+
+Notification rules that let *information* through send it too, so the others know.
+
 ### What a host alerts on
 
 Open a host and press **Alert settings**:

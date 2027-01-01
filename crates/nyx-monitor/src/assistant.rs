@@ -147,7 +147,7 @@ async fn alerts(app: &App, filter: &str, sort: &str, args: &Value) -> anyhow::Re
         .filter(|a| !st.mcp_hides(a["key"].as_str().unwrap_or_default()) && (host.is_empty() || a["host"].as_str().is_some_and(|h| h.to_lowercase() == host)))
         .take(limit(args, 100))
         .map(|a| {
-            let mut row = pick(a, &["severity", "message", "host", "type", "resolved_at"]);
+            let mut row = pick(a, &["severity", "message", "host", "type", "resolved_at", "acked_by", "ack_note"]);
             row["since"] = a["created"].clone();
             row
         }).collect::<Vec<_>>()))

@@ -106,7 +106,7 @@ pub fn overview_json(app: &App, mcp: bool) -> Value {
     let crit = alerts.iter().filter(|a| a.severity == "crit").count();
     json!({
         "hosts_online": online, "hosts_total": hosts.len(),
-        "alerts": alerts.len(), "alerts_crit": crit,
+        "alerts": alerts.len(), "alerts_crit": crit, "alerts_acked": alerts.iter().filter(|a| a.acked).count(),
         "hosts_to_update": hosts.iter().filter(|h| h.live.as_ref().is_some_and(|l| !l.updates.is_empty())).count(),
         // Hosts whose update is still running, so every page can say so, not only the updates page.
         "hosts_updating": hosts.iter().filter(|h| h.updating(now)).count(),

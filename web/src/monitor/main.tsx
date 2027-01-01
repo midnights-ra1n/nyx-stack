@@ -71,7 +71,7 @@ function useNav(): NavConfig {
         { to: "/power", label: "Power use", icon: BoltIcon, sub: [{ to: "/power/prices", label: "Electricity prices" }] },
       ] },
       { label: "Operations", items: [
-        { to: "/alerts", label: "Alerts", icon: BellIcon, badge: data?.alerts },
+        { to: "/alerts", label: "Alerts", icon: BellIcon, badge: data && data.alerts - (data.alerts_acked ?? 0) },
         { to: "/reports", label: "Reports", icon: DocumentChartBarIcon },
         { to: "/updates", label: "Updates", icon: ArrowPathIcon, badge: data?.hosts_to_update || undefined, sub: [{ to: "/pipelines", label: "Pipelines" }] },
         { to: "/logs", label: "Logs", icon: CommandLineIcon },

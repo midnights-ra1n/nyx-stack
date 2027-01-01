@@ -581,18 +581,24 @@ export function Alerts() {
   const since = new Date(Date.now() - HISTORY_DAYS * 864e5).toISOString().replace("T", " ").slice(0, 10)
   const open = useApi("/api/c/alerts?filter=open%3Dtrue&sort=-created&perPage=200")
   const past = useApi(`/api/c/alerts?filter=${encodeURIComponent(`open=false && resolved_at>="${since}"`)}&sort=-resolved_at&perPage=${shown}`)
+  const [taking, setTaking] = useState<any>()
+  const release = async (a: any) => { await api(`/api/alerts/${a.id}/ack`, { method: "DELETE" }); open.reload() }
   const row = (a: any, resolved: boolean) => (
     <tr key={a.id}>
-      <Td>{tn(a.message)}</Td>
+      <Td>
+        {tn(a.message)}
+        {a.acked_by && <p className="text-[13px] text-fg3">{t("Taken care of by {who}, {ago}", { who: a.acked_by, ago: fmt.ago(a.acked_at) })}{a.ack_note && ` · ${a.ack_note}`}</p>}
+      </Td>
       <Td className="text-fg2">{a.host || "—"}</Td>
       <Td className="text-fg2">{fmt.ago(resolved ? a.resolved_at : a.started_at || a.created)}</Td>
       <StateCell level={resolved ? "ok" : a.severity} label={resolved ? "Resolved" : undefined} />
+      {!resolved && <Td className="text-right whitespace-nowrap">{a.acked_by ? <Button variant="ghost" onClick={() => release(a)}>{t("Hand it back")}</Button> : <Button onClick={() => setTaking(a)}>{t("Take care of it")}</Button>}</Td>}
     </tr>
   )
   const panels = [
     { id: "open", title: "Open", render: (edit: any) => (
       <Panel title={t("Open")} flush edit={edit}>
-        {open.data?.items.length ? <Table head={["Alert", "Host", "Since", "State"]}>{open.data.items.map((a: any) => row(a, false))}</Table> : <div className="px-5 pb-5"><Empty>{t("Nothing is wrong.")}</Empty></div>}
+        {open.data?.items.length ? <Table head={["Alert", "Host", "Since", "State", ""]}>{open.data.items.map((a: any) => row(a, false))}</Table> : <div className="px-5 pb-5"><Empty>{t("Nothing is wrong.")}</Empty></div>}
       </Panel>
     ) },
     { id: "resolved", title: "Resolved", render: (edit: any) => (
@@ -606,7 +612,28 @@ export function Alerts() {
     <>
       <PageHeader title={t("Alerts")} subtitle={t("{n} open", { n: open.data?.items.length ?? 0 })} onRefresh={open.reload} actions={<CustomizeButton />} />
       <Board id="alerts" panels={panels} desktop={{ cols: [["open", "resolved"]], hidden: [] }} phone={{ cols: [["open", "resolved"]], hidden: [] }} />
+      {taking && <TakeAlert alert={taking} onDone={() => { setTaking(undefined); open.reload() }} />}
     </>
+  )
+}
+
+/** Says to the others that someone looks at an alert. */
+function TakeAlert({ alert, onDone }: { alert: any; onDone: () => void }) {
+  const [note, setNote] = useState("")
+  const [error, setError] = useState("")
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    try { await api(`/api/alerts/${alert.id}/ack`, { body: { note } }); onDone() } catch (err) { setError((err as Error).message) }
+  }
+  return (
+    <Modal title={t("Take care of it")} onClose={onDone}>
+      <form className="flex flex-col gap-4" onSubmit={save}>
+        <p>{tn(alert.message)}</p>
+        <Input label="Note" autoFocus maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("New disk ordered, here on Friday")} hint="Optional. Everyone sees your name and this note, and rules on information events send them. The alert closes by itself once the problem is over." />
+        <ErrorNote>{error}</ErrorNote>
+        <div><Button variant="primary" type="submit">{t("Take care of it")}</Button></div>
+      </form>
+    </Modal>
   )
 }
 

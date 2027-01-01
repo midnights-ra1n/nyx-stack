@@ -1702,7 +1702,7 @@
           "Manager"
         ],
         "summary": "Monitor: Fleet summary · Manager: Inventory summary",
-        "description": "Monitor: Fleet summary: hosts online, alerts, hosts_to_update, hosts_updating (updates still running), containers, average load\n\nAccess: Session.\n\nManager: Inventory summary\n\nAccess: Session.",
+        "description": "Monitor: Fleet summary: hosts online, alerts, those someone takes care of (alerts_acked), hosts_to_update, hosts_updating (updates still running), containers, average load\n\nAccess: Session.\n\nManager: Inventory summary\n\nAccess: Session.",
         "security": [
           {
             "session": []
@@ -2345,6 +2345,90 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/alerts/{id}/ack": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Take care of an open alert, with an optional {\"note\"}, or hand it back",
+        "description": "Take care of an open alert, with an optional {\"note\"}, or hand it back. 400 once it is over\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "Take care of an open alert, with an optional {\"note\"}, or hand it back",
+        "description": "Take care of an open alert, with an optional {\"note\"}, or hand it back. 400 once it is over\n\nAccess: Session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
