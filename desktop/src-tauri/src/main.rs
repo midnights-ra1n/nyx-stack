@@ -823,7 +823,7 @@ fn reconnect(app: &AppHandle, which: &'static str) {
                     let _ = page.eval("location.reload()");
                 }
             }
-            Err(account::Fail::Account(account::Problem::NoAccount | account::Problem::Missing | account::Problem::Refused)) => {
+            Err(account::Fail::Account(account::Problem::NoAccount | account::Problem::Missing | account::Problem::Refused | account::Problem::Code)) => {
                 let handle = app.clone();
                 let _ = app.run_on_main_thread(move || open_settings(&handle, ""));
             }

@@ -31,6 +31,7 @@ static SERVICE: OnceLock<String> = OnceLock::new();
 pub fn init(app: &AppHandle) {
     let _ = SERVICE.set(app.config().identifier.clone());
 }
+/// Only a person can give it, and the app signs in alone.
 const CODE: &str = "This account asks for a code: save one without, such as a read-only account.";
 /// The one keychain item: every account, keyed by server origin.
 const ITEM: &str = "accounts";

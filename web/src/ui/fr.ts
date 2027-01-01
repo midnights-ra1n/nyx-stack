@@ -3598,6 +3598,8 @@ export const fr: Record<string, string> = {
   "Last result from {name}": "Dernier résultat depuis {name}",
   "No news from {name}": "Aucune nouvelle de {name}",
   "Automatic backup of the {role} failed": "La sauvegarde automatique du {role} a échoué",
+  "Turn on": "Activer",
+  "Code": "Code",
   "Code at sign-in": "Code à la connexion",
   "code at sign-in": "code à la connexion",
   "Six digits from your authenticator app, or a recovery code.": "Six chiffres de votre application d'authentification, ou un code de secours.",
