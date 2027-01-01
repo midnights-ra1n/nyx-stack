@@ -84,6 +84,7 @@ use a token from a server, a script or an app.
 | POST | `/api/system/check` | Session | Ask GitHub for the latest release, on the chosen channel |
 | POST | `/api/system/update` | Session | Request a package upgrade, once the database answers. Returns `requested`, the server time of the request |
 | GET | `/api/system/update` | Session | `version`, and the `steps` of the last upgrade: `time`, `state` (`run`, `ok`, `fail`), `text` |
+| GET, PUT | `/api/interface` | Session, Browser to change | The [look](monitoring.md#look-and-menu) shared with every device: `theme`, `accent`, `size`, `compact`, `still`, `start`, `hidden`, `order`, `tabs`, `name`. All are optional |
 | GET | `/api/backup?history=true` | Browser | Download a full backup, with the metrics history when asked |
 | POST | `/api/mcp/tokens` | Browser | Create an MCP token |
 | POST | `/mcp`, `/mcp/{token}` | Token, HTTPS | MCP endpoint |
@@ -153,7 +154,7 @@ Settings: `thresholds` (what every host alerts on: `checks`, the list of `PATCH 
 | GET, DELETE | `/api/metrics` | Session | Whether `/metrics` is on, and its URL; turn it off |
 | POST | `/api/metrics/token` | Browser | Create the metrics token, replacing the old one |
 | GET | `/metrics` | Metrics token | Prometheus metrics for [Grafana](grafana.md) |
-| GET, PUT | `/api/cluster` | Session, Browser to change | [Cluster](monitoring.md#cluster-beta): whether a node token exists, the nodes that called (`name`, `last_seen`, `online`, `version`, `address`, `up`, `down`), whether they may stand in (`standins`), and `join`, this monitor's own primary, with the state of its copy in `standin`. PUT `{"primary", "token", "name"}` joins one, with `"takeover": true` and `address` as a [stand-in](monitoring.md#a-stand-in); `{"primary": ""}` leaves |
+| GET, PUT | `/api/cluster` | Session, Browser to change | [Cluster](monitoring.md#cluster-beta): whether a node token exists, the nodes that called (`name`, `last_seen`, `online`, `version`, `address`, `up`, `down`), whether they may stand in (`standins`), and `join`, this monitor's own primary, with the state of its copy in `standin`. PUT `{"primary", "token", "name"}` joins one, with `"takeover": true` and `address` as a [stand-in](monitoring.md#a-stand-in); `{"primary": ""}` leaves, and a stand-in adds `keep` to say whether it keeps its copy |
 | PUT | `/api/cluster/standins` | Browser | `{"allow": true}` lets nodes copy this monitor, secrets included, and tells agents their addresses |
 | POST | `/api/cluster/copy` | Node token | For a stand-in: `{}` answers the configuration, with secrets in clear; `{"coll", "after", "page"}` the rows of a history collection after a date |
 | POST | `/api/cluster/back` | Node token | For a stand-in: `{"coll", "rows"}`, what it recorded in place of this monitor |
@@ -228,3 +229,7 @@ not say what waits for the restart; `for` lists the packages (and `kernel`) it w
 | GET | `/api/events` | Session | Calendar events, from Nextcloud or made in Nyx, by start: `[{id, title, description, due, uid}]`. Those whose `uid` is empty or starts with `nyx-` are edited and deleted through `/api/tasks/{id}` |
 | PATCH, DELETE | `/api/tasks/{id}` | Session | Change or delete a task, or an event made in Nyx. `status` is `todo`, `doing`, `done` or `cancelled`, `tags` is comma separated. Syncs to Nextcloud |
 | POST | `/api/sync` | Session | Sync Nextcloud now |
+| GET, PUT, DELETE | `/api/mirror` | Session, Browser to change | [Copies](deployment.md#a-read-only-copy-of-the-manager): whether a copy token exists (`token`), and `copy`, the manager this one copies: `url`, `copied`, `error`. PUT `{"url", "token", "replace"}` starts copying one, DELETE stops and keeps what was copied |
+| POST, DELETE | `/api/mirror/token` | Browser | Create the copy token, replacing the old one, or revoke it |
+| POST | `/api/mirror/rows` | Copy token | `{"coll", "hash"}` answers `{"hash", "rows"}`, without `rows` when they did not change. Secrets are in clear |
+| POST | `/api/mirror/file` | Copy token | `{"id"}` answers the bytes of an attached file |

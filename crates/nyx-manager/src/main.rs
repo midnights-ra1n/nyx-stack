@@ -7,13 +7,14 @@ mod dns_sync;
 mod ipam;
 mod link;
 mod map;
+mod mirror;
 mod nextcloud;
 mod records;
 mod sim;
 mod sync;
 
 use axum::{middleware::from_fn_with_state, routing::get, Router};
-use nyx_srv::{auth, backup, crud, mcp, notify, system, web, Core, Env};
+use nyx_srv::{auth, backup, crud, interface, mcp, notify, system, web, Core, Env};
 use rust_embed::Embed;
 use std::{sync::Arc, time::Duration};
 
@@ -58,6 +59,7 @@ pub struct App {
     pub core: Arc<Core>,
     pub http: reqwest::Client,
     pub ctag: tokio::sync::Mutex<String>,
+    pub mirror: mirror::Mirror,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -65,18 +67,21 @@ async fn main() -> anyhow::Result<()> {
     let env = Env::load("0.0.0.0:8082")?;
     let core = Core::start::<Ui>(env, COLLECTIONS).await?;
     let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build()?;
-    let app = Arc::new(App { core: core.clone(), http, ctag: Default::default() });
+    let app = Arc::new(App { core: core.clone(), http, ctag: Default::default(), mirror: Default::default() });
+    mirror::init(&app).await?;
     notify::spawn(core.clone());
     spawn_loops(app.clone());
 
-    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(nyx_srv::prices::router()).merge(backup::router()).with_state(core.clone());
+    let shared = auth::router().merge(crud::router()).merge(notify::router()).merge(system::router()).merge(nyx_srv::proxmox::router()).merge(nyx_srv::nextdns::router()).merge(nyx_srv::prices::router()).merge(backup::router()).merge(interface::router("interface_manager")).with_state(core.clone());
     let router = Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .merge(shared)
         .merge(api::router(app.clone()))
         .merge(records::router(app.clone()))
+        .merge(mirror::router(app.clone()))
         .merge(mcp::router(core.clone(), assistant::tools(app.clone())))
         .fallback(web::spa::<Ui>)
+        .layer(from_fn_with_state(app.clone(), mirror::guard))
         .layer(from_fn_with_state(core.clone(), auth::inject));
     nyx_srv::audit::spawn(core.clone());
     nyx_srv::relay::spawn(router.clone(), &core.env);
@@ -91,7 +96,8 @@ fn spawn_loops(app: Arc<App>) {
             let a = app.clone();
             web::every(Duration::from_secs($secs), $name, move || {
                 let a = a.clone();
-                async move { $f(&a).await }
+                // A copy changes nothing by itself, nor tells anyone: its source does.
+                async move { if a.mirror.on() { Ok(()) } else { $f(&a).await } }
             });
         }};
     }
@@ -103,10 +109,14 @@ fn spawn_loops(app: Arc<App>) {
     task!(300, "monitor sync", sync::sync);
     task!(300, "backup dates", sync::backups);
     task!(300, "dns sync", dns_sync::run);
+    let a = app.clone();
+    web::every(Duration::from_secs(mirror::EVERY_S), "copy of the other manager", move || {
+        let a = a.clone();
+        async move { mirror::run(&a).await }
+    });
     // The CRE changes the regulated tariffs a few times a year: twice a day is plenty, and writes only on a change.
-    let core = app.core.clone();
     web::every(Duration::from_secs(43200), "electricity prices", move || {
-        let c = core.clone();
-        async move { nyx_srv::prices::run(&c).await }
+        let a = app.clone();
+        async move { if a.mirror.on() { Ok(()) } else { nyx_srv::prices::run(&a.core).await } }
     });
 }

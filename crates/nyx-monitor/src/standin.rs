@@ -8,6 +8,9 @@
 //! Both can work at once, when only the link between them is cut: each then records the hosts
 //! that reach it. So a stand-in alerts only on what it saw working since it took over: the
 //! rest may be fine on the other side.
+//!
+//! Only a primary that knows this node and still has its hosts makes it stand by. One installed
+//! again, empty, would watch nothing, and the copy may be all that is left: see [`Heard`].
 
 use crate::{
     api, apps, cluster::{self, Join}, pages, probes,
@@ -23,11 +26,11 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Utc};
-use nyx_srv::{auth::Person, pb_date, pb_quote, vault, ApiError, ApiResult, Pb};
+use nyx_srv::{auth::Person, copy::{bare, changes, id, put_record, remove}, pb_date, pb_quote, vault, ApiError, ApiResult, Pb};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::Arc,
 };
 
@@ -44,16 +47,41 @@ const SAME_S: i64 = 150;
 /// Copied whole: what is gone from the primary goes from the copy.
 const COPIED: [&str; 9] = ["hosts", "probes", "probe_categories", "pipelines", "pages", "notif_channels", "notif_rules", "mcp_tokens", "reports"];
 /// Settings besides those of [`api::SETTINGS`].
-const SETTINGS: [&str; 6] = ["history", "link_token_hash", "metrics", "power_token_hash", "tempo_told", "tempo_synced"];
+const SETTINGS: [&str; 7] = ["interface_monitor", "history", "link_token_hash", "metrics", "power_token_hash", "tempo_told", "tempo_synced"];
 /// Time series, with the field that says whose each row is.
 const HISTORY: [(&str, &str); 3] = [("rollups", "host"), ("probe_rollups", "probe"), ("power_samples", "plug")];
-/// Fields each server writes for itself.
-const OWN: [&str; 6] = ["created", "updated", "collectionId", "collectionName", "last_sent", "last_error"];
 
 const ALLOWED: &str = "cluster_standins";
 const TAKEOVER: &str = "cluster_takeover";
 const CURSORS: &str = "cluster_copied";
 const COPY_OF: &str = "cluster_copy_of";
+
+/// A primary that never made a node token: installed again, without its data.
+pub const NO_TOKEN: &str = "this monitor never made a node token";
+/// A primary that knows this node, but has nothing left of what was copied from it.
+pub const BLANK: &str = "the primary answers, but has no hosts nor probes any more: restore a backup there, or leave the cluster here and keep the copy";
+
+/// What came of a call to the primary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Heard {
+    /// Nobody who can watch the hosts: no answer, one of a proxy in front of it, or an empty Nyx.
+    Lost,
+    /// It is there and says no, as once its token was replaced: no reason to take over, nor to
+    /// stop when already at work, as nothing could be handed back.
+    Refused,
+    Known,
+}
+
+impl Heard {
+    /// From an error. Traefik answers 404 for a container that is stopped, others with a page.
+    pub fn error(status: u16, body: &str) -> Self {
+        let said = serde_json::from_str::<Value>(body).ok().and_then(|v| v["error"].as_str().map(String::from));
+        match said {
+            Some(e) if (400..500).contains(&status) && status != 404 && e != NO_TOKEN => Self::Refused,
+            _ => Self::Lost,
+        }
+    }
+}
 
 /// What a node that stands in remembers, `None` in [`cluster::Cluster`] for any other monitor.
 #[derive(Default)]
@@ -62,6 +90,8 @@ pub struct StandIn {
     pub me: String,
     /// When the primary last answered, or when this monitor started.
     pub heard: i64,
+    /// It knew this node then, and still had its data.
+    pub known: bool,
     /// Since when it works in place of the primary.
     pub active_since: Option<i64>,
     /// What was recorded from then on is still to be handed back.
@@ -81,7 +111,7 @@ impl StandIn {
     }
 
     pub fn status(&self) -> Value {
-        json!({"active": self.active_since.is_some(), "since": self.active_since, "copied": self.copied, "copying": self.copying, "error": self.error, "to_hand_back": self.pending.is_some()})
+        json!({"active": self.active_since.is_some(), "known": self.known, "since": self.active_since, "copied": self.copied, "copying": self.copying, "error": self.error, "to_hand_back": self.pending.is_some()})
     }
 }
 
@@ -123,16 +153,41 @@ pub fn address(given: &str) -> ApiResult<String> {
     }
 }
 
-/// Out of the cluster. While it stands in, the copy is all there is: it stays, and this monitor
-/// is now one of its own. Passive, its hosts report elsewhere and go, or each would alert.
-pub async fn leave(app: &App) -> anyhow::Result<()> {
+/// Whether leaving the cluster keeps the copy. While it stands in, the copy is all there is: it
+/// stays, and this monitor becomes one of its own. Passive, its hosts report elsewhere and go, or
+/// each would alert. When the primary does not know this node, only a person can tell.
+pub fn keeps(app: &App, asked: Option<bool>) -> ApiResult<bool> {
+    let st = app.lock();
+    let Some(s) = &st.cluster.standin else { return Ok(true) };
+    if s.copying {
+        return Err(ApiError::new(StatusCode::CONFLICT, "a copy is under way: try again in a minute"));
+    }
+    decide(asked, s.active_since.is_some(), s.known)
+}
+
+fn decide(asked: Option<bool>, active: bool, known: bool) -> ApiResult<bool> {
+    match asked {
+        Some(keep) => Ok(keep),
+        None if active => Ok(true),
+        None if known => Ok(false),
+        None => Err(ApiError::new(StatusCode::CONFLICT, "the primary does not answer as it did: say whether to keep the copy, which may be all that is left")),
+    }
+}
+
+/// Out of the cluster, with the copy or without.
+pub async fn leave(app: &App, keep: bool) -> anyhow::Result<()> {
     let Some(s) = app.lock().cluster.standin.take() else { return Ok(()) };
     let pb = &app.core.pb;
     for key in [TAKEOVER, CURSORS, COPY_OF] {
         pb.set_setting(key, &Value::Null).await?;
     }
-    if s.active_since.is_some() {
-        return Ok(());
+    if keep {
+        // Its own name was a place among others; it now is the monitor itself.
+        let moved = pb.list("probes", "run_from != ''", "").await?.iter().map(|r| json!({
+            "method": "PATCH", "url": format!("/api/collections/probes/records/{}", id(r)), "body": {"run_from": own_place(&r["run_from"], &s.me)},
+        })).collect();
+        pb.batch(moved).await?;
+        return probes::reload(app).await;
     }
     for coll in ["hosts", "probes", "probe_categories", "pipelines", "reports"] {
         let gone = pb.list(coll, "", "").await?.iter().map(|r| remove(coll, id(r))).collect();
@@ -142,45 +197,10 @@ pub async fn leave(app: &App) -> anyhow::Result<()> {
     adopt(app).await
 }
 
-fn id(r: &Value) -> &str {
-    r["id"].as_str().unwrap_or_default()
-}
-
-fn remove(coll: &str, id: &str) -> Value {
-    json!({"method": "DELETE", "url": format!("/api/collections/{coll}/records/{id}")})
-}
-
-fn put_record(coll: &str, r: &Value) -> Value {
-    json!({"method": "PUT", "url": format!("/api/collections/{coll}/records"), "body": r})
-}
-
-/// The record as the other server keeps it: without what each writes for itself.
-fn bare(r: &Value) -> Value {
-    Value::Object(r.as_object().into_iter().flatten().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect())
-}
-
-/// Whether the copy already says what the primary says. Passwords are sealed with a key of each
-/// server, and a new nonce each time: they are compared open.
-fn same(mine: &Value, theirs: &Value) -> bool {
-    let mut mine = mine.clone();
-    vault::open_all(&mut mine);
-    theirs.as_object().is_some_and(|o| o.iter().all(|(k, v)| mine[k] == *v))
-}
-
-/// The writes that turn `mine` into `theirs`. Deletions first: a record made again under
-/// another id may hold a name that must be unique.
-fn changes(coll: &str, mine: &[Value], theirs: &[Value]) -> Vec<Value> {
-    let known: HashMap<&str, &Value> = mine.iter().map(|r| (id(r), r)).collect();
-    let kept: HashSet<&str> = theirs.iter().map(id).collect();
-    let mut out: Vec<Value> = mine.iter().map(id).filter(|i| !kept.contains(i)).map(|i| remove(coll, i)).collect();
-    out.extend(theirs.iter().filter(|r| !known.get(id(r)).is_some_and(|m| same(m, r))).map(|r| {
-        let mut r = r.clone();
-        if let Some(snmp) = r.get_mut("snmp").filter(|s| coll == "probes" && s.is_object()) {
-            vault::seal_fields(snmp, &Value::Null, vault::SNMP);
-        }
-        put_record(coll, &r)
-    }));
-    out
+/// Where a probe runs once the node `me` is a monitor of its own: the old primary is gone.
+fn own_place(run_from: &Value, me: &str) -> String {
+    let places = cluster::places(run_from);
+    places.iter().filter(|p| *p != cluster::HERE).map(|p| if p == me { cluster::HERE } else { p.as_str() }).collect::<Vec<_>>().join(",")
 }
 
 // --- On the primary ---
@@ -384,19 +404,23 @@ async fn call(app: &App, j: &Join, path: &str, body: &Value) -> anyhow::Result<V
     Ok(res.json().await?)
 }
 
-/// After each call to the primary: `reached` when it answered, whatever it said.
-pub async fn after_call(app: &Arc<App>, j: &Join, reached: bool) -> anyhow::Result<()> {
+/// After each call to the primary.
+pub async fn after_call(app: &Arc<App>, j: &Join, heard: Heard) -> anyhow::Result<()> {
     let now = Utc::now().timestamp();
     let (due, active, pending) = {
         let mut st = app.lock();
         let Some(s) = &mut st.cluster.standin else { return Ok(()) };
-        if reached {
+        s.known = heard == Heard::Known;
+        if heard != Heard::Lost {
             s.heard = now;
         }
         (s.due(now), s.active_since.is_some(), s.pending)
     };
-    if !reached {
-        return if due { take_over(app, now).await } else { Ok(()) };
+    if due {
+        return take_over(app, now).await;
+    }
+    if heard != Heard::Known {
+        return Ok(());
     }
     if active {
         // The last minutes too, while this monitor still writes.
@@ -489,6 +513,10 @@ async fn hand_back(app: &App, j: &Join, since: i64) -> anyhow::Result<()> {
 async fn copy(app: &App, j: &Join) -> anyhow::Result<()> {
     let pb = &app.core.pb;
     let all = call(app, j, "copy", &json!({})).await?;
+    let none = |coll: &str| all["collections"][coll].as_array().is_none_or(Vec::is_empty);
+    if none("hosts") && none("probes") && app.lock().has_own() {
+        anyhow::bail!(BLANK); // emptied since the last call
+    }
     let mut writes = vec![];
     for coll in COPIED {
         // A primary older than this node may lack one.
@@ -547,7 +575,7 @@ async fn adopt(app: &App) -> anyhow::Result<()> {
 }
 
 /// What the web interface changes on the primary, and the copy would put back.
-const FOLLOWED: [&str; 8] = ["/api/c/", "/api/settings/", "/api/pages", "/api/hosts", "/api/mcp/tokens", "/api/link/token", "/api/metrics", "/api/integrations/power/token"];
+const FOLLOWED: [&str; 9] = ["/api/interface", "/api/c/", "/api/settings/", "/api/pages", "/api/hosts", "/api/mcp/tokens", "/api/link/token", "/api/metrics", "/api/integrations/power/token"];
 
 /// Whether a change made here would be lost. Orders to hosts are for the monitor they report to.
 fn lost(path: &str, active: bool) -> bool {
@@ -579,21 +607,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_what_differs_is_written_and_what_is_gone_goes_first() {
-        let mine = [json!({"id": "a", "name": "nas", "updated": "x", "last_sent": "mine"}), json!({"id": "b", "name": "old"}), json!({"id": "c", "name": "web"})];
-        let theirs = [json!({"id": "a", "name": "nas"}), json!({"id": "c", "name": "web-01"}), json!({"id": "d", "name": "new"})];
-        let w = changes("notif_rules", &mine, &theirs);
-        assert_eq!(w.iter().map(|w| w["method"].as_str().unwrap()).collect::<Vec<_>>(), ["DELETE", "PUT", "PUT"]);
-        assert_eq!((w[0]["url"].as_str(), w[1]["body"]["name"].as_str(), w[2]["body"]["id"].as_str()), (Some("/api/collections/notif_rules/records/b"), Some("web-01"), Some("d")));
-        assert!(changes("hosts", &theirs, &theirs).is_empty(), "nothing to write");
-    }
-
-    #[test]
-    fn what_each_server_writes_for_itself_is_not_copied() {
-        assert_eq!(bare(&json!({"id": "a", "created": "x", "updated": "y", "collectionName": "hosts", "last_sent": "z", "token": "t"})), json!({"id": "a", "token": "t"}));
-    }
-
-    #[test]
     fn a_row_is_taken_back_only_where_there_is_none() {
         let at = |host: &str, t: &str| json!({"host": host, "t": format!("2027-01-01 {t}.000Z")});
         let mine = [at("a", "10:00:00"), at("b", "10:10:00")];
@@ -607,6 +620,28 @@ mod tests {
         assert!(!s.due(1000 + TAKEOVER_S) && s.due(1001 + TAKEOVER_S));
         s.active_since = Some(1100);
         assert!(!s.due(5000));
+    }
+
+    #[test]
+    fn a_primary_that_lost_its_data_is_not_back() {
+        assert_eq!(Heard::error(401, r#"{"error":"invalid token"}"#), Heard::Refused, "its token was replaced");
+        assert_eq!(Heard::error(401, &json!({"error": NO_TOKEN}).to_string()), Heard::Lost, "installed again");
+        for (status, body) in [(404, "404 page not found"), (404, r#"{"error":"not found"}"#), (502, "<html>"), (403, "<html>blocked"), (503, r#"{"error":"the Nyx server is offline"}"#)] {
+            assert_eq!(Heard::error(status, body), Heard::Lost, "{status} {body}");
+        }
+    }
+
+    #[test]
+    fn leaving_never_drops_the_last_copy_unasked() {
+        assert!(decide(None, true, false).is_ok_and(|k| k), "at work");
+        assert!(decide(None, false, true).is_ok_and(|k| !k), "the primary has it all");
+        assert!(decide(None, false, false).is_err() && decide(Some(false), true, false).is_ok_and(|k| !k));
+    }
+
+    #[test]
+    fn its_probes_become_those_of_a_monitor_of_its_own() {
+        let at = |v: &str| own_place(&json!(v), "home");
+        assert_eq!((at("home,primary"), at("primary,home"), at("home"), at("primary"), at("primary,office")), ("primary".into(), "primary".into(), "primary".into(), String::new(), "office".into()));
     }
 
     #[test]

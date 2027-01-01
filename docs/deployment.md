@@ -712,6 +712,30 @@ account: to restore over an install in use, start from an empty data directory.
 The file holds secrets in clear: agent keys, integration and
 notification passwords. Store it like a password vault export.
 
+### A read-only copy of the manager
+
+Another manager, on another machine, can keep itself a copy of yours: inventory, addresses, map,
+work, attached files, notification rules and settings. If the first machine is lost, everything can
+still be read there. It has nothing to do with the monitor's
+[cluster](monitoring.md#cluster-beta): nothing switches over by itself.
+
+1. On your manager, **Settings, Backup**, **Create copy token**.
+2. On the other one, same page, **Copy of another manager**: the address and the token. It needs a
+   database of its own, not one [shared with a monitor](#choosing-a-database). One that already
+   holds records asks you to agree to lose them.
+
+It asks every 15 minutes, and only receives the collections that changed. While it copies, it
+refuses changes, sends no reminder, and syncs with neither Nextcloud nor the monitor: your manager
+does. It has accounts of its own. The history of changes of each record, the audit log and sent
+notifications are not copied.
+
+**Stop copying** turns it into a manager like any other, with all it holds. Do it once the first one
+is off, or both will send reminders and sync the same calendar. A first manager found empty,
+as after it was installed again, deletes nothing from the copy.
+
+What is deleted on your manager is deleted from the copy at the next turn, so it does not replace
+a backup. The copy holds the same secrets: see [Security](security.md#copies-of-a-server).
+
 ### Copying the data directory
 
 Everything durable is in each server's data directory: back up `/var/lib/nyx/monitor`

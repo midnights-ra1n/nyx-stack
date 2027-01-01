@@ -1290,6 +1290,70 @@
         }
       }
     },
+    "/api/interface": {
+      "get": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "The look shared with every device",
+        "description": "The look shared with every device: theme, accent, size, compact, still, start, hidden, order, tabs, name. All are optional\n\nAccess: Session, Browser to change.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Both servers"
+        ],
+        "summary": "The look shared with every device",
+        "description": "The look shared with every device: theme, accent, size, compact, still, start, hidden, order, tabs, name. All are optional\n\nAccess: Session, Browser to change.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/backup": {
       "get": {
         "tags": [
@@ -3322,7 +3386,7 @@
           "Monitor"
         ],
         "summary": "Cluster",
-        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, address, up, down), whether they may stand in (standins), and join, this monitor's own primary, with the state of its copy in standin. PUT {\"primary\", \"token\", \"name\"} joins one, with \"takeover\": true and address as a stand-in; {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
+        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, address, up, down), whether they may stand in (standins), and join, this monitor's own primary, with the state of its copy in standin. PUT {\"primary\", \"token\", \"name\"} joins one, with \"takeover\": true and address as a stand-in; {\"primary\": \"\"} leaves, and a stand-in adds keep to say whether it keeps its copy\n\nAccess: Session, Browser to change.",
         "security": [
           {
             "session": []
@@ -3348,7 +3412,7 @@
           "Monitor"
         ],
         "summary": "Cluster",
-        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, address, up, down), whether they may stand in (standins), and join, this monitor's own primary, with the state of its copy in standin. PUT {\"primary\", \"token\", \"name\"} joins one, with \"takeover\": true and address as a stand-in; {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
+        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, address, up, down), whether they may stand in (standins), and join, this monitor's own primary, with the state of its copy in standin. PUT {\"primary\", \"token\", \"name\"} joins one, with \"takeover\": true and address as a stand-in; {\"primary\": \"\"} leaves, and a stand-in adds keep to say whether it keeps its copy\n\nAccess: Session, Browser to change.",
         "security": [
           {
             "session": []
@@ -4845,6 +4909,202 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/mirror": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Copies",
+        "description": "Copies: whether a copy token exists (token), and copy, the manager this one copies: url, copied, error. PUT {\"url\", \"token\", \"replace\"} starts copying one, DELETE stops and keeps what was copied\n\nAccess: Session, Browser to change.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Copies",
+        "description": "Copies: whether a copy token exists (token), and copy, the manager this one copies: url, copied, error. PUT {\"url\", \"token\", \"replace\"} starts copying one, DELETE stops and keeps what was copied\n\nAccess: Session, Browser to change.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Copies",
+        "description": "Copies: whether a copy token exists (token), and copy, the manager this one copies: url, copied, error. PUT {\"url\", \"token\", \"replace\"} starts copying one, DELETE stops and keeps what was copied\n\nAccess: Session, Browser to change.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/mirror/token": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Create the copy token, replacing the old one, or revoke it",
+        "description": "Create the copy token, replacing the old one, or revoke it\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Create the copy token, replacing the old one, or revoke it",
+        "description": "Create the copy token, replacing the old one, or revoke it\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/mirror/rows": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "{\"coll\", \"hash\"} answers {\"hash\", \"rows\"}, without rows when they did not change",
+        "description": "{\"coll\", \"hash\"} answers {\"hash\", \"rows\"}, without rows when they did not change. Secrets are in clear\n\nAccess: Copy token.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/mirror/file": {
+      "post": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "{\"id\"} answers the bytes of an attached file",
+        "description": "{\"id\"} answers the bytes of an attached file\n\nAccess: Copy token.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }

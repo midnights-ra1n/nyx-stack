@@ -11,12 +11,12 @@
 use crate::{
     probes::{self, Outcome, ProbeLive},
     snmp::Reading,
-    standin::{self, StandIn},
+    standin::{self, Heard, StandIn},
     state::{App, Wanted},
 };
 use axum::{
     extract::{Path, State},
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode},
     routing::{delete, get, post},
     Json, Router,
 };
@@ -202,7 +202,11 @@ async fn remember(app: &App) -> anyhow::Result<()> {
 /// Primary side: a node's results in, the probes it is to run out. Heartbeats stay here,
 /// as jobs call this monitor.
 async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Json<Call>) -> ApiResult<Json<Value>> {
-    crate::link::authorize_with(&app, &headers, "cluster_token_hash").await?;
+    if let Err(e) = crate::link::authorize_with(&app, &headers, "cluster_token_hash").await {
+        // Said apart, as a stand-in then knows that its data is gone from here.
+        let never = app.core.pb.setting("cluster_token_hash").await?.is_none();
+        return Err(if never { ApiError::new(StatusCode::UNAUTHORIZED, standin::NO_TOKEN) } else { e });
+    }
     if !name_ok(&c.name) {
         return Err(ApiError::bad_request("a node name is letters, digits, - and _"));
     }
@@ -248,7 +252,8 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Js
     if back {
         tick(&app).await.ok(); // its alert closes now, not at the next round
     }
-    Ok(Json(json!({"probes": rows, "standins": allowed})))
+    let blank = !app.lock().has_own();
+    Ok(Json(json!({"probes": rows, "standins": allowed, "blank": blank})))
 }
 
 #[derive(Deserialize, Serialize, Clone, Default)]
@@ -260,6 +265,9 @@ pub struct Join {
     /// Stands in for the primary when it is out of reach, at the address agents reach it at.
     pub takeover: bool,
     pub address: String,
+    /// When leaving: whether a stand-in keeps what it copied.
+    #[serde(skip_serializing)]
+    pub keep: Option<bool>,
 }
 
 pub async fn joined(app: &App) -> Option<Join> {
@@ -303,16 +311,21 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
     }).collect();
     let body = json!({"name": j.name, "version": env!("CARGO_PKG_VERSION"), "results": results, "address": if j.takeover { j.address.as_str() } else { "" }});
     let url = format!("{}/api/cluster/report", j.primary.trim_end_matches('/'));
-    // Refused is not out of reach: a primary that says no is there.
-    let mut reached = false;
+    let mut heard = Heard::Lost;
     let answer = async {
         let res = app.http.post(&url).bearer_auth(&j.token).json(&body).timeout(Duration::from_secs(15)).send().await?;
         let status = res.status();
-        reached = !status.is_server_error();
         if !status.is_success() {
-            anyhow::bail!("{status}: {}", res.text().await.unwrap_or_default().chars().take(200).collect::<String>());
+            let text = res.text().await.unwrap_or_default();
+            heard = Heard::error(status.as_u16(), &text);
+            anyhow::bail!("{status}: {}", text.chars().take(200).collect::<String>());
         }
-        Ok::<Value, anyhow::Error>(res.json().await?)
+        let v: Value = res.json().await?;
+        if j.takeover && v["blank"] == true && app.lock().has_own() {
+            anyhow::bail!(standin::BLANK);
+        }
+        heard = Heard::Known;
+        Ok::<Value, anyhow::Error>(v)
     }.await;
     if j.takeover {
         {
@@ -323,7 +336,7 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
                 Err(e) => st.cluster.error = format!("{e:#}"),
             }
         }
-        return standin::after_call(app, &j, reached).await;
+        return standin::after_call(app, &j, heard).await;
     }
     let mut st = app.lock();
     match answer {
@@ -389,9 +402,10 @@ async fn join(_: Person, State(app): State<Arc<App>>, Json(mut j): Json<Join>) -
         if !j.primary.is_empty() {
             return Err(ApiError::bad_request("leave the cluster first"));
         }
+        let keep = standin::keeps(&app, j.keep)?;
         // First, so that the next call finds no primary to copy again.
         app.core.pb.set_setting("cluster_join", &json!(j)).await?;
-        standin::leave(&app).await?;
+        standin::leave(&app, keep).await?;
     }
     if j.takeover && !j.primary.is_empty() {
         standin::prepare(&app, &mut j).await?;

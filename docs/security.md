@@ -93,6 +93,13 @@ made in **Settings → Security** ([api.md](api.md#from-another-app)):
 - No CORS headers are sent, so a page on another site cannot use a token stored in a browser.
 - Over plain HTTP a token travels in clear: the settings say so.
 
+## Copies of a server
+
+A [read-only copy of the manager](deployment.md#a-read-only-copy-of-the-manager) gets its records,
+files and integration passwords with a token made by an administrator. Only its SHA-256 is kept;
+a new one, or **Turn off**, stops the copy at once, and leaves there what was copied. The copy
+only calls an HTTPS or private address.
+
 ## Stand-in monitors
 
 A [stand-in](monitoring.md#a-stand-in) holds all the primary holds: agent keys, notification

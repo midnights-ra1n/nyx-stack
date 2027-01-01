@@ -1441,6 +1441,11 @@ pub fn alert_target(key: &str) -> Option<(&'static str, &str)> {
 }
 
 impl State {
+    /// Whether this monitor has hosts or probes, those run for a primary aside.
+    pub fn has_own(&self) -> bool {
+        !self.hosts.is_empty() || self.probes.keys().any(|id| !id.starts_with(crate::cluster::PREFIX))
+    }
+
     /// The hosts of the database in place of those in memory, on a monitor that copies another one.
     pub fn adopt(&mut self, records: &[Value]) {
         self.hosts = records.iter().map(Host::from_record).map(|h| (h.id.clone(), h)).collect();

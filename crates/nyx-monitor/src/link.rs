@@ -4,7 +4,7 @@
 use crate::{api, integrations, state::App};
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     routing::{get, post},
     Json, Router,
 };
@@ -19,10 +19,7 @@ async fn authorize(app: &App, headers: &HeaderMap) -> ApiResult<()> {
 
 /// The bearer token must hash to the one kept in `setting`.
 pub async fn authorize_with(app: &App, headers: &HeaderMap, setting: &str) -> ApiResult<()> {
-    let denied = || ApiError::new(StatusCode::UNAUTHORIZED, "invalid token");
-    let given = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).ok_or_else(denied)?;
-    let stored = app.core.pb.setting(setting).await?.ok_or_else(denied)?;
-    if stored.as_str() == Some(sha256_hex(given.as_bytes()).as_str()) { Ok(()) } else { Err(denied()) }
+    nyx_srv::copy::authorize(&app.core.pb, headers, setting).await
 }
 
 /// Fleet health for the manager's dashboard.

@@ -5,9 +5,11 @@
 pub mod audit;
 pub mod auth;
 pub mod backup;
+pub mod copy;
 pub mod crud;
 pub mod lang;
 pub mod database;
+pub mod interface;
 pub mod mcp;
 pub mod nextdns;
 pub mod notify;
