@@ -29,6 +29,9 @@ type Config struct {
 
 func loadConfig(path string) (Config, error) {
 	file, _ := os.ReadFile(path) // the environment may hold everything
+	if onHaos() {
+		return parseConfig(path, string(file), haEnv(readFile(haOptions), os.Getenv))
+	}
 	return parseConfig(path, string(file), os.Getenv)
 }
 
@@ -99,6 +102,9 @@ func configFromFlags(path string, flag func(string) string, ctAutoinstall bool) 
 
 // save replaces the file atomically, mode 0600: it holds the agent key.
 func (c Config) save() error {
+	if onHaos() {
+		return haSave(c)
+	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
 		return err
 	}

@@ -18,6 +18,8 @@ files a VM under one of your physical or Proxmox servers.
 **Get the install command** then shows one tab per way to install:
 
 - **Linux**: the line below, run as root
+- **Home Assistant OS**: the app's repository and settings, see
+  [the agent on Home Assistant OS](home-assistant.md#the-agent-on-home-assistant-os)
 - **Ansible**: the role's variables, see [Ansible](#ansible)
 - **Windows (beta)**: the lines for the tray agent's configuration, see [Windows](#windows-beta)
 

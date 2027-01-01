@@ -36,6 +36,8 @@ type collector struct {
 	detected string
 	// The TrueNAS version, read once; empty elsewhere.
 	truenas string
+	// Nil anywhere but in an app of Home Assistant OS.
+	haos *haos
 
 	// Counters at the last report, and when.
 	at     time.Time
@@ -57,12 +59,23 @@ type collector struct {
 }
 
 func newCollector() *collector {
-	return &collector{
+	c := &collector{
 		cpuModel: cpuModel(readFile("/proc/cpuinfo"), readFile("/proc/device-tree/model")),
 		slow:     every{period: slowPeriod}, rare: every{period: rarePeriod}, smartEvery: every{period: smartPeriod}, guestsEvery: every{period: rarePeriod},
 		firewallEvery: every{period: rarePeriod}, reposEvery: every{period: rarePeriod}, servicesEvery: every{period: rarePeriod}, ctIPsEvery: every{period: rarePeriod},
 		detected: detectKind(), truenas: truenasVersion(), services: newServices(),
 	}
+	if onHaos() {
+		c.haos = newHaos()
+	}
+	return c
+}
+
+func (c *collector) containers(memTotal uint64) []Container {
+	if c.haos != nil {
+		return c.haos.containers()
+	}
+	return c.docker.containers(memTotal)
 }
 
 func (c *collector) setUpdates(l []PackageUpdate) { c.updates, c.updatesDirty = l, true }
@@ -118,6 +131,9 @@ func (c *collector) report(cfg *Config) *Report {
 	if c.truenas != "" {
 		r.OS = "TrueNAS " + c.truenas // it keeps Debian's os-release: its own name tells more
 	}
+	if c.haos != nil {
+		c.haos.describe(r)
+	}
 	if inCt {
 		if used, total, ok := cgroupMemory(mem.total); ok {
 			r.MemUsed, r.MemTotal = used, total
@@ -135,7 +151,7 @@ func (c *collector) report(cfg *Config) *Report {
 	r.RebootRequired, r.RebootFor = rebootRequired(r.Kernel)
 
 	if c.slow.due() {
-		r.Containers = changed(&c.sent.Containers, c.docker.containers(mem.total))
+		r.Containers = changed(&c.sent.Containers, c.containers(mem.total))
 		// A state change goes out at once; CPU and memory alone every 5 minutes.
 		if l := c.services.read(bootTime()); l != nil && (c.servicesEvery.due() || !sameStates(c.sent.Services, l)) {
 			c.sent.Services, r.Services = l, l
@@ -144,7 +160,11 @@ func (c *collector) report(cfg *Config) *Report {
 		if !inCt {
 			r.Gpus = changed(&c.sent.Gpus, gpus())
 		}
-		r.Logs = append(r.Logs, journal("warning", "100", journalCursor)...)
+		if c.haos != nil {
+			r.Logs = append(r.Logs, c.haos.log.read(4)...)
+		} else {
+			r.Logs = append(r.Logs, journal("warning", "100", journalCursor)...)
+		}
 	}
 	c.guestsEvery.period = rarePeriod
 	if cfg.ctAutoinstall {
@@ -307,7 +327,12 @@ func logLine(entry string) string {
 }
 
 // liveLines is everything from info up since the last call, for someone watching this host.
-func liveLines() []string { return journal("info", "200", liveCursor) }
+func (c *collector) liveLines() []string {
+	if c.haos != nil {
+		return c.haos.live.read(6)
+	}
+	return journal("info", "200", liveCursor)
+}
 
 // forgetLiveLogs makes the next live view start from the latest lines, not from where this one
 // stopped.

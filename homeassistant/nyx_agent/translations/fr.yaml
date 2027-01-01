@@ -1,0 +1,19 @@
+configuration:
+  url:
+    name: URL du monitoring
+    description: L'adresse de votre monitoring Nyx, comme https://nyx.home.lan
+  token:
+    name: Jeton
+    description: Donné par Ajouter un hôte dans le monitoring, onglet Home Assistant OS
+  key:
+    name: Clé
+    description: Donnée à côté du jeton. Elle signe chaque rapport
+  kind:
+    name: Type
+    description: vm pour une machine virtuelle, physical pour un Raspberry Pi, un Green, un Yellow ou un mini PC
+  dns:
+    name: Serveurs DNS
+    description: Seulement pour trouver le monitoring, si ceux du système ne le connaissent pas. Séparés par des virgules
+  relay_key:
+    name: Clé du relais
+    description: Seulement derrière le relais Cloudflare

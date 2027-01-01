@@ -1,5 +1,12 @@
 # Home Assistant
 
+Nyx meets Home Assistant in two places, which work with or without each other:
+
+| | Runs in | Gives Nyx |
+| --- | --- | --- |
+| **The integration** | Home Assistant itself | The power plugs, and gives Home Assistant a summary of the lab |
+| [**The agent**](#the-agent-on-home-assistant-os) | Home Assistant OS, as an app (add-on) | The machine: CPU, memory, disk, network, apps, updates and logs, as any other host |
+
 The **Nyx** integration for Home Assistant sends the power plugs Home Assistant knows to a
 Nyx monitor: their draw, their energy counter, their voltage and their current. Any brand
 works, as long as Home Assistant has a power sensor for it: Meross (through
@@ -15,6 +22,7 @@ Nyx then shows each plug live on the monitor, keeps its history, and the
 [manager's costs](manager.md#costs) price what it used, with
 [EDF Tempo](integrations.md#edf-tempo) and off-peak hours when they apply.
 
+- [The agent on Home Assistant OS](#the-agent-on-home-assistant-os)
 - [What it sends, and how often](#what-it-sends-and-how-often)
 - [The lab in Home Assistant](#the-lab-in-home-assistant)
 - [The Nyx card](#the-nyx-card)
@@ -30,6 +38,42 @@ Nyx then shows each plug live on the monitor, keeps its history, and the
 - [Troubleshooting](#troubleshooting)
 - [Reference: the API](#reference-the-api)
 - [Development](#development)
+
+## The agent on Home Assistant OS
+
+Without it, a Home Assistant VM shows as **without agent**: its Proxmox host only knows its
+CPU and memory. Nothing installs on Home Assistant OS, whose system is read-only, so the
+agent is an **app** there (an add-on, before Home Assistant 2026.2).
+
+1. In the monitor, **Add host**, give it the name of the VM, pick what it **Runs on**, and
+   open the **Home Assistant OS** tab.
+2. In Home Assistant, **Settings, Apps**, open the store, then **Repositories** in the
+   three-dot menu, and add `https://github.com/midnights-ra1n/nyx-stack#stable`.
+3. Install **Nyx agent**, paste the settings the tab gives in its **Configuration**, save, and
+   start it.
+
+With the same name as the VM, or the same address, the host takes the place of the guest
+without agent.
+
+| Data | From |
+| --- | --- |
+| CPU, memory, swap, load, network, uptime, temperature | The kernel, as on any host |
+| Disk space | The data partition, shown as `/mnt/data`: apps, database and backups |
+| Version of the system | The Supervisor, as `Home Assistant OS 17.0` |
+| Home Assistant, the Supervisor and each app, with their state, CPU and memory | The Supervisor. They show as **containers**. States every minute, figures every 5 |
+| Updates of the system, Home Assistant, the Supervisor and the apps | The Supervisor, at the daily check |
+| Warnings and errors of Home Assistant | Its own log; live logs show information lines too |
+| SMART | With the type `physical` and **Protection mode** off |
+
+From the host page, apps and Home Assistant start, stop and restart, and their logs open. An
+app that ended with an error raises the same alert as a Docker container. **Update system** is
+refused: update from Home Assistant, which can take a backup first.
+
+The app asks for the **manager** role of the Supervisor, for the figures, the logs and the
+start and stop of the apps. Turn **Protection mode** off only for SMART. It opens no port.
+
+Home Assistant **Container** has no apps: install the agent on the machine that runs Docker,
+as on any Linux host.
 
 ## What it sends, and how often
 

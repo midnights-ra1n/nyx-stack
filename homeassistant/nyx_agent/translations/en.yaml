@@ -1,0 +1,19 @@
+configuration:
+  url:
+    name: Monitor URL
+    description: The address of your Nyx monitor, such as https://nyx.home.lan
+  token:
+    name: Token
+    description: From Add host in the monitor, under the Home Assistant OS tab
+  key:
+    name: Key
+    description: Given next to the token. It signs every report
+  kind:
+    name: Type
+    description: vm for a virtual machine, physical for a Raspberry Pi, a Green, a Yellow or a mini PC
+  dns:
+    name: DNS servers
+    description: Only to find the monitor, when the system's do not know it. Separated by commas
+  relay_key:
+    name: Relay key
+    description: Only behind the Cloudflare relay

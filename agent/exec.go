@@ -131,6 +131,13 @@ func (a *agent) run(cfg Config, cmd Command) {
 			l := truenasUpdate()
 			a.tell(func(c *collector) { c.setUpdates(l) })
 			out = fmt.Sprintf("%d TrueNAS update available", len(l))
+		} else if onHaos() {
+			if l := haUpdates(); l != nil {
+				a.tell(func(c *collector) { c.setUpdates(l) })
+				out = fmt.Sprintf("%d updates available", len(l))
+			} else {
+				err = errText("the Supervisor of Home Assistant did not answer")
+			}
 		} else if l := checkUpdates(); l != nil {
 			a.tell(func(c *collector) { c.setUpdates(l) })
 			out = fmt.Sprintf("%d updates available", len(l))
@@ -140,6 +147,8 @@ func (a *agent) run(cfg Config, cmd Command) {
 	case "update_system", "clean_system":
 		if nas {
 			err = errText("TrueNAS updates itself as a whole, from its web interface under System, Update: Nyx does not change its packages.")
+		} else if onHaos() {
+			err = errText("Home Assistant updates from its own interface, under Settings, where it can take a backup first.")
 		} else if act.Type == "update_system" {
 			out, err = a.upgrade()
 		} else {
@@ -149,7 +158,11 @@ func (a *agent) run(cfg Config, cmd Command) {
 		out, err = a.updateAgent(&cfg)
 		restart = err == nil
 	case "container":
-		out, err = runContainer(act.Op, act.Name)
+		if onHaos() {
+			out, err = haContainer(act.Op, act.Name)
+		} else {
+			out, err = runContainer(act.Op, act.Name)
+		}
 	case "service":
 		out, err = runService(act.Op, act.Name)
 	case "firewall":

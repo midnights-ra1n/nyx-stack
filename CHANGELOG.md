@@ -11,6 +11,12 @@ What users notice in each stable release. Files and betas are on the
   search, a sort and a filter for those filling up. Boot partitions are folded, and a state
   shows only when something is wrong.
 
+### Added
+
+- **Agent for Home Assistant OS**, as an app (add-on): the machine, its apps with what they
+  use, the updates on offer, and the warnings and errors of Home Assistant. **Add host** has
+  a tab with the repository and the settings to paste.
+
 ## 1.5.3 (2026-12-19)
 
 ### Changed

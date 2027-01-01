@@ -3473,4 +3473,6 @@ export const fr: Record<string, string> = {
   "Filling up": "Bientôt pleins",
   "No file system is filling up.": "Aucun système de fichiers ne se remplit.",
   "No file system matches.": "Aucun système de fichiers ne correspond.",
+  "In Home Assistant, open the app store (Settings, Apps), add this repository from the three-dot menu, then install Nyx agent.": "Dans Home Assistant, ouvrez la boutique des applications (Paramètres, Applications), ajoutez ce dépôt depuis le menu à trois points, puis installez Nyx agent.",
+  "In its Configuration tab, choose Edit in YAML from the three-dot menu, paste these lines, save and start it. On a Raspberry Pi or a mini PC, put physical instead of vm.": "Dans son onglet Configuration, choisissez Modifier en YAML dans le menu à trois points, collez ces lignes, enregistrez et démarrez-la. Sur un Raspberry Pi ou un mini PC, mettez physical au lieu de vm.",
 }

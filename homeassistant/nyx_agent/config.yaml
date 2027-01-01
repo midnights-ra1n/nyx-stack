@@ -1,0 +1,32 @@
+# The Nyx agent as an app (add-on) of Home Assistant OS. Same image as the Docker one: under
+# the Supervisor, the agent reads these options itself (agent/haos.go).
+name: Nyx agent
+# Also the tag of the image: the version in Cargo.toml, which a test checks.
+version: "1.5.3"
+slug: nyx_agent
+description: Sends this machine, its apps, updates and logs to a Nyx monitor
+url: https://github.com/midnights-ra1n/nyx-stack/blob/stable/docs/home-assistant.md#the-agent-on-home-assistant-os
+image: ghcr.io/midnights-ra1n/nyx-agent
+arch: [amd64, aarch64]
+homeassistant: "2024.12.0"
+startup: system
+boot: auto
+# The traffic and the address of the machine, not those of a container.
+host_network: true
+# What runs, what it uses, the updates and the logs are asked of the Supervisor.
+hassio_api: true
+hassio_role: manager
+# SMART, on a physical machine. Without effect until "Protection mode" is turned off.
+full_access: true
+options:
+  url: ""
+  token: ""
+  key: ""
+  kind: vm
+schema:
+  url: str
+  token: password
+  key: password
+  kind: list(vm|physical|vps)
+  dns: str?
+  relay_key: password?

@@ -1,0 +1,4 @@
+# Makes this repository one Home Assistant takes apps from: docs/home-assistant.md.
+name: Nyx
+url: https://github.com/midnights-ra1n/nyx-stack
+maintainer: midnights-ra1n

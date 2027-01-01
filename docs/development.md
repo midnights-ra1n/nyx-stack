@@ -229,7 +229,9 @@ vulnerabilities in the Rust, Go and npm dependencies, also every Monday.
 `packaging/next-version.sh` computes the version. Stable takes `version` from the root
 `Cargo.toml`, or one patch above the last release once that one is taken. Beta numbers
 its way up to that same version, as `0.2.1-beta.1`, `0.2.1-beta.2` and so on. To start a
-new minor or major version, change `version` in `Cargo.toml`.
+new minor or major version, change `version` in `Cargo.toml`. The Home Assistant app carries
+the same version in `homeassistant/nyx_agent/config.yaml`, as Home Assistant pulls the image
+of that tag: a test fails until both agree.
 
 `make bins` expects a musl toolchain: CI runs it in `rust:1-alpine`, as the Docker
 images and packages need static binaries.

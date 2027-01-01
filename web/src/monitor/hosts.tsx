@@ -237,7 +237,8 @@ export function FleetUpdates({ hosts }: { hosts: any[] }) {
   )
 }
 
-const INSTALL_TABS = [{ id: "linux", label: "Linux" }, { id: "ansible", label: "Ansible" }, { id: "windows", label: "Windows (beta)" }]
+const INSTALL_TABS = [{ id: "linux", label: "Linux" }, { id: "haos", label: "Home Assistant OS" }, { id: "ansible", label: "Ansible" }, { id: "windows", label: "Windows (beta)" }]
+const HA_REPOSITORY = "https://github.com/midnights-ra1n/nyx-stack#stable"
 
 /** The install command of a host, for the address the host can reach the monitor at. */
 function InstallCommand({ id }: { id: string }) {
@@ -258,6 +259,12 @@ function InstallCommand({ id }: { id: string }) {
         {tab === "linux" && <>
           <p className="text-fg2">{t("Run this as root on the host.")}</p>
           <Copy text={data.curl} />
+        </>}
+        {tab === "haos" && <>
+          <p className="text-fg2">{t("In Home Assistant, open the app store (Settings, Apps), add this repository from the three-dot menu, then install Nyx agent.")}</p>
+          <Copy text={HA_REPOSITORY} />
+          <p className="text-fg2">{t("In its Configuration tab, choose Edit in YAML from the three-dot menu, paste these lines, save and start it. On a Raspberry Pi or a mini PC, put physical instead of vm.")}</p>
+          <Copy text={Object.entries({ url: data.ansible?.nyx_agent_url, token: data.token, key: data.key, kind: data.kind === "physical" ? "physical" : "vm", dns: data.dns?.join(","), relay_key: data.relay_key }).filter(([, v]) => v).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")} />
         </>}
         {tab === "ansible" && <>
           <p className="text-fg2">{t("Or use these variables with the Ansible role.")}</p>

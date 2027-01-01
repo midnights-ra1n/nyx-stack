@@ -136,6 +136,9 @@ func run(cfg Config) error {
 			logf("report failed: %v", err)
 			a.tell(func(c *collector) { c.restore(report) })
 		} else {
+			if restart && onHaos() {
+				return haRestart()
+			}
 			if restart {
 				return nil // systemd brings the new binary up
 			}
@@ -156,7 +159,7 @@ func run(cfg Config) error {
 // watching.
 func (a *agent) tailLogs(cfg *Config, until time.Time) {
 	for time.Now().Before(until) {
-		live, err := a.link.logs(cfg, liveLines())
+		live, err := a.link.logs(cfg, a.collector.liveLines())
 		if err != nil {
 			logf("live logs failed: %v", err)
 		}
