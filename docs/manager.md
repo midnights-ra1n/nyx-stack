@@ -9,7 +9,7 @@ top of each of them to move between them.
 | --- | --- | --- |
 | Assets | Overview | |
 | | Inventory | Inventory, Virtual, Components, Places, [Discovery](#discovery), [Labels](#labels) |
-| | [Costs](#costs) | Electricity costs, [Electricity prices](#electricity-prices), [Licences and subscriptions](#licences-and-subscriptions) |
+| | [Costs](#costs) | Electricity costs, [Cost per machine](#cost-per-machine), [Electricity prices](#electricity-prices), [Licences and subscriptions](#licences-and-subscriptions) |
 | | [Backups](#backups) | |
 | Network | IPAM | IPAM, [DNS](#dns) |
 | | Network map | Network map, [Cabling](#cabling), VPN links |
@@ -343,6 +343,20 @@ Subscriptions are counted on their own tab, [Licences and subscriptions](#licenc
 
 The monitor keeps one sample per plug every 5 minutes; the manager reads them per hour
 (`/api/monitor/power_hours`), for the last 32 days.
+
+### Cost per machine
+
+**Costs, Cost per machine** adds up what each device and guest costs in a month and in a year:
+
+| Column | Where it comes from |
+| --- | --- |
+| Electricity | The **Metered plug** of the device (**Management** tab of its form), by its name in the monitor. What it drew over the last 30 days, or since it is measured, each hour at its own price, brought to an average month. Devices on one plug share it equally |
+| Subscriptions | The [licences and subscriptions](#licences-and-subscriptions) whose **Machine** names it, yearly ones spread over twelve months |
+| Purchase | The price of the device, and one-off licences, spread over the years chosen at the top, 5 by default. Nothing once they are over. Without a date, a purchase counts as recent |
+
+Plugs and subscriptions tied to no machine are listed after them, so the total is that of the whole
+homelab. A guest only counts its own subscriptions: the electricity stays with the server it runs on.
+Decommissioned devices are left out.
 
 ### Electricity prices
 

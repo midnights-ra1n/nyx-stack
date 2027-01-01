@@ -54,6 +54,8 @@ What users notice in each stable release. Files and betas are on the
   up to date, and a word when a new device joins.
 - **Runbooks in alerts**: with a linked manager, an alert names the runbooks of its machine, in the
   page and in notifications.
+- **Cost per machine** in the manager: electricity of its plug, subscriptions, and its price spread
+  over the years, per month and per year.
 - **Automatic backups** of each server to a folder, S3 storage or Nextcloud, at the hour you choose,
   with a notification when one fails.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and

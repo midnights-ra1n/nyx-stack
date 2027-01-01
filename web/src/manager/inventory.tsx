@@ -69,6 +69,7 @@ export const HARDWARE: Col[] = [
   { key: "invoice_number", label: "Invoice number", mono: true, formOnly: true },
   { key: "price", label: "Price", type: "number", formOnly: true, hint: "Taxes included, in your currency." },
   { key: "purchased_at", label: "Purchased", type: "date", formOnly: true },
+  { key: "plug", label: "Metered plug", suggest: true, formOnly: true, section: "Electricity", hint: "The name of its plug in the linked monitor, for the cost per machine. Devices on one plug share what it draws." },
   { key: "in_service_at", label: "In service since", type: "date", formOnly: true, section: "Warranty and life" },
   { key: "warranty_until", label: "Warranty until", type: "date", render: (h) => { const w = warranty(h.warranty_until); return w ? <span className={levelText[w.level]}>{w.label}</span> : "—" } },
 ]

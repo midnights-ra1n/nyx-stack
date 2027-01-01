@@ -1,12 +1,13 @@
 import { ArrowPathIcon, CheckIcon, PlusIcon } from "@heroicons/react/24/outline"
 import { useState } from "react"
-import { Button, Empty, ErrorNote, Panel, Skeleton, Stat, Status, Table, Td, Unavailable } from "../ui/components"
+import { Button, Empty, ErrorNote, Panel, Skeleton, Stat, Status, Table, Td, Unavailable, Variable } from "../ui/components"
 import { type Col, CrudPage, RecordForm } from "../ui/crud"
 import { t } from "../ui/i18n"
-import { api, fmt, type Level, levelText, useApi } from "../ui/lib"
+import { api, fmt, type Level, levelText, useApi, useStored } from "../ui/lib"
 import { money } from "../ui/energy"
 import { MANAGER_POWER, PowerPage, useEnergy } from "../ui/power"
 import { Link, PageHeader, Section } from "../ui/shell"
+import { machineCosts } from "./machine-costs"
 import { useNames } from "./records"
 
 const same = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -33,7 +34,7 @@ function subscriptionCols(names: string[], cur: string): Col[] {
     { key: "name", label: "Name", required: true, section: "Subscription", hint: "Such as Proxmox Community, home.example.org, or Hetzner CX22." },
     { key: "kind", label: "Kind", type: "select", options: KINDS },
     { key: "vendor", label: "Vendor", suggest: ["Proxmox", "OVHcloud", "Hetzner", "Scaleway", "Gandi", "Cloudflare", "Namecheap", "Microsoft", "Synology", "Backblaze", "Tailscale", "Let's Encrypt"] },
-    { key: "asset", label: "For", suggest: names, hint: "The device or guest it covers, if any." },
+    { key: "asset", label: "Machine", suggest: names, hint: "The device or guest it covers, if any." },
     { key: "license_key", label: "Licence key", mono: true, formOnly: true, hint: "Kept on this server; never sent through MCP or a shared link." },
     { key: "seats", label: "Seats", type: "number", formOnly: true },
     { key: "cost", label: "Cost", type: "number", section: "Cost and dates", render: (s) => (s.cost ? `${money(s.cost, cur)} / ${t(PERIODS.find((p) => p.value === s.period)?.label ?? "")}`.replace(/ \/ $/, "") : "—") },
@@ -142,6 +143,49 @@ export function DeviceBackups({ name }: { name: string }) {
 /** What the plugs of the linked monitor cost: the same page as the monitor's power use. */
 export function Costs() {
   return <PowerPage src={MANAGER_POWER} title="Electricity costs" empty={t("No plug measures anything yet. Add your Meross plugs in the monitor.")} />
+}
+
+const YEARS = [1, 2, 3, 4, 5, 7, 10]
+const ORIGIN: Record<string, string> = { plug: "Plug without a machine", subscription: "Subscription without a machine" }
+
+/** What each machine costs in a month: its electricity, what is paid for it, and its price spread over the years. */
+export function MachineCosts() {
+  const e = useEnergy(MANAGER_POWER)
+  const list = (coll: string) => useApi(`/api/c/${coll}?perPage=500`, { poll: false }).data?.items as any[] | undefined
+  const hardware = list("hardware"), guests = list("virtual_assets"), subs = list("subscriptions")
+  const [years, setYears] = useStored("nyx.costs.years", 5)
+  const ready = hardware && guests && subs && e.cfg.data && (e.hours.data !== undefined || e.hours.error)
+  const machines = [...(hardware ?? []).filter((h) => h.status !== "Decommissioned").map((h) => ({ ...h, to: `/hardware/${h.id}` })), ...(guests ?? []).map((g) => ({ id: g.id, name: g.name, to: `/virtual/${g.id}` }))]
+  const rows = ready ? machineCosts(machines, subs, e.hours.data, e.priceAt, years) : []
+  const sum = (k: "month" | "power" | "subs" | "purchase") => rows.reduce((n, r) => n + r[k], 0)
+  const cell = (v: number) => <Td className="text-right tabular-nums">{v > 0 ? money(v, e.cur) : <span className="text-fg3">—</span>}</Td>
+  return (
+    <>
+      <PageHeader title={t("Cost per machine")} subtitle="Electricity, licences and subscriptions, and purchases spread over the years" variables={<Variable label="Purchases spread over" value={String(years)} onChange={(v) => setYears(Number(v))} options={YEARS.map((y) => ({ value: String(y), label: t(y === 1 ? "{n} year" : "{n} years", { n: y }), raw: true }))} />} />
+      <Section>
+        {e.old && <Unavailable reason={e.old} />}
+        <ErrorNote>{e.hours.error}</ErrorNote>
+        {ready && !e.linked && <p className="rounded-panel border border-line bg-surface px-5 py-2.5 text-fg2">{t("Link the monitor in Settings, Integrations: its Meross plugs measure the electricity counted here.")}</p>}
+        {ready && e.linked && !e.priced && <p className="rounded-panel border border-line bg-surface px-5 py-2.5 text-fg2">{t("Enter the prices of your contract to count the electricity.")} <Link to="/costs/prices" className="text-accent">{t("Electricity prices")}</Link></p>}
+        <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
+          {([["Per month", sum("month")], ["Per year", sum("month") * 12], ["Electricity per month", sum("power")], ["Subscriptions per month", sum("subs")]] as const).map(([label, v]) => <div key={label} className="rounded-panel border border-line bg-surface px-5 py-3"><Stat label={label} value={ready ? money(v, e.cur) : "—"} /></div>)}
+        </div>
+        <Panel title={t("Cost per machine")} flush help="Electricity is what the plug drew over the last 30 days, or since it is measured, brought to an average month. Give each device its plug, its price and its purchase date in its Management tab; a subscription counts for the machine it names.">
+          {!ready ? <div className="px-5 pb-5"><Skeleton lines={6} /></div> : !rows.length ? <div className="px-5 pb-5"><Empty>{t("Nothing to count yet. Give a device its plug, its price or a subscription.")}</Empty></div> : (
+            <Table head={["Machine", "Electricity", "Subscriptions", "Purchase", "Per month", "Per year"]}>
+              {rows.map((r) => (
+                <tr key={r.key}>
+                  <Td className="font-medium">{r.to ? <Link to={r.to} className="hover:text-accent">{r.name}</Link> : <>{r.name}<span className="block text-xs font-normal text-fg3">{t(ORIGIN[r.kind])}</span></>}</Td>
+                  <Td className="text-right tabular-nums">{r.power > 0 ? money(r.power, e.cur) : <span className="text-fg3">—</span>}{r.kwh > 0 && <span className="block text-xs text-fg3">{r.kwh.toFixed(r.kwh < 10 ? 1 : 0)} kWh</span>}</Td>
+                  {cell(r.subs)}{cell(r.purchase)}{cell(r.month)}{cell(r.month * 12)}
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Panel>
+      </Section>
+    </>
+  )
 }
 
 /** The dashboard card: what the electricity costs today, this week and this month, in big figures. */
