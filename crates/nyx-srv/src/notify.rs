@@ -413,6 +413,13 @@ impl Filter {
         any("severity", severities) + &any("host", hosts)
     }
 
+    /// The same choice as `query`, for an event already read.
+    pub fn takes(&self, e: &Value) -> bool {
+        let severities: Vec<&String> = self.severities.iter().flatten().filter(|s| SEVERITIES.contains(&s.as_str())).collect();
+        let mut hosts = self.hosts.split(',').map(str::trim).filter(|h| !h.is_empty()).peekable();
+        (severities.is_empty() || severities.iter().any(|s| e["severity"] == s.as_str())) && (hosts.peek().is_none() || hosts.any(|h| e["host"] == h))
+    }
+
     pub fn quiet(&self, hour: u32) -> bool {
         let (from, to) = (self.quiet_from, self.quiet_to);
         if from < to { (from..to).contains(&hour) } else { from != to && (hour >= from || hour < to) }
@@ -619,7 +626,7 @@ pub async fn tick(core: &Core) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn send_digest(core: &Core, rule: &Value, events: &[Value]) -> anyhow::Result<()> {
+pub async fn send_digest(core: &Core, rule: &Value, events: &[Value]) -> anyhow::Result<()> {
     let channel = core.pb.get("notif_channels", rule["channel"].as_str().unwrap_or_default()).await?;
     let html = channel["html"].as_bool().unwrap_or(false);
     let (title_tpl, body_tpl) = templates_of(&channel);

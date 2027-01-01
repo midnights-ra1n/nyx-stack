@@ -7,6 +7,7 @@ const FR: &[(&str, &str)] = &[
     ("Back to normal: {msg}", "Rétabli : {msg}"),
     ("Resolved: {msg}", "Résolu : {msg}"),
     ("Taken care of: {msg}", "Pris en charge : {msg}"),
+    ("Open for {d}, and nobody takes care of it.", "Ouverte depuis {d}, et personne ne s'en occupe."),
     ("By {who}: {note}", "Par {who} : {note}"),
     ("By {who}.", "Par {who}."),
     // The weekly and monthly reports, one line each.

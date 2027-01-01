@@ -176,6 +176,7 @@ and the events about none, such as EDF Tempo.
 | Daily digest | One digest at the chosen hour |
 | Weekly digest | One digest on the chosen day and hour |
 | Monthly digest | One digest on the chosen day and hour. Days stop at 28, so February is not skipped |
+| Only when nobody takes care of an alert | Monitor only. See [below](#when-nobody-reacts) |
 
 Rules sent as it happens have three more settings, all about not being bothered for
 nothing:
@@ -187,6 +188,17 @@ nothing:
   host rebooting or a disk spike does not wake anyone.
 - **Quiet hours**, for instance 22:00 to 07:00: events are held, then sent together when
   they end. **Critical events still go out** lets the serious ones through.
+
+### When nobody reacts
+
+A critical alert sent at night can go unseen. A rule with the delivery **Only when nobody takes care
+of an alert** watches the open ones, and tells its own channel of those still open after 15 minutes,
+or the delay you set, that [nobody took care of](monitoring.md#taking-care-of-an-alert). **Say it
+again** repeats it until someone does, or the problem is over.
+
+Pair two rules: the first as it happens, on the usual channel, the second on a phone or to someone
+else. The events, severities, hosts and quiet hours of the rule apply. An alert taken care of in time,
+or over by itself, is never told. The manager has no alerts, so it does not offer this delivery.
 
 Example: updates are checked every day, but a monthly rule on `update` sends a single
 summary on the 1st at 9:00, while a rule on critical `state` events reaches the phone

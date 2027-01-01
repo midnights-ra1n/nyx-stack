@@ -15,7 +15,7 @@ import { t } from "../ui/i18n"
 /** Host names come from the monitor, for the host filter of rules. */
 function Notifications() {
   const hosts = useApi<any[]>("/api/hosts", { poll: false })
-  return <NotificationSettings hosts={(hosts.data ?? []).map((h) => h.name)} />
+  return <NotificationSettings alerts hosts={(hosts.data ?? []).map((h) => h.name)} />
 }
 
 interface Plug { name: string; ip: string; mac: string }

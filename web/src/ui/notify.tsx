@@ -338,13 +338,14 @@ const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, "0")}:00` }))
 const WAITS = [0, 1, 2, 5, 10, 15, 30]
 
-function RuleEditor({ row, channels, hosts, onDone }: { row: any | null; channels: any[]; hosts: string[]; onDone: () => void }) {
+function RuleEditor({ row, channels, hosts, alerts, onDone }: { row: any | null; channels: any[]; hosts: string[]; alerts?: boolean; onDone: () => void }) {
   const [f, setF] = useState({
     name: row?.name ?? "", channel: row?.channel ?? channels[0]?.id ?? "", events: (row?.events ?? ["state"]) as string[],
     schedule: row?.schedule || "instant", min_gap_s: row?.min_gap_s ?? 900, hour: row?.hour ?? 8, day: row?.day ?? 1,
     severities: (row?.severities?.length ? row.severities : SEVERITIES.map(([k]) => k)) as string[], hosts: row?.hosts ?? "",
     delay_s: row?.delay_s ?? (row ? 0 : 120), skip_resolved: row?.skip_resolved ?? !row,
     quiet_from: row?.quiet_from ?? 0, quiet_to: row?.quiet_to ?? 0, quiet_crit: row?.quiet_crit ?? true,
+    after_min: row?.after_min || 15, repeat_min: row?.repeat_min ?? 0,
   })
   const [error, setError] = useState("")
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
@@ -358,6 +359,17 @@ function RuleEditor({ row, channels, hosts, onDone }: { row: any | null; channel
     } catch (e) { setError((e as Error).message) }
   }
   const quiet = f.quiet_from !== f.quiet_to
+  const quietHours = (
+    <fieldset>
+      <legend className="mb-1 text-[13px] text-fg2">{t("Quiet hours")}</legend>
+      <div className="grid grid-cols-2 gap-4">
+        <Select label="From" value={String(f.quiet_from)} onChange={(e) => set({ quiet_from: Number(e.target.value) })} options={HOURS} />
+        <Select label="To" value={String(f.quiet_to)} onChange={(e) => set({ quiet_to: Number(e.target.value) })} options={HOURS} />
+      </div>
+      <p className="mt-1 text-xs text-fg3">{quiet ? t("Held until {hour}, then sent together.", { hour: HOURS[f.quiet_to].label }) : t("Same hours: no quiet hours.")}</p>
+      {quiet && <Check label="Critical events still go out" checked={f.quiet_crit} onChange={(e) => set({ quiet_crit: e.target.checked })} />}
+    </fieldset>
+  )
   return (
     <Modal title={row ? "Edit rule" : "Add rule"} onClose={onDone} wide>
       <div className="grid grid-cols-2 gap-x-8 gap-y-4 max-md:grid-cols-1">
@@ -379,21 +391,20 @@ function RuleEditor({ row, channels, hosts, onDone }: { row: any | null; channel
         </div>
         <div className="flex flex-col gap-4">
           <h3 className="text-[14px] font-medium">{t("When")}</h3>
-          <Select label="Delivery" value={f.schedule} onChange={(e) => set({ schedule: e.target.value })} options={[{ value: "instant", label: "As it happens, grouped" }, { value: "daily", label: "Daily digest" }, { value: "weekly", label: "Weekly digest" }, { value: "monthly", label: "Monthly digest" }]} />
-          {f.schedule === "instant" ? (
+          <Select label="Delivery" value={f.schedule} onChange={(e) => set({ schedule: e.target.value })} options={[{ value: "instant", label: "As it happens, grouped" }, { value: "daily", label: "Daily digest" }, { value: "weekly", label: "Weekly digest" }, { value: "monthly", label: "Monthly digest" }, ...(alerts ? [{ value: "unacked", label: "Only when nobody takes care of an alert" }] : [])]} />
+          {f.schedule === "unacked" ? (
+            <>
+              <p className="text-fg2">{t("For a second channel: a phone, or someone else. It stays silent while alerts are taken care of, or over, in time.")}</p>
+              <Input label="Minutes an alert waits for someone" type="number" min={1} value={f.after_min} onChange={(e) => set({ after_min: Number(e.target.value) })} />
+              <Input label="Say it again every (minutes)" type="number" min={0} value={f.repeat_min} onChange={(e) => set({ repeat_min: Number(e.target.value) })} hint="Until someone takes care of it, or it is over. 0: only once." />
+              {quietHours}
+            </>
+          ) : f.schedule === "instant" ? (
             <>
               <Select label="Wait before sending" value={String(f.delay_s / 60)} onChange={(e) => set({ delay_s: Number(e.target.value) * 60 })} options={WAITS.map((m) => ({ value: String(m), label: m ? t("{n} min", { n: m }) : "No" }))} hint="What follows the first event in this time leaves in the same message." />
               <Input label="Minimum minutes between messages" type="number" min={0} value={f.min_gap_s / 60} onChange={(e) => set({ min_gap_s: Number(e.target.value) * 60 })} hint="Events during the gap are grouped into the next message." />
               <Check label="Skip problems that resolve before the message leaves" checked={f.skip_resolved} onChange={(e) => set({ skip_resolved: e.target.checked })} hint="Neither the problem nor its end is told. Works with a wait." />
-              <fieldset>
-                <legend className="mb-1 text-[13px] text-fg2">{t("Quiet hours")}</legend>
-                <div className="grid grid-cols-2 gap-4">
-                  <Select label="From" value={String(f.quiet_from)} onChange={(e) => set({ quiet_from: Number(e.target.value) })} options={HOURS} />
-                  <Select label="To" value={String(f.quiet_to)} onChange={(e) => set({ quiet_to: Number(e.target.value) })} options={HOURS} />
-                </div>
-                <p className="mt-1 text-xs text-fg3">{quiet ? t("Held until {hour}, then sent together.", { hour: HOURS[f.quiet_to].label }) : t("Same hours: no quiet hours.")}</p>
-                {quiet && <Check label="Critical events still go out" checked={f.quiet_crit} onChange={(e) => set({ quiet_crit: e.target.checked })} />}
-              </fieldset>
+              {quietHours}
             </>
           ) : (
             <>
@@ -413,12 +424,13 @@ function RuleEditor({ row, channels, hosts, onDone }: { row: any | null; channel
 
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`
 export const describe = (r: any) => [
+  r.schedule === "unacked" ? (r.repeat_min > 0 ? t("If nobody reacts in {n} min, then every {v0} min", { n: r.after_min, v0: r.repeat_min }) : t("If nobody reacts in {n} min", { n: r.after_min })) :
   r.schedule === "daily" ? t("Daily at {hour}", { hour: hh(r.hour) }) :
   r.schedule === "weekly" ? t("{day} at {hour}", { day: t(DAYS[r.day - 1] ?? "Monday"), hour: hh(r.hour) }) :
   r.schedule === "monthly" ? t("Day {day} at {hour}", { day: r.day, hour: hh(r.hour) }) :
   t("Grouped, at least {v0} min apart", { v0: Math.round(r.min_gap_s / 60) }),
   r.schedule === "instant" && r.delay_s > 0 && t("waits {n} min", { n: Math.round(r.delay_s / 60) }),
-  r.schedule === "instant" && r.quiet_from !== r.quiet_to && t("quiet {from}–{to}", { from: hh(r.quiet_from), to: hh(r.quiet_to) }),
+  (r.schedule === "instant" || r.schedule === "unacked") && r.quiet_from !== r.quiet_to && t("quiet {from}–{to}", { from: hh(r.quiet_from), to: hh(r.quiet_to) }),
 ].filter(Boolean).join(" · ")
 
 const scope = (r: any) => [
@@ -427,8 +439,8 @@ const scope = (r: any) => [
   splitTags(r.hosts).join(", "),
 ].filter(Boolean).join(" · ")
 
-/** Channels and rules. `hosts` suggests names for a rule's host filter. */
-export function NotificationSettings({ hosts = [] }: { hosts?: string[] }) {
+/** Channels and rules. `hosts` suggests names for a rule's host filter; `alerts`: this server has some. */
+export function NotificationSettings({ hosts = [], alerts }: { hosts?: string[]; alerts?: boolean }) {
   const channels = useApi("/api/c/notif_channels?sort=name", { poll: false })
   const rules = useApi("/api/c/notif_rules?sort=name", { poll: false })
   const seen = useApi("/api/c/notif_events?sort=-created&perPage=300", { poll: false })
@@ -487,7 +499,7 @@ export function NotificationSettings({ hosts = [] }: { hosts?: string[] }) {
         <div className="p-5"><Button disabled={!channels.data?.items.length} onClick={() => setRule(null)}><PlusIcon className="size-5" aria-hidden />{t("Add rule")}</Button></div>
       </Panel>
       {channel !== undefined && <ChannelEditor row={channel} onDone={() => { setChannel(undefined); channels.reload() }} />}
-      {rule !== undefined && <RuleEditor row={rule} channels={channels.data.items} hosts={known} onDone={() => { setRule(undefined); rules.reload() }} />}
+      {rule !== undefined && <RuleEditor row={rule} channels={channels.data.items} hosts={known} alerts={alerts} onDone={() => { setRule(undefined); rules.reload() }} />}
     </>
   )
 }

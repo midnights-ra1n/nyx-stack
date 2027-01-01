@@ -18,7 +18,7 @@ and are rebuilt from agents and rollups after a restart.
 | `passkeys` | WebAuthn credentials per user | Until removed |
 | `mcp_tokens` | Hashed MCP tokens | Until revoked |
 | `notif_channels` | Shoutrrr URL, templates, language, and the layout of the visual editor (`design`, empty when the templates are written by hand) | Always |
-| `notif_rules` | Events, severities, hosts, channel, schedule, wait, quiet hours, last send and last error | Always |
+| `notif_rules` | Events, severities, hosts, channel, schedule, wait, quiet hours, for the schedule `unacked` the minutes an alert waits for someone (`after_min`) and between two reminders (`repeat_min`), last send and last error | Always |
 | `notif_events` | Everything that could be notified | 40 days |
 | `notif_claims` | On a shared database, which server sends a digest | 10 minutes |
 
@@ -28,7 +28,7 @@ and are rebuilt from agents and rollups after a restart.
 | --- | --- | --- |
 | `hosts` | Enrolled hosts, with their token and key, whether they are kept out of alerts (`muted`, until `muted_until` when it is set) or out of the MCP server's answers (`mcp_hidden`), what they alert on (`alerting`, JSON) and their `tags`, comma-separated | Until deleted |
 | `rollups` | Host averages, every five minutes then every hour. `values` holds the rest by name: load, disk traffic, each temperature, and each container for the first 7 days | Chosen retention |
-| `alerts` | Open and resolved alerts, with who takes care of one (`acked_by`, `acked_at`, `ack_note`). `started_at` is when one opened if it came from another monitor of the cluster, else `created` says it. Status pages show the last 90 days as incidents | Chosen retention once resolved, and at least 90 days |
+| `alerts` | Open and resolved alerts, with who takes care of one (`acked_by`, `acked_at`, `ack_note`), and when each rule told that nobody does (`escalated`, by rule id). `started_at` is when one opened if it came from another monitor of the cluster, else `created` says it. Status pages show the last 90 days as incidents | Chosen retention once resolved, and at least 90 days |
 | `probes` | Probe definitions, with SNMP items as JSON, the id of their `category` (empty for none), and whether they are paused (`enabled` false), kept out of alerts (`muted`, `muted_until`) or out of the MCP server's answers (`mcp_hidden`). `keyword` is the text a website must hold, `push_token` the secret of a heartbeat's address, `last_push` its last call. `run_from` says where it runs in a [cluster](monitoring.md#where-a-probe-runs), in order and comma-separated: `primary` or the name of a node, empty for the primary confirmed by every node | Until deleted |
 | `probe_categories` | Categories of the probe list: `name` and `position` | Until deleted |
 | `pipelines` | CI/CD pipelines followed: forge, address, repository, branch, token | Until deleted |

@@ -129,6 +129,7 @@ fn spawn_loops(app: Arc<App>) {
     task!(60, "probe reload", |a: Arc<App>| async move { probes::reload(&a).await });
     own!(pipelines::EVERY_S, "pipelines", |a: Arc<App>| async move { pipelines::tick(&a).await });
     own!(forecast::EVERY_S, "disk forecast", |a: Arc<App>| async move { forecast::run(&a).await });
+    own!(60, "escalation", |a: Arc<App>| async move { alerts::escalate(&a).await });
     own!(600, "image updates", |a: Arc<App>| async move { images::tick(&a).await });
     own!(7, "cve severities", |a: Arc<App>| async move { cve::fill(&a).await });
     // Often, so the page follows the plugs live and the energy between two readings tracks the draw.

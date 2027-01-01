@@ -42,6 +42,8 @@ What users notice in each stable release. Files and betas are on the
   unlike passkeys. See [the docs](docs/security.md#code-at-sign-in).
 - **Take care of an alert**: say you are on it, with a note. The others see it, and the alert leaves
   the count in the menu.
+- **A second call when nobody reacts**: a notification rule can tell another channel of the alerts
+  nobody took care of after some minutes, and say it again until someone does.
 - **Automatic backups** of each server to a folder, S3 storage or Nextcloud, at the hour you choose,
   with a notification when one fails.
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and
