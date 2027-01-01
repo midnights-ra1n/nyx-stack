@@ -1,3 +1,6 @@
+# miniflare (wrangler's local server) pins a vulnerable ws; drop this once it moves on.
+overrides:
+  ws: ^8.23.4
 allowBuilds:
   esbuild: true
   workerd: true

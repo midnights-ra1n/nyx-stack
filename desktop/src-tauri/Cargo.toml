@@ -27,7 +27,7 @@ sys-locale = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Server passwords, in the system keychain (src/account.rs).
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "vendored"] }
 # The same client and trust store as the agent: a homelab CA in the system store is honoured.
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "json"] }
 
@@ -41,3 +41,6 @@ strip = true
 # The main window's frame: its shadow without the system title bar (src/chrome.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+# Turns on the encryption keyring talks to the Secret Service with. Its own `crypto-rust` feature
+# does the same, but also locks the unused `secret-service` and its vulnerable zbus 4.
+dbus-secret-service = { version = "4", features = ["crypto-rust"] }
