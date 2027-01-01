@@ -16,7 +16,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::Utc;
+use jiff::Timestamp;
 use nyx_proto::sha256_hex;
 use nyx_srv::{
     auth::{Person, Session},
@@ -162,7 +162,7 @@ pub async fn run(app: &Arc<App>) -> anyhow::Result<()> {
     let done = copy(app, &s).await;
     let mut live = app.mirror.state.lock().unwrap();
     match &done {
-        Ok(()) => (live.copied, live.error) = (Utc::now().timestamp(), String::new()),
+        Ok(()) => (live.copied, live.error) = (Timestamp::now().as_second(), String::new()),
         Err(e) => live.error = format!("{e:#}"),
     }
     done

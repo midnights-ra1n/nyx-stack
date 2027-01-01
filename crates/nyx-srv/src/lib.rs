@@ -24,7 +24,7 @@ pub mod totp;
 pub mod vault;
 pub mod web;
 
-pub use pb::{pb_date, pb_quote, Pb};
+pub use pb::{in_days, pb_date, pb_quote, Pb};
 pub use web::{ApiError, ApiResult};
 
 use std::sync::{Arc, Mutex};

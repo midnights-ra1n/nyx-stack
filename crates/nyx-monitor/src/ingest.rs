@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use chrono::Utc;
+use jiff::Timestamp;
 use nyx_proto::*;
 use nyx_srv::{notify, random_hex, system, ApiError, ApiResult};
 use serde_json::json;
@@ -35,7 +35,7 @@ fn authenticate(app: &App, h: &HeaderMap, payload: &[u8]) -> Result<(String, Str
     let token = header(h, "x-nyx-token").ok_or_else(denied)?;
     let ts: u64 = header(h, "x-nyx-ts").and_then(|t| t.parse().ok()).ok_or_else(denied)?;
     let sig = header(h, "x-nyx-sig").ok_or_else(denied)?;
-    if (Utc::now().timestamp() - ts as i64).abs() > CLOCK_SKEW_S {
+    if (Timestamp::now().as_second() - ts as i64).abs() > CLOCK_SKEW_S {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "clock skew too large"));
     }
     let st = app.lock();
@@ -83,7 +83,7 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) ->
         watch_containers(&app, &id, &guests).await?;
         link_vms(&app, &id, &guests).await?;
     }
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let mut st = app.lock();
     let st_viewed = st.viewed_until;
     let on_battery = st.on_battery;
@@ -111,7 +111,7 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
     let pending_updates = report.updates.as_ref().map(|u| (u.len(), u.iter().filter(|p| p.security).count()));
     let (applied, wanted, name, tell_updates) = {
         let mut st = app.lock();
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         let applied = st.apply(id, report, now).ok_or_else(ApiError::not_found)?;
         let th = st.thresholds;
         let h = st.hosts.get(id).ok_or_else(ApiError::not_found)?;
@@ -141,7 +141,7 @@ async fn live_logs(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes)
     let (id, key) = authenticate(&app, &headers, &body)?;
     standing_by(&app)?;
     let logs: LiveLogs = serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let mut st = app.lock();
     let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
     let live = h.watched_until > now;
@@ -294,7 +294,7 @@ async fn watch_containers(app: &App, parent: &str, guests: &[Guest]) -> ApiResul
     let mut plan = {
         let st = app.lock();
         let Some(p) = st.hosts.get(parent) else { return Ok(()) };
-        let plan = plan_watch(&st.hosts, p, guests, Utc::now().timestamp());
+        let plan = plan_watch(&st.hosts, p, guests, Timestamp::now().as_second());
         // A host made here would have a key the primary knows nothing of: a stand-in only measures.
         if st.cluster.standin.is_some() { Watch { measure: plan.measure, ..Watch::default() } } else { plan }
     };
@@ -324,7 +324,7 @@ async fn watch_containers(app: &App, parent: &str, guests: &[Guest]) -> ApiResul
         }
     }
     // The node measures the container until its own agent reports, then lets it.
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     for (id, vmid) in plan.install {
         let creds = app.lock().hosts.get_mut(&id).map(|h| { h.ct_install_at = now; (h.token.clone(), h.key.clone()) });
         if let Some((token, key)) = creds {
@@ -382,7 +382,7 @@ async fn binary(State(app): State<Arc<App>>, Path(name): Path<String>, headers: 
     let bytes = tokio::fs::read(file).await.map_err(|_| ApiError::not_found())?;
     let mut res = ([(header::CONTENT_TYPE, "application/octet-stream")], bytes.clone()).into_response();
     if let Ok((_, key)) = signed {
-        let ts = Utc::now().timestamp() as u64;
+        let ts = Timestamp::now().as_second() as u64;
         let sha = sha256_hex(&bytes);
         let sig = sign(&key, ts, sha.as_bytes());
         let h = res.headers_mut();

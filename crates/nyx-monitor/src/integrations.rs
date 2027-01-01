@@ -4,7 +4,8 @@
 use crate::state::App;
 use anyhow::Context;
 use axum::{extract::{Query, State}, routing::{get, post}, Json, Router};
-use chrono::{DateTime, Datelike, Days, NaiveDate, TimeDelta, Timelike, Utc};
+use nyx_srv::in_days;
+use jiff::{civil::{Date, DateTime, date}, tz::TimeZone, SignedDuration, Timestamp};
 use md5::{Digest, Md5};
 use nyx_srv::{auth::Session, notify, random_hex, ApiError, ApiResult};
 use serde::Deserialize;
@@ -17,25 +18,25 @@ const QUOTAS: [(&str, i64); 3] = [("BLUE", 300), ("WHITE", 43), ("RED", 22)];
 /// RTE publishes tomorrow around 11:00 and rate-limits; a refresh per hour is plenty.
 const TEMPO_TTL: Duration = Duration::from_secs(3600);
 
-fn season_start(today: NaiveDate) -> NaiveDate {
+fn season_start(today: Date) -> Date {
     let year = if today.month() >= 9 { today.year() } else { today.year() - 1 };
-    NaiveDate::from_ymd_opt(year, 9, 1).expect("valid date")
+    date(year, 9, 1)
 }
 
-fn tempo_days(calendar: &Value) -> Vec<(NaiveDate, &str)> {
+fn tempo_days(calendar: &Value) -> Vec<(Date, &str)> {
     calendar["tempo_like_calendars"]["values"].as_array().map_or(vec![], |a| {
         a.iter()
-            .filter_map(|v| Some((NaiveDate::parse_from_str(v["start_date"].as_str()?.get(..10)?, "%Y-%m-%d").ok()?, v["value"].as_str()?)))
+            .filter_map(|v| Some((v["start_date"].as_str()?.get(..10)?.parse().ok()?, v["value"].as_str()?)))
             .collect()
     })
 }
 
 /// Reduce the RTE calendar to today, tomorrow and days left per colour. Days are
 /// taken from `start_date` so a timezone offset cannot shift them.
-pub fn summarize(calendar: &Value, today: NaiveDate) -> Value {
+pub fn summarize(calendar: &Value, today: Date) -> Value {
     let days = tempo_days(calendar);
     // RTE can list a day as NON_DEFINED until it is decided.
-    let colour = |d: Option<NaiveDate>| d.and_then(|d| days.iter().find(|x| x.0 == d)).map(|x| x.1).filter(|c| QUOTAS.iter().any(|q| q.0 == *c));
+    let colour = |d: Option<Date>| d.and_then(|d| days.iter().find(|x| x.0 == d)).map(|x| x.1).filter(|c| QUOTAS.iter().any(|q| q.0 == *c));
     let start = season_start(today);
     let remaining: Value = QUOTAS
         .iter()
@@ -44,34 +45,40 @@ pub fn summarize(calendar: &Value, today: NaiveDate) -> Value {
         .into();
     // Every decided day of the season, for the manager to price past consumption.
     let decided: serde_json::Map<String, Value> = days.iter().filter(|d| QUOTAS.iter().any(|q| q.0 == d.1)).map(|d| (d.0.to_string(), json!(d.1))).collect();
-    json!({"date": today, "today": colour(Some(today)), "tomorrow": colour(today.succ_opt()), "remaining": remaining, "days": decided})
+    json!({"date": today, "today": colour(Some(today)), "tomorrow": colour(today.tomorrow().ok()), "remaining": remaining, "days": decided})
 }
 
-fn last_sunday(year: i32, month: u32) -> NaiveDate {
-    let last = NaiveDate::from_ymd_opt(year, month, 31).expect("March and October have 31 days");
-    last - Days::new(last.weekday().num_days_from_sunday().into())
+fn last_sunday(year: i16, month: i8) -> Date {
+    let last = date(year, month, 31);
+    last - in_days(last.weekday().to_sunday_zero_offset().into())
 }
 
 /// Hours ahead of UTC in France, which is on summer time from the last Sunday of March
 /// to the last Sunday of October. Costs less than a time zone database for one zone.
-fn paris_hours(d: NaiveDate) -> i64 {
+fn paris_hours(d: Date) -> i64 {
     if d >= last_sunday(d.year(), 3) && d < last_sunday(d.year(), 10) { 2 } else { 1 }
 }
 
 /// With the wrong offset this is 01:00 in summer, past RTE's limit of two days ahead.
-fn paris_midnight(d: NaiveDate) -> String {
+fn paris_midnight(d: Date) -> String {
     format!("{d}T00:00:00+0{}:00", paris_hours(d))
 }
 
-fn paris_today(now: DateTime<Utc>) -> NaiveDate {
-    (now + TimeDelta::hours(paris_hours(now.date_naive()))).date_naive()
+/// The offset is read from the UTC date, wrong for at most an hour on the two nights the clocks change.
+fn paris_time(t: Timestamp) -> DateTime {
+    let utc = TimeZone::UTC.to_datetime(t);
+    utc + SignedDuration::from_hours(paris_hours(utc.date()))
+}
+
+fn paris_today(now: Timestamp) -> Date {
+    paris_time(now).date()
 }
 
 /// The season so far, plus tomorrow. RTE refuses more than 366 days, which only a leap
 /// year reaches, on 31 August: that one day then counts the first day of the season as left.
-fn calendar_window(today: NaiveDate) -> (NaiveDate, NaiveDate) {
-    let end = today + Days::new(2);
-    (season_start(today).max(end - Days::new(366)), end)
+fn calendar_window(today: Date) -> (Date, Date) {
+    let end = today + in_days(2);
+    (season_start(today).max(end - in_days(366)), end)
 }
 
 fn credentials(cfg: &Value) -> Option<(&str, &str)> {
@@ -99,7 +106,7 @@ async fn checked(res: reqwest::Response) -> anyhow::Result<reqwest::Response> {
     anyhow::bail!(explain(status, &res.text().await.unwrap_or_default()))
 }
 
-async fn fetch_calendar(app: &App, id: &str, secret: &str, today: NaiveDate) -> anyhow::Result<Value> {
+async fn fetch_calendar(app: &App, id: &str, secret: &str, today: Date) -> anyhow::Result<Value> {
     let res = app.http.post(format!("{RTE}/token/oauth/")).basic_auth(id, Some(secret)).send().await.context("cannot reach RTE")?;
     let token: Value = checked(res).await?.json().await?;
     let (start, end) = calendar_window(today);
@@ -116,7 +123,7 @@ async fn fetch_calendar(app: &App, id: &str, secret: &str, today: NaiveDate) -> 
 }
 
 async fn fetch_tempo(app: &App, id: &str, secret: &str) -> anyhow::Result<Value> {
-    let today = paris_today(Utc::now());
+    let today = paris_today(Timestamp::now());
     Ok(summarize(&fetch_calendar(app, id, secret, today).await?, today))
 }
 
@@ -133,7 +140,7 @@ async fn refresh_tempo(app: &App) -> anyhow::Result<Value> {
 
 /// Today's summary, from memory while it is fresh. Also served to a linked manager.
 pub async fn tempo_now(app: &App) -> anyhow::Result<Value> {
-    let today = paris_today(Utc::now()).to_string();
+    let today = paris_today(Timestamp::now()).to_string();
     let fresh = app.lock().tempo.as_ref().filter(|(at, v)| at.elapsed() < TEMPO_TTL && v["date"] == today.as_str()).map(|(_, v)| v.clone());
     match fresh {
         Some(v) => Ok(v),
@@ -160,14 +167,14 @@ fn tomorrow_notice(v: &Value) -> Option<(&'static str, String, String)> {
 /// Keeps the days fresh for display pages and tells tomorrow's colour once, as soon as
 /// RTE has it. A published day never changes, so RTE is left alone until the next day.
 pub async fn tempo_tick(app: &App) -> anyhow::Result<()> {
-    let today = paris_today(Utc::now());
+    let today = paris_today(Timestamp::now());
     let known = app.lock().tempo.as_ref().map(|(_, v)| v.clone()).filter(|v| v["date"] == today.to_string().as_str() && !v["tomorrow"].is_null());
     let v = match known {
         Some(v) => v,
         None => refresh_tempo(app).await?,
     };
     let Some((severity, title, message)) = tomorrow_notice(&v) else { return Ok(()) };
-    let day = today + Days::new(1);
+    let day = today + in_days(1);
     let pb = &app.core.pb;
     if pb.setting("tempo_told").await?.is_some_and(|s| s["day"] == day.to_string().as_str()) {
         return Ok(());
@@ -191,27 +198,27 @@ fn calendar(cfg: &Value) -> Option<Calendar> {
 
 /// An all-day event that leaves the day free. Nothing in it depends on when it is sent,
 /// so sending a day twice changes nothing.
-fn tempo_event(day: NaiveDate, colour: &str) -> Option<String> {
+fn tempo_event(day: Date, colour: &str) -> Option<String> {
     let (summary, css) = match colour {
         "BLUE" => ("🔵 Bleu", "blue"),
         "WHITE" => ("⚪️ Blanc", "white"),
         "RED" => ("🔴 Rouge", "red"),
         _ => return None,
     };
-    let (start, end) = (day.format("%Y%m%d"), (day + Days::new(1)).format("%Y%m%d"));
+    let (start, end) = (day.strftime("%Y%m%d"), (day + in_days(1)).strftime("%Y%m%d"));
     Some(format!(
         "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Nyx//Tempo//EN\r\nBEGIN:VEVENT\r\nUID:nyx-tempo-{day}\r\nDTSTAMP:{start}T000000Z\r\nDTSTART;VALUE=DATE:{start}\r\nDTEND;VALUE=DATE:{end}\r\nSUMMARY:{summary}\r\nCOLOR:{css}\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     ))
 }
 
 /// Oldest first, so that the last one tells how far the calendar goes.
-fn new_days(mut days: Vec<(NaiveDate, &str)>, last: Option<NaiveDate>) -> Vec<(NaiveDate, &str)> {
+fn new_days(mut days: Vec<(Date, &str)>, last: Option<Date>) -> Vec<(Date, &str)> {
     days.retain(|d| last.is_none_or(|l| d.0 > l));
     days.sort();
     days
 }
 
-async fn send_days(http: &reqwest::Client, cal: &Calendar, days: &[(NaiveDate, &str)]) -> anyhow::Result<usize> {
+async fn send_days(http: &reqwest::Client, cal: &Calendar, days: &[(Date, &str)]) -> anyhow::Result<usize> {
     let mut sent = 0;
     for (day, colour) in days {
         let Some(event) = tempo_event(*day, colour) else { continue };
@@ -248,8 +255,8 @@ pub async fn sync_tempo_calendar(app: &App, all: bool) -> anyhow::Result<usize> 
         return Ok(0);
     };
     let synced = pb.setting("tempo_synced").await?.unwrap_or_default();
-    let last = (!all && synced["calendar"] == cal.url).then(|| synced["last"].as_str()?.parse::<NaiveDate>().ok()).flatten();
-    let today = paris_today(Utc::now());
+    let last = (!all && synced["calendar"] == cal.url).then(|| synced["last"].as_str()?.parse::<Date>().ok()).flatten();
+    let today = paris_today(Timestamp::now());
     if last.is_some_and(|d| d > today) {
         return Ok(0);
     }
@@ -295,7 +302,7 @@ fn meross_envelope(data: &Value, nonce: &str, ts: i64) -> Value {
 }
 
 async fn meross_call(app: &App, base: &str, path: &str, token: &str, data: &Value) -> anyhow::Result<Value> {
-    let body = meross_envelope(data, &random_hex(8).to_uppercase(), Utc::now().timestamp_millis());
+    let body = meross_envelope(data, &random_hex(8).to_uppercase(), Timestamp::now().as_millisecond());
     let res = app.http.post(format!("{base}{path}")).header("authorization", format!("Basic {token}").trim_end()).header("vender", "meross").header("apptype", "Android").json(&body).send().await.context("cannot reach Meross")?;
     anyhow::ensure!(res.status().is_success(), "Meross answered with status {}.", res.status().as_u16());
     res.json().await.context("unexpected answer from Meross")
@@ -350,7 +357,7 @@ fn mac_digits(mac: &str) -> String {
 }
 
 fn meross_get(key: &str, namespace: &str, payload: Value) -> Value {
-    let (id, ts) = (random_hex(16), Utc::now().timestamp());
+    let (id, ts) = (random_hex(16), Timestamp::now().as_second());
     let sign = nyx_proto::hex(&Md5::digest(format!("{id}{key}{ts}")));
     json!({"header": {"from": "/nyx", "messageId": id, "method": "GET", "namespace": namespace, "payloadVersion": 1, "sign": sign, "timestamp": ts}, "payload": payload})
 }
@@ -370,7 +377,7 @@ async fn read_plug(http: reqwest::Client, key: String, ip: String, mac: String) 
     if !mac.is_empty() {
         check_mac(&http, &key, &ip, &mac).await.map_err(|e| format!("{e:#}"))?;
     }
-    let body = meross_request(&key, &random_hex(16), Utc::now().timestamp());
+    let body = meross_request(&key, &random_hex(16), Timestamp::now().as_second());
     let r = http.post(format!("http://{ip}/config")).json(&body).timeout(Duration::from_secs(5)).send().await
         .map_err(|e| format!("cannot reach the plug: {}", e.without_url()))?;
     r.json::<Value>().await.ok().as_ref().and_then(reading).ok_or_else(|| "unexpected reply: is the key still valid? Sign in again.".to_string())
@@ -405,20 +412,19 @@ pub async fn poll_power(app: &App) -> anyhow::Result<()> {
 }
 
 /// The Tempo day an instant belongs to, which runs from 06:00 to 06:00 in Paris, and
-/// whether it falls in off-peak hours (22:00 to 06:00). The offset is read from the UTC
-/// date, wrong for at most an hour on the two nights the clocks change.
-fn tempo_slot(t: DateTime<Utc>) -> (NaiveDate, bool) {
-    let local = t + TimeDelta::hours(paris_hours(t.date_naive()));
-    let (date, hour) = (local.date_naive(), local.hour());
-    (if hour < 6 { date.pred_opt().unwrap_or(date) } else { date }, !(6..22).contains(&hour))
+/// whether it falls in off-peak hours (22:00 to 06:00).
+fn tempo_slot(t: Timestamp) -> (Date, bool) {
+    let local = paris_time(t);
+    let (date, hour) = (local.date(), local.hour());
+    (if hour < 6 { date.yesterday().unwrap_or(date) } else { date }, !(6..22).contains(&hour))
 }
 
 /// A power sample stands for one rollup flush, five minutes; a merged one for `n` of them.
 const SAMPLE_HOURS: f64 = 5.0 / 60.0;
 
 /// kWh drawn per Tempo day, `[peak, off-peak]`, from `(time, watts, samples merged)`.
-fn energy_days(rows: impl IntoIterator<Item = (DateTime<Utc>, f64, f64)>) -> BTreeMap<NaiveDate, [f64; 2]> {
-    let mut days: BTreeMap<NaiveDate, [f64; 2]> = BTreeMap::new();
+fn energy_days(rows: impl IntoIterator<Item = (Timestamp, f64, f64)>) -> BTreeMap<Date, [f64; 2]> {
+    let mut days: BTreeMap<Date, [f64; 2]> = BTreeMap::new();
     for (t, watts, n) in rows {
         let (day, off_peak) = tempo_slot(t);
         days.entry(day).or_default()[usize::from(off_peak)] += watts * n.max(1.0) * SAMPLE_HOURS / 1000.0;
@@ -428,20 +434,20 @@ fn energy_days(rows: impl IntoIterator<Item = (DateTime<Utc>, f64, f64)>) -> BTr
 
 /// The plugs' consumption per Tempo day over the last year, as far as retention keeps it.
 pub async fn power_days(app: &App) -> anyhow::Result<Value> {
-    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Utc::now() - TimeDelta::days(366))));
+    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Timestamp::now() - in_days(366))));
     let mut rows = vec![];
     app.core.pb.each("power_samples", &filter, "t", "t,watts,n", |r| {
-        let Some(t) = r["t"].as_str().and_then(|t| DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()) else { return };
-        rows.push((t.to_utc(), r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
+        let Some(t) = r["t"].as_str().and_then(|t| t.parse::<Timestamp>().ok()) else { return };
+        rows.push((t, r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
     }).await?;
     Ok(json!(energy_days(rows).into_iter().map(|(day, [hp, hc])| json!({"day": day, "hp": hp, "hc": hc})).collect::<Vec<_>>()))
 }
 
 /// kWh per plug and per hour, `(plug, unix start of the hour, kWh)`, from `(plug, time, watts, samples merged)`.
-fn energy_hours(rows: impl IntoIterator<Item = (String, DateTime<Utc>, f64, f64)>) -> Vec<(String, i64, f64)> {
+fn energy_hours(rows: impl IntoIterator<Item = (String, Timestamp, f64, f64)>) -> Vec<(String, i64, f64)> {
     let mut hours: BTreeMap<(String, i64), f64> = BTreeMap::new();
     for (plug, t, watts, n) in rows {
-        *hours.entry((plug, t.timestamp().div_euclid(3600) * 3600)).or_default() += watts * n.max(1.0) * SAMPLE_HOURS / 1000.0;
+        *hours.entry((plug, t.as_second().div_euclid(3600) * 3600)).or_default() += watts * n.max(1.0) * SAMPLE_HOURS / 1000.0;
     }
     hours.into_iter().map(|((plug, t), kwh)| (plug, t, kwh)).collect()
 }
@@ -449,11 +455,11 @@ fn energy_hours(rows: impl IntoIterator<Item = (String, DateTime<Utc>, f64, f64)
 /// Each plug's kWh per hour over the last 32 days, enough for the current week and month,
 /// and what each live plug drew since the last sample was written, in Wh.
 pub async fn power_hours(app: &App) -> anyhow::Result<Value> {
-    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Utc::now() - TimeDelta::days(32))));
+    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Timestamp::now() - in_days(32))));
     let mut rows = vec![];
     app.core.pb.each("power_samples", &filter, "t", "plug,t,watts,n", |r| {
-        let Some(t) = r["t"].as_str().and_then(|t| DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()) else { return };
-        rows.push((r["plug"].as_str().unwrap_or_default().to_string(), t.to_utc(), r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
+        let Some(t) = r["t"].as_str().and_then(|t| t.parse::<Timestamp>().ok()) else { return };
+        rows.push((r["plug"].as_str().unwrap_or_default().to_string(), t, r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
     }).await?;
     let hours: Vec<Value> = energy_hours(rows).into_iter().map(|(plug, t, kwh)| json!({"plug": plug, "t": t, "kwh": kwh})).collect();
     let (st, now) = (app.lock(), crate::power::now());
@@ -463,10 +469,10 @@ pub async fn power_hours(app: &App) -> anyhow::Result<Value> {
 
 /// The mean draw of each plug per slot of `step` seconds, `plug → unix start of the slot → W`.
 /// A merged row weighs as many samples as it stands for.
-fn power_slots(rows: impl IntoIterator<Item = (String, DateTime<Utc>, f64, f64)>, step: i64) -> BTreeMap<String, BTreeMap<i64, f64>> {
+fn power_slots(rows: impl IntoIterator<Item = (String, Timestamp, f64, f64)>, step: i64) -> BTreeMap<String, BTreeMap<i64, f64>> {
     let mut sums: BTreeMap<String, BTreeMap<i64, (f64, f64)>> = BTreeMap::new();
     for (plug, t, watts, n) in rows {
-        let s = sums.entry(plug).or_default().entry(t.timestamp().div_euclid(step) * step).or_default();
+        let s = sums.entry(plug).or_default().entry(t.as_second().div_euclid(step) * step).or_default();
         *s = (s.0 + watts * n.max(1.0), s.1 + n.max(1.0));
     }
     sums.into_iter().map(|(plug, slots)| (plug, slots.into_iter().map(|(t, (sum, n))| (t, sum / n)).collect())).collect()
@@ -474,11 +480,11 @@ fn power_slots(rows: impl IntoIterator<Item = (String, DateTime<Utc>, f64, f64)>
 
 /// What the plugs drew over a range, in watts: each plug, and all of them together.
 pub async fn power_series(app: &App, hours: i64) -> anyhow::Result<Value> {
-    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Utc::now() - TimeDelta::hours(hours))));
+    let filter = format!("t > {}", nyx_srv::pb_quote(&nyx_srv::pb_date(Timestamp::now() - SignedDuration::from_hours(hours))));
     let mut rows = vec![];
     app.core.pb.each("power_samples", &filter, "t", "plug,t,watts,n", |r| {
-        let Some(t) = r["t"].as_str().and_then(|t| DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()) else { return };
-        rows.push((r["plug"].as_str().unwrap_or_default().to_string(), t.to_utc(), r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
+        let Some(t) = r["t"].as_str().and_then(|t| t.parse::<Timestamp>().ok()) else { return };
+        rows.push((r["plug"].as_str().unwrap_or_default().to_string(), t, r["watts"].as_f64().unwrap_or(0.0), r["n"].as_f64().unwrap_or(1.0)));
     }).await?;
     // Samples are hourly past a week, so a longer range never asks for finer slots.
     let step = if hours <= 24 { 300 } else if hours <= 168 { 1800 } else { (hours * 3600 / 360).max(3600) };
@@ -536,8 +542,8 @@ pub fn router(app: Arc<App>) -> Router {
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    fn d(s: &str) -> Date {
+        s.parse().unwrap()
     }
 
     #[test]
@@ -553,7 +559,7 @@ mod tests {
 
     #[test]
     fn power_slots_average_each_plug_by_the_samples_a_row_stands_for() {
-        let at = |s: i64| DateTime::from_timestamp(s, 0).unwrap();
+        let at = |s: i64| Timestamp::from_second(s).unwrap();
         let rows = [("a", 3600, 100.0, 0.0), ("a", 3900, 400.0, 2.0), ("a", 7200, 50.0, 12.0), ("b", 3600, 10.0, 0.0)];
         let slots = power_slots(rows.map(|(p, t, w, n)| (p.to_string(), at(t), w, n)), 3600);
         assert_eq!(slots["a"], BTreeMap::from([(3600, 300.0), (7200, 50.0)]));
@@ -562,7 +568,7 @@ mod tests {
 
     #[test]
     fn today_changes_at_midnight_in_paris() {
-        let utc = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        let utc = |s: &str| s.parse::<Timestamp>().unwrap();
         assert_eq!(paris_today(utc("2026-07-01T22:30:00Z")), d("2026-07-02"));
         assert_eq!(paris_today(utc("2026-12-01T22:30:00Z")), d("2026-12-01"));
     }
@@ -572,16 +578,16 @@ mod tests {
         assert_eq!(calendar_window(d("2026-11-06")), (d("2026-09-01"), d("2026-11-08")));
         for today in [d("2027-08-31"), d("2028-08-31")] {
             let (start, end) = calendar_window(today);
-            assert!((end - start).num_days() <= 366, "{today}");
+            assert!((end - start).get_days() <= 366, "{today}");
         }
     }
 
     #[test]
     fn energy_is_summed_per_plug_and_hour() {
-        let t = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        let t = |s: &str| s.parse::<Timestamp>().unwrap();
         let rows = vec![("a".to_string(), t("2026-12-08T10:05:00Z"), 1200.0, 1.0), ("a".to_string(), t("2026-12-08T10:55:00Z"), 1200.0, 1.0), ("a".to_string(), t("2026-12-08T11:00:00Z"), 600.0, 12.0), ("b".to_string(), t("2026-12-08T10:10:00Z"), 60.0, 1.0)];
         let h = energy_hours(rows);
-        let at = t("2026-12-08T10:00:00Z").timestamp();
+        let at = t("2026-12-08T10:00:00Z").as_second();
         assert_eq!(h.len(), 3);
         assert_eq!((h[0].0.as_str(), h[0].1), ("a", at));
         assert!((h[0].2 - 0.2).abs() < 1e-9, "{h:?}");
@@ -683,7 +689,7 @@ mod tests {
 
     #[test]
     fn energy_lands_in_its_tempo_day_and_hours() {
-        let utc = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        let utc = |s: &str| s.parse::<Timestamp>().unwrap();
         let days = energy_days([
             (utc("2026-12-04T04:30:00Z"), 1200.0, 1.0),  // 05:30 in Paris: off-peak of the 3rd
             (utc("2026-12-04T05:00:00Z"), 1200.0, 1.0),  // 06:00: peak of the 4th

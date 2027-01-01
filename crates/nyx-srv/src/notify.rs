@@ -9,7 +9,8 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use chrono::{DateTime, Datelike, Duration, Local, TimeZone, Timelike, Utc};
+use crate::in_days;
+use jiff::{civil::Date, tz::TimeZone, SignedDuration, Timestamp, ZonedDateTime};
 use minijinja::{context, value::Serde, Environment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -440,38 +441,36 @@ pub fn skip_resolved(events: Vec<Value>) -> Vec<Value> {
 }
 
 /// Most recent scheduled instant at or before `now`, for periodic rules.
-fn last_slot<Tz: TimeZone>(t: &Timing, now: &DateTime<Tz>) -> Option<DateTime<Tz>> {
-    let at_hour = |d: chrono::NaiveDate| now.timezone().from_local_datetime(&d.and_hms_opt(t.hour.min(23), 0, 0)?).earliest();
-    let today = now.date_naive();
-    let slot_on = |back_days: i64| at_hour(today - Duration::days(back_days));
+fn last_slot(t: &Timing, now: &ZonedDateTime) -> Option<ZonedDateTime> {
+    // Where the clocks skip that hour, the one after it.
+    let at_hour = |d: Date| d.at(t.hour.min(23) as i8, 0, 0, 0).to_zoned_datetime(now.time_zone().clone()).ok();
+    let today = now.date();
+    let slot_on = |back_days: i64| at_hour(today - in_days(back_days));
     match t.schedule.as_str() {
         "daily" => slot_on(0).filter(|s| s <= now).or_else(|| slot_on(1)),
         "weekly" => {
             // `day`: 1 = Monday ... 7 = Sunday.
-            let back = (today.weekday().number_from_monday() as i64 - t.day.clamp(1, 7) as i64).rem_euclid(7);
+            let back = (i64::from(today.weekday().to_monday_one_offset()) - t.day.clamp(1, 7) as i64).rem_euclid(7);
             slot_on(back).filter(|s| s <= now).or_else(|| slot_on(back + 7))
         }
         "monthly" => {
             // Clamp to 28 so February does not silently skip a digest.
-            let day = t.day.clamp(1, 28);
-            let this = at_hour(today.with_day(day)?).filter(|s| s <= now);
-            this.or_else(|| {
-                let first = today.with_day(1)?;
-                at_hour((first - Duration::days(1)).with_day(day)?)
-            })
+            let day = t.day.clamp(1, 28) as i8;
+            let this = at_hour(today.with().day(day).build().ok()?).filter(|s| s <= now);
+            this.or_else(|| at_hour(today.first_of_month().yesterday().ok()?.with().day(day).build().ok()?))
         }
         _ => None,
     }
 }
 
 /// Should this rule send now, given when it last sent?
-pub fn is_due<Tz: TimeZone>(t: &Timing, now: &DateTime<Tz>, last_sent: Option<DateTime<Utc>>) -> bool {
+pub fn is_due(t: &Timing, now: &ZonedDateTime, last_sent: Option<Timestamp>) -> bool {
     let Some(last) = last_sent else {
         return t.schedule.is_empty() || t.schedule == "instant" || last_slot(t, now).is_some();
     };
     match t.schedule.as_str() {
-        "" | "instant" => now.to_utc() - last >= Duration::seconds(t.min_gap_s),
-        _ => last_slot(t, now).is_some_and(|slot| slot.to_utc() > last),
+        "" | "instant" => now.timestamp().duration_since(last) >= SignedDuration::from_secs(t.min_gap_s),
+        _ => last_slot(t, now).is_some_and(|slot| slot.timestamp() > last),
     }
 }
 
@@ -515,7 +514,7 @@ fn event_context(e: &Value, lang: &str) -> Value {
     let Some(o) = e.as_object_mut() else { return e };
     let text = |o: &serde_json::Map<String, Value>, k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let (severity, kind) = (text(o, "severity"), text(o, "type"));
-    let at = parse_date(o.get("created").unwrap_or(&Value::Null)).map(|d| d.with_timezone(&Local));
+    let at = parse_date(o.get("created").unwrap_or(&Value::Null)).map(|d| d.to_zoned_datetime(TimeZone::system()));
     let extra = [
         ("title", crate::lang::tr(lang, &text(o, "title"))),
         ("message", crate::lang::tr(lang, &text(o, "message"))),
@@ -523,8 +522,8 @@ fn event_context(e: &Value, lang: &str) -> Value {
         ("type_icon", type_icon(&kind).into()),
         ("type_label", crate::lang::word(lang, &kind).into()),
         ("severity_label", crate::lang::word(lang, &severity).into()),
-        ("time", at.map(|d| d.format("%H:%M").to_string()).unwrap_or_default()),
-        ("when", at.map(|d| d.format(if lang == "fr" { "%d/%m %H:%M" } else { "%b %-d, %H:%M" }).to_string()).unwrap_or_default()),
+        ("time", at.as_ref().map(|d| d.strftime("%H:%M").to_string()).unwrap_or_default()),
+        ("when", at.map(|d| d.strftime(if lang == "fr" { "%d/%m %H:%M" } else { "%b %-d, %H:%M" }).to_string()).unwrap_or_default()),
     ];
     for (k, v) in extra {
         o.insert(k.into(), v.into());
@@ -556,17 +555,17 @@ fn add_param(url: &str, param: &str) -> String {
     format!("{url}{}{param}", if url.contains('?') { '&' } else { '?' })
 }
 
-fn parse_date(v: &Value) -> Option<DateTime<Utc>> {
+fn parse_date(v: &Value) -> Option<Timestamp> {
     let s = v.as_str().filter(|s| !s.is_empty())?;
-    DateTime::parse_from_rfc3339(&s.replacen(' ', "T", 1)).ok().map(|d| d.to_utc())
+    s.parse::<Timestamp>().ok()
 }
 
 /// Periodic pass: send every digest that is due.
 pub async fn tick(core: &Core) -> anyhow::Result<()> {
-    let now = Local::now();
+    let now = ZonedDateTime::now();
     if core.shared {
         // Older than any delivery: only a server that died while sending leaves one behind.
-        core.pb.prune("notif_claims", "created", now.to_utc() - Duration::minutes(10)).await?;
+        core.pb.prune("notif_claims", "created", now.timestamp() - SignedDuration::from_mins(10)).await?;
     }
     for rule in core.pb.list("notif_rules", "", "").await? {
         let timing: Timing = serde_json::from_value(rule.clone()).unwrap_or_default();
@@ -576,7 +575,7 @@ pub async fn tick(core: &Core) -> anyhow::Result<()> {
             continue;
         }
         let id = rule["id"].as_str().unwrap_or_default();
-        let since = last.unwrap_or(now.to_utc() - Duration::days(1));
+        let since = last.unwrap_or(now.timestamp() - in_days(1));
         let kinds: Vec<&str> = rule["events"].as_array().map_or(vec![], |a| a.iter().filter_map(Value::as_str).collect());
         let kinds = kinds.iter().map(|k| format!("type = {}", pb_quote(k))).collect::<Vec<_>>().join(" || ");
         if kinds.is_empty() {
@@ -589,13 +588,13 @@ pub async fn tick(core: &Core) -> anyhow::Result<()> {
         }
         if matches!(timing.schedule.as_str(), "" | "instant") && !events.is_empty() {
             // Held, not dropped: they go out with the first digest that leaves.
-            let first = parse_date(&events[0]["created"]).unwrap_or(now.to_utc());
+            let first = parse_date(&events[0]["created"]).unwrap_or(now.timestamp());
             let crit = f.quiet_crit && events.iter().any(|e| e["severity"] == "crit");
-            if now.to_utc() - first < Duration::seconds(f.delay_s) || (f.quiet(now.hour()) && !crit) {
+            if now.timestamp().duration_since(first) < SignedDuration::from_secs(f.delay_s) || (f.quiet(now.hour() as u32) && !crit) {
                 continue;
             }
         }
-        let sent_at = pb_date(now.to_utc());
+        let sent_at = pb_date(now.timestamp());
         if events.is_empty() {
             // A periodic slot passed with nothing to say: mark it consumed.
             if !matches!(timing.schedule.as_str(), "" | "instant") {
@@ -643,7 +642,7 @@ pub fn spawn(core: Arc<Core>) {
     });
     crate::web::every(std::time::Duration::from_secs(86400), "notification retention", move || {
         let c = core.clone();
-        async move { c.pb.prune("notif_events", "created", Utc::now() - Duration::days(40)).await }
+        async move { c.pb.prune("notif_events", "created", Timestamp::now() - in_days(40)).await }
     });
 }
 
@@ -713,13 +712,12 @@ pub fn router() -> Router<Arc<Core>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::FixedOffset;
 
-    fn at(s: &str) -> DateTime<FixedOffset> {
-        DateTime::parse_from_rfc3339(s).unwrap()
+    fn at(s: &str) -> ZonedDateTime {
+        s.parse::<Timestamp>().unwrap().to_zoned_datetime(TimeZone::UTC)
     }
-    fn utc(s: &str) -> Option<DateTime<Utc>> {
-        Some(at(s).to_utc())
+    fn utc(s: &str) -> Option<Timestamp> {
+        Some(at(s).timestamp())
     }
     fn timing(schedule: &str, hour: u32, day: u32) -> Timing {
         Timing { schedule: schedule.into(), min_gap_s: 0, hour, day }
@@ -740,6 +738,15 @@ mod tests {
         assert!(is_due(&t, &at("2026-11-05T08:01:00Z"), utc("2026-11-04T08:01:00Z")));
         assert!(!is_due(&t, &at("2026-11-05T08:02:00Z"), utc("2026-11-05T08:01:00Z")));
         assert!(!is_due(&t, &at("2026-11-05T07:59:00Z"), utc("2026-11-04T08:01:00Z")));
+    }
+
+    #[test]
+    fn a_slot_the_clocks_skip_fires_an_hour_later() {
+        let paris = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let at = |s: &str| s.parse::<Timestamp>().unwrap().to_zoned_datetime(paris.clone());
+        let t = timing("daily", 2, 0); // on 2027-03-28, 02:00 becomes 03:00
+        assert!(!is_due(&t, &at("2027-03-28T00:59:00Z"), utc("2027-03-27T01:00:00Z")));
+        assert!(is_due(&t, &at("2027-03-28T01:00:00Z"), utc("2027-03-27T01:00:00Z")));
     }
 
     #[test]

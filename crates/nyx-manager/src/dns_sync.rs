@@ -6,6 +6,7 @@
 //! both changed, Nyx wins; a name both sides have but the last sync did not, the remote
 //! side wins, so linking NextDNS never overwrites it.
 
+use jiff::Timestamp;
 use crate::App;
 use anyhow::{bail, ensure, Context};
 use axum::{extract::State, Json};
@@ -251,7 +252,7 @@ pub async fn sync(app: &App) -> anyhow::Result<Value> {
         state["known"]["nextdns"] = json!(known);
     }
     state["report"] = json!(report);
-    state["at"] = nyx_srv::pb_date(chrono::Utc::now()).into();
+    state["at"] = nyx_srv::pb_date(Timestamp::now()).into();
     pb.set_setting("dns_sync", &state).await?;
     Ok(json!({"at": state["at"], "report": report}))
 }

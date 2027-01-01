@@ -1,6 +1,7 @@
 //! Read-only MCP server (Streamable HTTP, JSON responses, no SSE stream), HTTPS
 //! only. Each role supplies its tools; tokens are stored hashed.
 
+use jiff::Timestamp;
 use crate::{auth::Person, pb_date, pb_quote, random_hex, ApiError, ApiResult, Core};
 use axum::{
     extract::{Path, State},
@@ -141,7 +142,7 @@ async fn token_valid(core: &Core, token: &str) -> anyhow::Result<bool> {
     let hash = nyx_proto::sha256_hex(token.as_bytes());
     let Some(row) = core.pb.first("mcp_tokens", &format!("token_hash = {}", pb_quote(&hash))).await? else { return Ok(false) };
     let id = row["id"].as_str().unwrap_or_default();
-    core.pb.update("mcp_tokens", id, &json!({"last_used": pb_date(chrono::Utc::now())})).await?;
+    core.pb.update("mcp_tokens", id, &json!({"last_used": pb_date(Timestamp::now())})).await?;
     Ok(true)
 }
 

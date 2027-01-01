@@ -3,7 +3,8 @@
 //! keeps no extra history in memory.
 
 use crate::state::{epoch, App};
-use chrono::{Duration, Utc};
+use nyx_srv::in_days;
+use jiff::Timestamp;
 use nyx_srv::{pb_date, pb_quote};
 
 pub const EVERY_S: u64 = 6 * 3600;
@@ -38,7 +39,7 @@ fn days_left(samples: &[(i64, f64)]) -> Option<f32> {
 
 pub async fn run(app: &App) -> anyhow::Result<()> {
     let ids: Vec<String> = app.lock().hosts.values().filter(|h| h.last_seen > 0).map(|h| h.id.clone()).collect();
-    let since = pb_date(Utc::now() - Duration::days(7));
+    let since = pb_date(Timestamp::now() - in_days(7));
     for id in ids {
         let filter = format!("t >= {} && host = {}", pb_quote(&since), pb_quote(&id));
         let mut samples = vec![];

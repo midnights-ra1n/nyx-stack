@@ -7,7 +7,8 @@ use crate::{
     state::{pct, App, Host},
 };
 use anyhow::{anyhow, bail};
-use chrono::{Duration, Utc};
+use nyx_srv::in_days;
+use jiff::{SignedDuration, Timestamp};
 use nyx_srv::{mcp, pb_date, pb_quote, ApiError};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -103,7 +104,7 @@ fn shape(points: &[Value], keys: &[&str]) -> Value {
 async fn history(app: &App, args: &Value) -> anyhow::Result<Value> {
     let id = host_id(app, text(args, "name"))?;
     let range = Some(text(args, "range")).filter(|r| !r.is_empty()).unwrap_or("24h");
-    let since = Utc::now() - Duration::hours(api::range_hours(range).map_err(plain)?);
+    let since = Timestamp::now() - SignedDuration::from_hours(api::range_hours(range).map_err(plain)?);
     let points = api::host_series(app, &id, range, since).await.map_err(plain)?;
     let mut v = shape(&points, &["cpu", "mem", "disk", "temp", "rx", "tx"]);
     v["units"] = json!({"cpu": "%", "mem": "%", "disk": "% of the fullest", "temp": "°C, 0 when unknown", "rx": "bytes/s", "tx": "bytes/s", "t": "unix seconds"});
@@ -126,7 +127,7 @@ async fn probe_history(app: &App, args: &Value) -> anyhow::Result<Value> {
     let wanted = text(args, "name");
     let id = app.lock().probes.values().find(|p| !p.def.mcp_hidden && p.def.name.eq_ignore_ascii_case(wanted)).map(|p| p.def.id.clone()).ok_or_else(|| anyhow!("no probe named {wanted}: see list_probes"))?;
     let range = Some(text(args, "range")).filter(|r| !r.is_empty()).unwrap_or("24h");
-    let since = pb_date(Utc::now() - Duration::hours(api::range_hours(range).map_err(plain)?));
+    let since = pb_date(Timestamp::now() - SignedDuration::from_hours(api::range_hours(range).map_err(plain)?));
     let (mut points, mut up, mut total) = (vec![], 0.0, 0.0);
     app.core.pb.each("probe_rollups", &format!("probe = {} && t >= {}", pb_quote(&id), pb_quote(&since)), "t", "t,latency_ms,up,total", |r| {
         up += r["up"].as_f64().unwrap_or(0.0);
@@ -305,7 +306,7 @@ pub fn tools(app: Arc<App>) -> mcp::Tools {
                     "host_history" => history(&app, &args).await,
                     "list_alerts" => alerts(&app, "open = true", "-created", &args).await,
                     "alert_history" => {
-                        let since = pb_date(Utc::now() - Duration::days(args["days"].as_i64().unwrap_or(7).clamp(1, 90)));
+                        let since = pb_date(Timestamp::now() - in_days(args["days"].as_i64().unwrap_or(7).clamp(1, 90)));
                         alerts(&app, &format!("open = false && resolved_at >= {}", pb_quote(&since)), "-resolved_at", &args).await
                     }
                     "list_probes" => Ok(probes(&app, &args)),

@@ -9,7 +9,8 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use chrono::{Duration, Utc};
+use crate::in_days;
+use jiff::Timestamp;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -88,7 +89,7 @@ async fn list(_: Person, State(core): State<Arc<Core>>, Query(q): Query<HashMap<
 pub fn spawn(core: Arc<Core>) {
     crate::web::every(std::time::Duration::from_secs(86400), "audit retention", move || {
         let core = core.clone();
-        async move { core.pb.prune("audit", "created", Utc::now() - Duration::days(KEEP_DAYS)).await }
+        async move { core.pb.prune("audit", "created", Timestamp::now() - in_days(KEEP_DAYS)).await }
     });
 }
 

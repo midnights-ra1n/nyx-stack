@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{Local, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 use nyx_proto::Health;
 use nyx_srv::{auth::{Person, Session}, random_hex, ApiResult};
 use serde_json::{json, Value};
@@ -98,7 +98,7 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
     }
 
     let target = st.agent_target();
-    let today = Local::now().date_naive();
+    let today = ZonedDateTime::now().date();
     for h in st.hosts.values() {
         let base = [("host", h.name.as_str()), ("host_id", h.id.as_str())];
         if !h.agent_version.is_empty() {
@@ -325,7 +325,7 @@ async fn scrape(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     if !bearer.is_some_and(|t| nyx_proto::sha256_hex(t.as_bytes()) == want) {
         return (StatusCode::UNAUTHORIZED, "invalid token").into_response();
     }
-    let body = render(&app.lock(), Utc::now().timestamp(), app.uptime_s());
+    let body = render(&app.lock(), Timestamp::now().as_second(), app.uptime_s());
     ([(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], body).into_response()
 }
 

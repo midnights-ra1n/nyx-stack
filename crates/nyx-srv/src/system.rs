@@ -9,6 +9,7 @@
 //! Release tags are `vX.Y.Z`, or `vX.Y.Z-beta.N` on the beta channel, which leads
 //! up to the stable version of the same number.
 
+use jiff::Timestamp;
 use crate::{auth::Session, ApiError, ApiResult, Core};
 use axum::{extract::State, routing::{get, post}, Json, Router};
 use serde::Deserialize;
@@ -91,7 +92,7 @@ async fn update(_: Session, State(core): State<Arc<Core>>, Json(b): Json<Update>
     }
     tokio::fs::write(request, b.tag).await.map_err(anyhow::Error::from)?;
     // The clock update.sh stamps its steps with, so that the UI tells this update from the last.
-    Ok(Json(json!({"requested": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()})))
+    Ok(Json(json!({"requested": Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()})))
 }
 
 /// One step per line: time, `run`, `ok` or `fail`, text.

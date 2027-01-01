@@ -8,7 +8,7 @@ use axum::{
     routing::post,
     Extension, Json, Router,
 };
-use chrono::{Local, Timelike, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 use nyx_srv::{audit::Trail, auth::{account, Session}, notify, pb_date, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -38,7 +38,7 @@ async fn ack(Session(uid, ..): Session, State(app): State<Arc<App>>, Path(id): P
     let note: String = body.map(|b| b.0).unwrap_or_default().note.trim().chars().take(MAX_NOTE).collect();
     let (key, message) = open(&app, &id)?;
     let who = account(&app.core, &uid).await?.map_or(uid, |a| a.email);
-    let row = app.core.pb.update("alerts", &id, &json!({"acked_at": pb_date(Utc::now()), "acked_by": who, "ack_note": note})).await?;
+    let row = app.core.pb.update("alerts", &id, &json!({"acked_at": pb_date(Timestamp::now()), "acked_by": who, "ack_note": note})).await?;
     mark(&app, &key, true);
     trail.note(&message, note.clone());
     let detail = if note.is_empty() { format!("By {who}.") } else { format!("By {who}: {note}") };
@@ -77,16 +77,16 @@ pub async fn escalate(app: &App) -> anyhow::Result<()> {
     let mut open = pb.list("alerts", "open = true", "created").await?;
     open.retain(|a| epoch(&a["acked_at"]) == 0);
     for rule in &rules {
-        let now = Utc::now();
-        let due = overdue(rule, &open, now.timestamp());
+        let now = Timestamp::now();
+        let due = overdue(rule, &open, now.as_second());
         let f: notify::Filter = serde_json::from_value(rule.clone()).unwrap_or_default();
         let wakes = f.quiet_crit && due.iter().any(|i| open[*i]["severity"] == "crit");
-        if due.is_empty() || (f.quiet(Local::now().hour()) && !wakes) {
+        if due.is_empty() || (f.quiet(ZonedDateTime::now().hour() as u32) && !wakes) {
             continue;
         }
         let events: Vec<Value> = due.iter().map(|i| &open[*i]).map(|a| json!({
             "type": a["type"], "severity": a["severity"], "title": a["message"], "host": a["host"], "created": pb_date(now),
-            "message": format!("Open for {}, and nobody takes care of it.", lasted(now.timestamp() - alert_start(a))),
+            "message": format!("Open for {}, and nobody takes care of it.", lasted(now.as_second() - alert_start(a))),
         })).collect();
         let (id, sent) = (rule["id"].as_str().unwrap_or_default(), notify::send_digest(&app.core, rule, &events).await);
         // On failure the alerts stay untold: the next minute tries again.
@@ -99,7 +99,7 @@ pub async fn escalate(app: &App) -> anyhow::Result<()> {
             if !open[i]["escalated"].is_object() {
                 open[i]["escalated"] = json!({});
             }
-            open[i]["escalated"][id] = now.timestamp().into();
+            open[i]["escalated"][id] = now.as_second().into();
             writes.push(json!({"method": "PATCH", "url": format!("/api/collections/alerts/records/{}", open[i]["id"].as_str().unwrap_or_default()), "body": {"escalated": open[i]["escalated"]}}));
         }
         pb.batch(writes).await?;

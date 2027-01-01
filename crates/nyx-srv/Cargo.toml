@@ -17,7 +17,7 @@ tokio = { version = "1", features = ["macros", "rt", "time", "net", "process", "
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "multipart"] }
 rust-embed = "8"
 minijinja = { version = "3", features = ["serde"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 getrandom = "0.4"
 url = "2"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }

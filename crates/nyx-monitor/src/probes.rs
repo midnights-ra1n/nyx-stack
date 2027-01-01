@@ -10,7 +10,7 @@ use crate::{
 };
 use anyhow::{bail, Context};
 use axum::extract::{Path, State};
-use chrono::Utc;
+use jiff::{Timestamp, ZonedDateTime};
 use hickory_resolver::{
     config::{NameServerConfig, ResolverConfig},
     net::runtime::TokioRuntimeProvider,
@@ -208,7 +208,7 @@ impl ProbeLive {
     fn record_from(&mut self, result: anyhow::Result<Outcome>, from: &str, timed: bool) {
         let up = result.is_ok();
         self.up = Some(up);
-        (self.checked_at, self.from) = (Utc::now().timestamp(), from.into());
+        (self.checked_at, self.from) = (Timestamp::now().as_second(), from.into());
         if up {
             self.up_at = self.checked_at;
         }
@@ -304,7 +304,7 @@ pub(crate) fn parse_def(r: &Value) -> ProbeDef {
 pub async fn reload(app: &App) -> anyhow::Result<()> {
     let mut rows = app.core.pb.list("probes", "enabled = true", "").await?;
     for r in &mut rows {
-        let patch = housekeeping(r, Utc::now().timestamp());
+        let patch = housekeeping(r, Timestamp::now().as_second());
         if let Some(p) = patch {
             *r = app.core.pb.update("probes", r["id"].as_str().unwrap_or_default(), &p).await?;
         }
@@ -413,7 +413,7 @@ async fn round(app: &App, def: &ProbeDef) -> Round {
         } else {
             let mut guard = app.lock();
             let st = &mut *guard;
-            let Some(seen) = st.cluster.sees(place, &def.id, Utc::now().timestamp()) else { continue };
+            let Some(seen) = st.cluster.sees(place, &def.id, Timestamp::now().as_second()) else { continue };
             if i == 0 {
                 let Some(p) = st.probes.get_mut(&def.id) else { return Round::Nothing };
                 if p.heard_at == seen.at {
@@ -455,7 +455,7 @@ async fn conclude(app: &App, def: &ProbeDef, round: Round) -> anyhow::Result<()>
         if p.up == Some(false) && !st.cluster.vouches(p.up_at) {
             return Ok(());
         }
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         let (mut wanted, down_at, key) = (alerts_for(p, &st.cluster, now), p.down_at, format!("probe:{}", def.id));
         if let Some(i) = wanted.iter().position(|w| w.key == key) {
             // One already open stays: closing it would say the probe is back.
@@ -555,7 +555,7 @@ async fn check(app: &App, def: &ProbeDef, started: Instant) -> anyhow::Result<Ou
         }
         "push" => {
             let (last, failed) = app.lock().probes.get(&def.id).map_or((0, false), |p| (p.last_push, p.push_failed));
-            heartbeat(last, failed, def.interval_s as i64, Utc::now().timestamp())?;
+            heartbeat(last, failed, def.interval_s as i64, Timestamp::now().as_second())?;
             Ok(Outcome { message: "called in time".into(), ..Outcome::default() })
         }
         "dns" => {
@@ -596,7 +596,7 @@ fn heartbeat(last: i64, failed: bool, period: i64, now: i64) -> anyhow::Result<(
 
 /// The address a job calls: `/api/push/{token}` when it is done, `/fail` after it when it failed.
 async fn called(app: &App, token: &str, failed: bool) -> ApiResult<&'static str> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let save = {
         let mut st = app.lock();
         let p = st.probes.values_mut().find(|p| p.def.kind == "push" && !p.def.push_token.is_empty() && p.def.push_token == token).ok_or_else(ApiError::not_found)?;
@@ -611,7 +611,7 @@ async fn called(app: &App, token: &str, failed: bool) -> ApiResult<&'static str>
         }
     };
     if let Some(id) = save {
-        app.core.pb.update("probes", &id, &json!({"last_push": pb_date(Utc::now())})).await?;
+        app.core.pb.update("probes", &id, &json!({"last_push": pb_date(Timestamp::now())})).await?;
     }
     Ok("ok")
 }
@@ -664,7 +664,7 @@ async fn cert_days_left(client: &reqwest::Client, target: &str) -> anyhow::Resul
     let info = res.extensions().get::<reqwest::tls::TlsInfo>().context("no TLS info")?;
     let der = info.peer_certificate().context("no peer certificate")?;
     let (_, cert) = x509_parser::parse_x509_certificate(der).context("bad certificate")?;
-    Ok((cert.validity().not_after.timestamp() - Utc::now().timestamp()).div_euclid(86400))
+    Ok((cert.validity().not_after.timestamp() - Timestamp::now().as_second()).div_euclid(86400))
 }
 
 /// Latest state of every probe, for the UI.
@@ -672,7 +672,7 @@ pub fn snapshot(app: &App) -> Vec<Value> {
     let st = app.lock();
     let mut v: Vec<&ProbeLive> = st.probes.values().collect();
     v.sort_by(|a, b| a.def.name.cmp(&b.def.name));
-    let today = chrono::Local::now().date_naive();
+    let today = ZonedDateTime::now().date();
     v.iter().map(|p| {
         let mut j = p.to_json();
         j["uptime_90d"] = json!(st.uptime.overall(&p.def.id, today, false));

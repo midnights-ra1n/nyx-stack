@@ -1,6 +1,7 @@
 //! Optional link used by nyx-manager, authenticated with a bearer token: read-only, for
 //! the manager's overview panels. All it may give are its runbooks, see `runbooks.rs`.
 
+use jiff::Timestamp;
 use crate::{api, integrations, state::App};
 use axum::{
     extract::{Path, State},
@@ -82,7 +83,7 @@ async fn power(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Jso
 /// with its state: the live layer of the manager's network map. Kept small, as it is polled.
 async fn traffic(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     authorize(&app, &headers).await?;
-    let (st, now) = (app.lock(), chrono::Utc::now().timestamp());
+    let (st, now) = (app.lock(), Timestamp::now().as_second());
     let mut out: Vec<Value> = vec![];
     let mut seen = std::collections::HashSet::new();
     for h in st.hosts.values().filter(|h| h.last_seen > 0) {

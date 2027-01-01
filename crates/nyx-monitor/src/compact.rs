@@ -7,7 +7,8 @@
 //! row and the deletion of its sources land in the same transaction: an interrupted
 //! run leaves every series either merged or untouched, and the next one continues.
 
-use chrono::{DateTime, Duration, Utc};
+use nyx_srv::in_days;
+use jiff::{SignedDuration, Timestamp};
 use nyx_srv::{pb::Pb, pb_date, pb_quote};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -78,20 +79,20 @@ fn merge(tier: &Tier, hour: &str, rows: &[Value]) -> Vec<Vec<Value>> {
     }).collect()
 }
 
-fn hour_of(t: &str) -> Option<DateTime<Utc>> {
+fn hour_of(t: &str) -> Option<Timestamp> {
     let start = format!("{}:00:00Z", t.get(..13)?.replacen(' ', "T", 1));
-    Some(DateTime::parse_from_rfc3339(&start).ok()?.to_utc())
+    start.parse().ok()
 }
 
-pub async fn compact(pb: &Pb, tier: &Tier, now: DateTime<Utc>) -> anyhow::Result<()> {
+pub async fn compact(pb: &Pb, tier: &Tier, now: Timestamp) -> anyhow::Result<()> {
     // Whole hours only: the cut must not split the rows of one.
-    let cut = hour_of(&pb_date(now - Duration::days(RAW_DAYS))).unwrap_or(now);
+    let cut = hour_of(&pb_date(now - in_days(RAW_DAYS))).unwrap_or(now);
     let raw = format!("n = 0 && t < {}", pb_quote(&pb_date(cut)));
     loop {
         let oldest = pb.list_page(tier.coll, &[("filter", &raw), ("sort", "t"), ("fields", "t"), ("perPage", "1"), ("skipTotal", "1")]).await?;
         let Some(hour) = oldest["items"][0]["t"].as_str().and_then(hour_of) else { return Ok(()) };
         let start = pb_date(hour);
-        let filter = format!("n = 0 && t >= {} && t < {}", pb_quote(&start), pb_quote(&pb_date(hour + Duration::hours(1))));
+        let filter = format!("n = 0 && t >= {} && t < {}", pb_quote(&start), pb_quote(&pb_date(hour + SignedDuration::from_hours(1))));
         let rows = pb.list(tier.coll, &filter, "").await?;
         if rows.is_empty() {
             return Ok(());

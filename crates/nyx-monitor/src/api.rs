@@ -9,7 +9,7 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use chrono::{Duration, Local, Utc};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use nyx_proto::{Action, HostKind};
 use nyx_srv::{audit::Trail, auth::{Person, Session}, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
@@ -60,7 +60,7 @@ fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
 
 /// Every host; for the MCP server (`mcp`), those it may tell about.
 pub fn hosts_json(app: &App, mcp: bool) -> Vec<Value> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let st = app.lock();
     let mut v: Vec<&Host> = st.hosts.values().filter(|h| !(mcp && h.mcp_hidden)).collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
@@ -83,7 +83,7 @@ async fn hosts(_: Session, State(app): State<Arc<App>>) -> Json<Vec<Value>> {
 
 /// Fleet totals; for the MCP server (`mcp`), without the hosts and probes it must not tell about.
 pub fn overview_json(app: &App, mcp: bool) -> Value {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let st = app.lock();
     let hosts: Vec<&Host> = st.hosts.values().filter(|h| !(mcp && h.mcp_hidden)).collect();
     let alerts: Vec<_> = st.alerts.iter().filter(|(k, _)| !(mcp && st.mcp_hides(k))).map(|(_, a)| a).collect();
@@ -111,7 +111,7 @@ pub fn overview_json(app: &App, mcp: bool) -> Value {
         // Hosts whose update is still running, so every page can say so, not only the updates page.
         "hosts_updating": hosts.iter().filter(|h| h.updating(now)).count(),
         "containers_running": running, "containers_total": total,
-        "availability_7d": st.uptime.availability(probes, Local::now().date_naive(), 7),
+        "availability_7d": st.uptime.availability(probes, ZonedDateTime::now().date(), 7),
         "cpu": if n > 0.0 { cpu / n } else { 0.0 }, "mem": if n > 0.0 { mem / n } else { 0.0 },
         "storage": storage, "thresholds": st.thresholds,
         // Null on any monitor but one that stands in for another.
@@ -124,7 +124,7 @@ async fn overview(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
 }
 
 pub fn host_json(app: &App, id: &str) -> Option<Value> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let st = app.lock();
     let h = st.hosts.get(id)?;
     let mut v = summary(h, now, &st);
@@ -351,7 +351,7 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
     }
     if let Some(m) = b.muted {
         rec.insert("muted".into(), m.into());
-        let until = b.muted_until.filter(|u| m && *u > 0).and_then(|u| chrono::DateTime::from_timestamp(u, 0));
+        let until = b.muted_until.filter(|u| m && *u > 0).and_then(|u| Timestamp::from_second(u).ok());
         rec.insert("muted_until".into(), until.map(pb_date).unwrap_or_default().into());
     }
     if let Some(m) = b.mcp_hidden {
@@ -452,7 +452,7 @@ async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>
     let cmd = if matches!(action, Action::UpdateSystem | Action::CleanSystem | Action::UpdateAgent) {
         let mut st = app.lock();
         let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
-        h.start_update(vec![action], Utc::now().timestamp()).ok_or_else(|| ApiError::bad_request("an update is already running on this host"))?
+        h.start_update(vec![action], Timestamp::now().as_second()).ok_or_else(|| ApiError::bad_request("an update is already running on this host"))?
     } else {
         app.enqueue(&id, action).ok_or_else(ApiError::not_found)?
     };
@@ -473,7 +473,7 @@ struct UpdateAll {
 
 async fn update_all(_: Session, State(app): State<Arc<App>>, body: Option<Json<UpdateAll>>) -> Json<Value> {
     let only = body.map(|b| b.0).unwrap_or_default().ids;
-    Json(json!({"started": app.lock().update_all(Utc::now().timestamp(), &only)}))
+    Json(json!({"started": app.lock().update_all(Timestamp::now().as_second(), &only)}))
 }
 
 #[derive(Deserialize)]
@@ -498,7 +498,7 @@ fn thin(mut points: Vec<Value>) -> Vec<Value> {
 /// ranges of a host come from its rollups.
 async fn series(_: Session, State(app): State<Arc<App>>, Query(q): Query<SeriesQuery>) -> ApiResult<Json<Value>> {
     let range = q.range.as_deref().unwrap_or("24h");
-    let since = Utc::now() - Duration::hours(range_hours(range)?);
+    let since = Timestamp::now() - SignedDuration::from_hours(range_hours(range)?);
     if let Some(ids) = q.hosts.filter(|h| !h.is_empty()) {
         let mut out = serde_json::Map::new();
         for id in ids.split(',').filter(|i| !i.is_empty()).take(MAX_CHART_HOSTS) {
@@ -508,25 +508,25 @@ async fn series(_: Session, State(app): State<Arc<App>>, Query(q): Query<SeriesQ
     }
     let Some(id) = q.host.filter(|h| !h.is_empty()) else {
         let st = app.lock();
-        let points = st.fleet.iter().filter(|p| p.t >= since.timestamp()).map(|p| json!({"t": p.t, "cpu": p.cpu, "mem": p.mem}));
+        let points = st.fleet.iter().filter(|p| p.t >= since.as_second()).map(|p| json!({"t": p.t, "cpu": p.cpu, "mem": p.mem}));
         return Ok(Json(json!(thin(points.collect()))));
     };
     Ok(Json(json!(host_series(&app, &id, range, since).await?)))
 }
 
 /// Every measure of one host: from RAM for the last hour, from its rollups beyond.
-pub async fn host_series(app: &App, id: &str, range: &str, since: chrono::DateTime<Utc>) -> ApiResult<Vec<Value>> {
+pub async fn host_series(app: &App, id: &str, range: &str, since: Timestamp) -> ApiResult<Vec<Value>> {
     if range == "1h" {
         let (ram, first): (Vec<Value>, i64) = {
             let st = app.lock();
-            let live: Vec<_> = st.hosts.get(id).and_then(|h| h.live.as_ref()).map_or(vec![], |l| l.series.iter().filter(|p| p.t >= since.timestamp()).copied().collect()); // idle pace: the buffer spans 4 h
+            let live: Vec<_> = st.hosts.get(id).and_then(|h| h.live.as_ref()).map_or(vec![], |l| l.series.iter().filter(|p| p.t >= since.as_second()).copied().collect()); // idle pace: the buffer spans 4 h
             (live.iter().map(|p| json!(p)).collect(), live.first().map_or(i64::MAX, |p| p.t))
         };
         // After a restart RAM only holds what came since: the five-minute rollups fill the hour before.
-        if first - since.timestamp() <= 300 {
+        if first - since.as_second() <= 300 {
             return Ok(ram);
         }
-        let mut points = rollups(app, id, since, chrono::DateTime::from_timestamp(first, 0)).await?;
+        let mut points = rollups(app, id, since, Timestamp::from_second(first).ok()).await?;
         points.extend(ram);
         return Ok(points);
     }
@@ -534,7 +534,7 @@ pub async fn host_series(app: &App, id: &str, range: &str, since: chrono::DateTi
 }
 
 /// The rollups of a host from `since`, and before `until` when given.
-async fn rollups(app: &App, id: &str, since: chrono::DateTime<Utc>, until: Option<chrono::DateTime<Utc>>) -> ApiResult<Vec<Value>> {
+async fn rollups(app: &App, id: &str, since: Timestamp, until: Option<Timestamp>) -> ApiResult<Vec<Value>> {
     let mut filter = format!("t >= {} && host = {}", pb_quote(&pb_date(since)), pb_quote(id));
     if let Some(u) = until {
         filter += &format!(" && t < {}", pb_quote(&pb_date(u)));
@@ -553,20 +553,20 @@ struct RangeQuery { range: Option<String> }
 /// As [`host_series`], the last hour comes from RAM and the rest from the rollups.
 async fn host_details(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<RangeQuery>) -> ApiResult<Json<Value>> {
     let range = q.range.as_deref().unwrap_or("1h");
-    let since = Utc::now() - Duration::hours(range_hours(range)?);
+    let since = Timestamp::now() - SignedDuration::from_hours(range_hours(range)?);
     let mut ram: Vec<(String, i64, f32)> = vec![];
     {
         let st = app.lock();
         let h = st.hosts.get(&id).ok_or_else(ApiError::not_found)?;
         if let Some(l) = h.live.as_ref().filter(|_| range == "1h") {
-            ram.extend(l.details.since(since.timestamp()).map(|(k, t, v)| (k.clone(), t, v)));
+            ram.extend(l.details.since(since.as_second()).map(|(k, t, v)| (k.clone(), t, v)));
         }
     }
     let first = ram.iter().map(|(_, t, _)| *t).min().unwrap_or(i64::MAX);
     let mut rows = vec![];
-    if first - since.timestamp() > 300 {
+    if first - since.as_second() > 300 {
         let mut filter = format!("t >= {} && host = {}", pb_quote(&pb_date(since)), pb_quote(&id));
-        if let Some(until) = chrono::DateTime::from_timestamp(first, 0) {
+        if let Ok(until) = Timestamp::from_second(first) {
             filter += &format!(" && t < {}", pb_quote(&pb_date(until)));
         }
         app.core.pb.each("rollups", &filter, "t", "t,values", |r| rows.extend(rollup_time(&r).map(|t| json!([t, r["values"]])))).await?;
@@ -597,7 +597,7 @@ pub fn range_hours(range: &str) -> ApiResult<i64> {
 }
 
 fn rollup_time(r: &Value) -> Option<i64> {
-    Some(chrono::DateTime::parse_from_rfc3339(&r["t"].as_str()?.replacen(' ', "T", 1)).ok()?.timestamp())
+    Some(r["t"].as_str()?.parse::<Timestamp>().ok()?.as_second())
 }
 
 /// Every Docker container; for the MCP server (`mcp`), those of the hosts it may tell about.
@@ -623,7 +623,7 @@ async fn services(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
 
 async fn storage(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     let st = app.lock();
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let mut disks = vec![];
     let mut smart = vec![];
     let mut pools = vec![];
@@ -676,7 +676,7 @@ struct LiveQuery {
 
 /// Asking is what keeps the agent sending: it stops soon after the last request.
 async fn live_logs(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<LiveQuery>) -> ApiResult<Json<Value>> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let mut st = app.lock();
     st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?.watched_until = now + crate::state::LIVE_WATCH_S;
     let h = &st.hosts[&id];
@@ -698,7 +698,7 @@ struct ProbeSeriesQuery {
 /// History of one probe: latency, or an SNMP value by label.
 async fn probe_series(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Query(q): Query<ProbeSeriesQuery>) -> ApiResult<Json<Value>> {
     let hours = range_hours(q.range.as_deref().unwrap_or("24h"))?;
-    let filter = format!("probe = {} && t >= {}", pb_quote(&id), pb_quote(&pb_date(Utc::now() - Duration::hours(hours))));
+    let filter = format!("probe = {} && t >= {}", pb_quote(&id), pb_quote(&pb_date(Timestamp::now() - SignedDuration::from_hours(hours))));
     let metric = q.metric.unwrap_or_default();
     let mut points = vec![];
     app.core.pb.each("probe_rollups", &filter, "t", "t,latency_ms,values", |r| {
@@ -777,7 +777,7 @@ async fn put_setting(_: Person, State(app): State<Arc<App>>, Path(key): Path<Str
 
 /// Someone uses the monitor: agents report at full pace for a while, see `ingest::report`.
 async fn viewed(State(app): State<Arc<App>>, req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
-    app.lock().viewed_until = Utc::now().timestamp() + crate::state::VIEW_S;
+    app.lock().viewed_until = Timestamp::now().as_second() + crate::state::VIEW_S;
     next.run(req).await
 }
 

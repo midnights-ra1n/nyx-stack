@@ -2,7 +2,8 @@
 //! lock is never held across an await.
 
 use anyhow::Context;
-use chrono::{Datelike, Duration, Local, NaiveDate, Timelike, Utc};
+use nyx_srv::in_days;
+use jiff::{civil::Date, tz::TimeZone, Timestamp, ZonedDateTime};
 use nyx_proto::*;
 use nyx_srv::{notify, pb_date, Core};
 use serde::{Deserialize, Serialize};
@@ -857,7 +858,7 @@ impl Host {
 
 /// A PocketBase date as epoch seconds, 0 when empty.
 pub fn epoch(v: &Value) -> i64 {
-    v.as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()).map_or(0, |d| d.timestamp())
+    v.as_str().and_then(|t| t.parse::<Timestamp>().ok()).map_or(0, |d| d.as_second())
 }
 
 /// Trimmed, without duplicates or empty ones, and bounded: they come from the browser.
@@ -1011,9 +1012,9 @@ pub fn lasted(secs: i64) -> String {
 
 /// A time of day, with the date when it is not today: in the server's time zone.
 pub fn local_time(ts: i64) -> String {
-    use chrono::TimeZone;
-    let Some(t) = chrono::Local.timestamp_opt(ts, 0).single() else { return String::new() };
-    if t.date_naive() == chrono::Local::now().date_naive() { t.format("%H:%M").to_string() } else { t.format("%Y-%m-%d %H:%M").to_string() }
+    let Ok(t) = Timestamp::from_second(ts) else { return String::new() };
+    let t = t.to_zoned_datetime(TimeZone::system());
+    if t.date() == ZonedDateTime::now().date() { t.strftime("%H:%M").to_string() } else { t.strftime("%Y-%m-%d %H:%M").to_string() }
 }
 
 pub struct Applied {
@@ -1099,7 +1100,7 @@ pub struct State {
     pub fleet: VecDeque<FleetPoint>,
     /// Day of the last history snapshot. `None` until the history is loaded, as
     /// saving before that would overwrite it with a partial one.
-    pub history_day: Option<NaiveDate>,
+    pub history_day: Option<Date>,
     /// Until when someone is using the monitor, see [`VIEW_S`].
     pub viewed_until: i64,
     /// The report of the week and of the month under way, and when each was worked out.
@@ -1144,7 +1145,7 @@ impl App {
     /// The open alerts and the incidents, as the database has them: at start, and on a monitor
     /// that copies another one.
     pub async fn read_alerts(&self) -> anyhow::Result<()> {
-        let since = pb_date(Utc::now() - Duration::days(INCIDENT_DAYS));
+        let since = pb_date(Timestamp::now() - in_days(INCIDENT_DAYS));
         let (mut alerts, mut incidents) = (HashMap::new(), vec![]);
         for r in self.core.pb.list("alerts", &format!("open = true || resolved_at >= {}", nyx_srv::pb_quote(&since)), "created").await? {
             let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
@@ -1223,11 +1224,11 @@ impl App {
         };
         let pb = &self.core.pb;
         for (key, id) in resolved {
-            self.lock().end_incident(&key, Utc::now().timestamp());
-            let row = pb.update("alerts", &id, &json!({"open": false, "resolved_at": pb_date(Utc::now())})).await?;
+            self.lock().end_incident(&key, Timestamp::now().as_second());
+            let row = pb.update("alerts", &id, &json!({"open": false, "resolved_at": pb_date(Timestamp::now())})).await?;
             let (kind, msg, host) = (row["type"].as_str().unwrap_or("state"), row["message"].as_str().unwrap_or(&key), row["host"].as_str().unwrap_or(""));
-            let since = row["created"].as_str().and_then(|c| chrono::NaiveDateTime::parse_from_str(c.trim_end_matches('Z'), "%Y-%m-%d %H:%M:%S%.f").ok());
-            let detail = since.map(|t| format!("Lasted {}.", lasted(Utc::now().timestamp() - t.and_utc().timestamp()))).unwrap_or_default();
+            let since = Some(epoch(&row["created"])).filter(|t| *t > 0);
+            let detail = since.map(|t| format!("Lasted {}.", lasted(Timestamp::now().as_second() - t))).unwrap_or_default();
             notify::emit(&self.core, kind, "ok", &format!("Back to normal: {msg}"), &detail, host).await;
         }
         for (w, existing) in changed {
@@ -1243,8 +1244,8 @@ impl App {
             };
             {
                 let mut st = self.lock();
-                st.open_incident(&w.key, w.severity, Utc::now().timestamp());
-                st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Utc::now()), calm_since: Default::default(), acked });
+                st.open_incident(&w.key, w.severity, Timestamp::now().as_second());
+                st.alerts.insert(w.key.clone(), OpenAlert { id, severity: w.severity.to_string(), message: w.message.clone(), opened: pb_date(Timestamp::now()), calm_since: Default::default(), acked });
             }
             let todo = crate::runbooks::lines(&self.lock(), &w.key);
             let detail = [w.detail.as_str(), &todo].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
@@ -1261,11 +1262,11 @@ impl App {
 
     /// Closes the open alerts `which` picks, with no notice: a change of settings is no recovery.
     pub async fn close_quietly(&self, which: impl Fn(&str) -> bool) -> anyhow::Result<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let ids: Vec<String> = {
             let mut st = self.lock();
             let keys: Vec<String> = st.alerts.keys().filter(|k| which(k)).cloned().collect();
-            keys.iter().filter_map(|k| { st.end_incident(k, now.timestamp()); st.alerts.remove(k) }).map(|a| a.id).collect()
+            keys.iter().filter_map(|k| { st.end_incident(k, now.as_second()); st.alerts.remove(k) }).map(|a| a.id).collect()
         };
         for aid in ids {
             self.core.pb.update("alerts", &aid, &json!({"open": false, "resolved_at": pb_date(now)})).await?;
@@ -1278,8 +1279,8 @@ impl App {
         let (wanted, offline): (Vec<String>, bool) = {
             let st = self.lock();
             let Some(h) = st.hosts.get(id) else { return Ok(()) };
-            let w = if h.quiet() { vec![] } else { evaluate(h, &st.thresholds, &st.alerts, Utc::now().timestamp()) };
-            (w.into_iter().map(|w| w.key).collect(), h.down_for_alerts(Utc::now().timestamp(), &st.thresholds))
+            let w = if h.quiet() { vec![] } else { evaluate(h, &st.thresholds, &st.alerts, Timestamp::now().as_second()) };
+            (w.into_iter().map(|w| w.key).collect(), h.down_for_alerts(Timestamp::now().as_second(), &st.thresholds))
         };
         let (state, prefix) = (format!("offline:{id}"), format!("host:{id}:"));
         self.close_quietly(|k| (k == state && !offline) || (k.starts_with(&prefix) && !wanted.iter().any(|w| w == k))).await
@@ -1306,7 +1307,7 @@ impl App {
         if !self.settled() {
             return Ok(());
         }
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         let expired: Vec<String> = {
             let mut st = self.lock();
             st.hosts.values_mut().filter(|h| h.muted && h.muted_until > 0 && h.muted_until <= now).map(|h| { (h.muted, h.muted_until) = (false, 0); h.id.clone() }).collect()
@@ -1334,9 +1335,9 @@ impl App {
     /// The one periodic write: a rollup per host and the `last_seen` stamps, in a
     /// single transaction.
     pub async fn flush(&self) -> anyhow::Result<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let t = pb_date(now);
-        let today = Local::now().date_naive();
+        let today = ZonedDateTime::now().date();
         // The heartbeat tells "this host was silent" from "nobody was listening".
         let mut reqs = vec![json!({"method": "POST", "url": "/api/collections/probe_rollups/records",
             "body": {"probe": crate::pages::MONITOR, "t": t, "up": 1, "total": 1}})];
@@ -1359,7 +1360,7 @@ impl App {
                 reporting += 1.0;
                 reqs.push(json!({"method": "POST", "url": "/api/collections/rollups/records",
                     "body": {"host": h.id, "t": t, "cpu": cpu, "mem": mem, "disk": disk, "temp": temp, "rx": rx, "tx": tx, "values": values}}));
-                let seen = chrono::DateTime::from_timestamp(h.last_seen, 0).map(pb_date);
+                let seen = Timestamp::from_second(h.last_seen).ok().map(pb_date);
                 reqs.push(json!({"method": "PATCH", "url": format!("/api/collections/hosts/records/{}", h.id), "body": {"last_seen": seen}}));
             }
             for (id, p) in st.probes.iter_mut() {
@@ -1379,7 +1380,7 @@ impl App {
             let at = crate::power::now();
             st.power.retain(|_, p| at - p.at < 86400.0); // a plug removed for a day is forgotten
             if reporting > 0.0 {
-                st.add_fleet_point(FleetPoint { t: now.timestamp(), cpu: (cpu_sum / reporting) as f32, mem: (mem_sum / reporting) as f32 });
+                st.add_fleet_point(FleetPoint { t: now.as_second(), cpu: (cpu_sum / reporting) as f32, mem: (mem_sum / reporting) as f32 });
             }
         }
         self.core.pb.batch(reqs).await.context("rollup batch")?;
@@ -1390,8 +1391,8 @@ impl App {
     /// them the agent version they should run.
     pub async fn maintenance(&self) -> anyhow::Result<()> {
         self.reload_settings().await?;
-        let now = Local::now();
-        let day = now.timestamp().div_euclid(86400);
+        let now = ZonedDateTime::now();
+        let day = now.timestamp().as_second().div_euclid(86400);
         let mut st = self.lock();
         // Updates are the business of the primary, never of who stands in for it.
         if st.cluster.standin.is_some() {
@@ -1403,7 +1404,7 @@ impl App {
         // Does today match the configured schedule?
         let matches = match st.maintenance.check_frequency.as_str() {
             "weekdays" => {
-                let wd = now.weekday().num_days_from_monday() as u8;
+                let wd = now.weekday().to_monday_zero_offset() as u8;
                 st.maintenance.days_include(wd)
             }
             "monthly" => {
@@ -1419,7 +1420,7 @@ impl App {
         let auto = st.maintenance.agent_auto_update;
         let auto_install = st.maintenance.auto_install;
         let target = st.agent_target();
-        let now_ts = now.timestamp();
+        let now_ts = now.timestamp().as_second();
         // A queue for a dead host would only grow, so it waits for the next day.
         let hosts: Vec<String> = st.hosts.values().filter(|h| h.online(now_ts) && !h.agent_version.is_empty()).map(|h| h.id.clone()).collect();
         if auto_install {
@@ -1445,20 +1446,20 @@ impl App {
 
     pub async fn retention(&self) -> anyhow::Result<()> {
         self.reload_settings().await?;
-        let now = Utc::now();
+        let now = Timestamp::now();
         let days = self.lock().maintenance.retention();
-        let cutoff = now - Duration::days(days);
+        let cutoff = now - in_days(days);
         let pb = &self.core.pb;
         for tier in &crate::compact::TIERS {
             crate::compact::compact(pb, tier, now).await?;
         }
-        self.lock().thin_fleet(now.timestamp(), days);
+        self.lock().thin_fleet(now.as_second(), days);
         pb.prune("rollups", "t", cutoff).await?;
         pb.prune("probe_rollups", "t", cutoff).await?;
         pb.prune("power_samples", "t", cutoff).await?;
-        self.lock().incidents.retain(|i| i.end.is_none_or(|e| e >= now.timestamp() - INCIDENT_DAYS * 86400));
+        self.lock().incidents.retain(|i| i.end.is_none_or(|e| e >= now.as_second() - INCIDENT_DAYS * 86400));
         // Status pages show three months of incidents, whatever the retention of metrics.
-        pb.prune("alerts", "resolved_at", now - Duration::days(days.max(INCIDENT_DAYS))).await
+        pb.prune("alerts", "resolved_at", now - in_days(days.max(INCIDENT_DAYS))).await
     }
 }
 

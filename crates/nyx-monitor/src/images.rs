@@ -4,7 +4,7 @@
 
 use crate::state::App;
 use anyhow::Context;
-use chrono::{Local, Timelike, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 use nyx_proto::Container;
 use nyx_srv::notify;
 use std::collections::{HashMap, HashSet};
@@ -96,15 +96,15 @@ async fn latest(http: &reqwest::Client, image: &str) -> anyhow::Result<String> {
 /// Every ten minutes; asks the registries once after a start, then once a day at the hour of
 /// the update check. Only that daily round notifies.
 pub async fn tick(app: &App) -> anyhow::Result<()> {
-    let now = Local::now();
-    let day = now.timestamp().div_euclid(86400);
+    let now = ZonedDateTime::now();
+    let day = now.timestamp().as_second().div_euclid(86400);
     let (wanted, daily) = {
         let mut st = app.lock();
         if !st.maintenance.image_updates {
             st.images = Images::default();
             return Ok(());
         }
-        let daily = now.hour() == st.maintenance.check_hour && st.images.day != day;
+        let daily = now.hour() as u32 == st.maintenance.check_hour && st.images.day != day;
         let mut images: HashSet<String> = st.hosts.values().filter_map(|h| h.live.as_ref()).flat_map(|l| &l.containers).filter(|c| !c.digest.is_empty()).map(|c| c.image.clone()).collect();
         images.extend(st.hosts.values().filter(|h| !h.oci_digest.is_empty()).map(|h| h.oci_image.clone()));
         if images.is_empty() || (st.images.ran && !daily) {
@@ -129,7 +129,7 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
         let st = &mut *guard;
         st.images.latest = found;
         if daily {
-            for h in st.hosts.values().filter(|h| !h.quiet() && h.alerting.on("updates", &st.thresholds) && h.online(Utc::now().timestamp())) {
+            for h in st.hosts.values().filter(|h| !h.quiet() && h.alerting.on("updates", &st.thresholds) && h.online(Timestamp::now().as_second())) {
                 let Some(live) = &h.live else { continue };
                 let mut names = vec![];
                 for c in &live.containers {

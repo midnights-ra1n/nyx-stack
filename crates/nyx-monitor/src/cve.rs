@@ -4,7 +4,7 @@
 
 use crate::state::App;
 use axum::{extract::{Path, State}, routing::get, Json, Router};
-use chrono::Utc;
+use jiff::Timestamp;
 use nyx_srv::{auth::Session, ApiError, ApiResult};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::{Arc, Mutex}, time::Duration};
@@ -109,7 +109,7 @@ async fn one(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>) ->
     if !valid(&id) {
         return Err(ApiError::bad_request("not a CVE id"));
     }
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     if let Some((_, v)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(&id)).filter(|(at, v)| !v.is_null() && now - at < TTL_S) {
         return Ok(Json(v.clone()));
     }
@@ -141,7 +141,7 @@ fn wanted(app: &App, now: i64) -> Option<String> {
 
 /// One CVE per call: run every 7 s, it stays under the NVD's 5 requests in 30 s without a key.
 pub async fn fill(app: &App) -> anyhow::Result<()> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let Some(id) = wanted(app, now) else { return Ok(()) };
     let v = fetch(app, &id).await.unwrap_or(Value::Null);
     keep(id, now, v);

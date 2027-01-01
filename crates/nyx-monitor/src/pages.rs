@@ -23,7 +23,8 @@ use axum::{
     routing::{get, patch, post},
     Json, Router,
 };
-use chrono::{DateTime, Duration, Local, NaiveDate, Utc};
+use nyx_srv::in_days;
+use jiff::{civil::Date, tz::TimeZone, Timestamp, ToSpan, ZonedDateTime};
 use nyx_proto::sha256_hex;
 use nyx_srv::{auth::{Person, Session}, pb_date, pb_quote, random_hex, ApiError, ApiResult};
 use serde::{Deserialize, Serialize};
@@ -67,11 +68,11 @@ const EMBED_CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; i
 /// Up and total checks per item and day.
 #[derive(Default, Serialize, Deserialize)]
 pub struct Uptime {
-    days: HashMap<String, BTreeMap<NaiveDate, (u32, u32)>>,
+    days: HashMap<String, BTreeMap<Date, (u32, u32)>>,
 }
 
 impl Uptime {
-    pub fn add(&mut self, id: &str, day: NaiveDate, up: u32, total: u32) {
+    pub fn add(&mut self, id: &str, day: Date, up: u32, total: u32) {
         let days = self.days.entry(id.to_string()).or_default();
         let e = days.entry(day).or_default();
         e.0 += up;
@@ -82,8 +83,8 @@ impl Uptime {
     }
 
     /// Items that stopped reporting, such as deleted hosts, leave with the window.
-    fn forget_old(&mut self, today: NaiveDate) {
-        let oldest = today - Duration::days(DAYS as i64);
+    fn forget_old(&mut self, today: Date) {
+        let oldest = today - in_days(DAYS as i64);
         self.days.retain(|_, days| days.last_key_value().is_some_and(|(day, _)| *day >= oldest));
     }
 
@@ -99,7 +100,7 @@ impl Uptime {
     /// `(up, total)` of a day. A host only leaves a rollup while it reports, so its
     /// total is what the monitor heard that day: its heartbeats. Its first day counts
     /// from when it appeared.
-    fn day(&self, id: &str, day: NaiveDate, host: bool) -> Option<(u32, u32)> {
+    fn day(&self, id: &str, day: Date, host: bool) -> Option<(u32, u32)> {
         let days = self.days.get(id)?;
         let first = *days.keys().next()?;
         if day < first {
@@ -117,38 +118,38 @@ impl Uptime {
     }
 
     /// One percentage per day, oldest first. `None` where nothing was measured.
-    pub(crate) fn series(&self, id: &str, today: NaiveDate, host: bool) -> Vec<Option<f64>> {
+    pub(crate) fn series(&self, id: &str, today: Date, host: bool) -> Vec<Option<f64>> {
         (0..DAYS as i64).rev().map(|back| {
-            self.day(id, today - Duration::days(back), host).map(|(u, t)| round2(u as f64 * 100.0 / t as f64))
+            self.day(id, today - in_days(back), host).map(|(u, t)| round2(u as f64 * 100.0 / t as f64))
         }).collect()
     }
 
-    pub(crate) fn overall(&self, id: &str, today: NaiveDate, host: bool) -> Option<f64> {
+    pub(crate) fn overall(&self, id: &str, today: Date, host: bool) -> Option<f64> {
         let (up, total) = (0..DAYS as i64)
-            .filter_map(|back| self.day(id, today - Duration::days(back), host))
+            .filter_map(|back| self.day(id, today - in_days(back), host))
             .fold((0u64, 0u64), |a, d| (a.0 + d.0 as u64, a.1 + d.1 as u64));
         (total > 0).then(|| round2(up as f64 * 100.0 / total as f64))
     }
 
     /// Percentage over the days `[from, to)`, `None` when nothing was measured in them.
-    pub fn between(&self, id: &str, from: NaiveDate, to: NaiveDate, host: bool) -> Option<f64> {
-        let (up, total) = from.iter_days().take_while(|d| *d < to).filter_map(|d| self.day(id, d, host)).fold((0u64, 0u64), |a, d| (a.0 + d.0 as u64, a.1 + d.1 as u64));
+    pub fn between(&self, id: &str, from: Date, to: Date, host: bool) -> Option<f64> {
+        let (up, total) = from.series(1.day()).take_while(|d| *d < to).filter_map(|d| self.day(id, d, host)).fold((0u64, 0u64), |a, d| (a.0 + d.0 as u64, a.1 + d.1 as u64));
         (total > 0).then(|| round2(up as f64 * 100.0 / total as f64))
     }
 
     /// Share of successful checks across `ids` over the last `days` days.
-    pub fn availability<'a>(&self, ids: impl Iterator<Item = &'a String>, today: NaiveDate, days: i64) -> Option<f64> {
+    pub fn availability<'a>(&self, ids: impl Iterator<Item = &'a String>, today: Date, days: i64) -> Option<f64> {
         self.share(ids, today, days, false)
     }
 
     /// Share of the last `days` days a host reported, against what the monitor heard meanwhile.
-    pub fn host_availability(&self, id: &String, today: NaiveDate, days: i64) -> Option<f64> {
+    pub fn host_availability(&self, id: &String, today: Date, days: i64) -> Option<f64> {
         self.share(std::iter::once(id), today, days, true)
     }
 
-    fn share<'a>(&self, ids: impl Iterator<Item = &'a String>, today: NaiveDate, days: i64, host: bool) -> Option<f64> {
+    fn share<'a>(&self, ids: impl Iterator<Item = &'a String>, today: Date, days: i64, host: bool) -> Option<f64> {
         let (up, total) = ids
-            .flat_map(|id| (0..days).filter_map(move |back| self.day(id, today - Duration::days(back), host)))
+            .flat_map(|id| (0..days).filter_map(move |back| self.day(id, today - in_days(back), host)))
             .fold((0u64, 0u64), |a, d| (a.0 + d.0 as u64, a.1 + d.1 as u64));
         (total > 0).then(|| up as f64 * 100.0 / total as f64)
     }
@@ -355,8 +356,8 @@ pub async fn load(core: &nyx_srv::Core) -> anyhow::Result<Pages> {
     Ok(pages)
 }
 
-fn local_day(t: &str) -> Option<NaiveDate> {
-    Some(DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()?.with_timezone(&Local).date_naive())
+fn local_day(t: &str) -> Option<Date> {
+    Some(t.parse::<Timestamp>().ok()?.to_zoned_datetime(TimeZone::system()).date())
 }
 
 /// What a restart would otherwise rebuild from every rollup of the last 30 days.
@@ -369,7 +370,7 @@ struct History {
 }
 
 /// Once a day, right after a flush: `at` then marks the rollups already counted.
-pub async fn save_history(app: &App, at: &str, today: NaiveDate) -> anyhow::Result<()> {
+pub async fn save_history(app: &App, at: &str, today: Date) -> anyhow::Result<()> {
     let snapshot = {
         let st = app.lock();
         if !st.history_day.is_some_and(|day| day < today) {
@@ -389,8 +390,8 @@ pub async fn load_history(app: Arc<App>) -> anyhow::Result<()> {
     let saved: Option<History> = pb.setting("history").await?.and_then(|v| serde_json::from_value(v).ok());
     let saved_day = saved.as_ref().and_then(|h| local_day(&h.at));
     let History { at, mut uptime, fleet } = saved.unwrap_or_default();
-    let since = if at.is_empty() { pb_date(Utc::now() - Duration::days(365)) } else { at };
-    let filter = format!("t > {} && t < {}", pb_quote(&since), pb_quote(&pb_date(Utc::now())));
+    let since = if at.is_empty() { pb_date(Timestamp::now() - in_days(365)) } else { at };
+    let filter = format!("t > {} && t < {}", pb_quote(&since), pb_quote(&pb_date(Timestamp::now())));
     // Rollups of one flush share a timestamp, so it is a natural bucket key.
     let mut flushes: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
     pb.each("rollups", &filter, "t", "host,t,n,cpu,mem", |r| {
@@ -408,19 +409,19 @@ pub async fn load_history(app: Arc<App>) -> anyhow::Result<()> {
         let count = |k: &str| r[k].as_u64().unwrap_or(0) as u32;
         uptime.add(r["probe"].as_str().unwrap_or_default(), day, count("up"), count("total"));
     }).await?;
-    let today = Local::now().date_naive();
+    let today = ZonedDateTime::now().date();
     uptime.forget_old(today);
     let mut st = app.lock();
     uptime.merge(std::mem::take(&mut st.uptime));
     st.uptime = uptime;
     let newer = std::mem::replace(&mut st.fleet, fleet);
     for (t, (cpu, mem, n)) in flushes {
-        if let Ok(when) = DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)) {
-            st.add_fleet_point(FleetPoint { t: when.timestamp(), cpu: (cpu / n) as f32, mem: (mem / n) as f32 });
+        if let Ok(when) = t.parse::<Timestamp>() {
+            st.add_fleet_point(FleetPoint { t: when.as_second(), cpu: (cpu / n) as f32, mem: (mem / n) as f32 });
         }
     }
     newer.into_iter().for_each(|p| st.add_fleet_point(p));
-    st.history_day = Some(saved_day.unwrap_or(NaiveDate::MIN));
+    st.history_day = Some(saved_day.unwrap_or(Date::MIN));
     Ok(())
 }
 
@@ -442,7 +443,7 @@ struct Row<'a> {
 struct Ctx<'a> {
     st: &'a Fleet,
     now: i64,
-    today: NaiveDate,
+    today: Date,
     wall: bool,
     speeds: &'a BTreeMap<String, String>,
 }
@@ -556,10 +557,10 @@ fn external(h: &Host) -> bool {
 
 /// The map of the signed-in page: everything, with what a visitor must not see.
 pub fn map_json(app: &App) -> Value {
-    let now = Local::now();
+    let now = ZonedDateTime::now();
     let st = app.lock();
     let none = BTreeMap::new();
-    let c = Ctx { st: &st, now: now.timestamp(), today: now.date_naive(), wall: true, speeds: &none };
+    let c = Ctx { st: &st, now: now.timestamp().as_second(), today: now.date(), wall: true, speeds: &none };
     let all = rows(&c, &Panel::default());
     json!(map_nodes(&c, &all, true).into_iter().map(|(id, mut node)| {
         let row = all.iter().find(|r| r.id == id);
@@ -780,11 +781,11 @@ pub async fn refresh_nextdns(app: &App) -> anyhow::Result<()> {
 
 /// The complete anonymous answer. Panels are rebuilt by hand so their item lists
 /// and any field added later stay private until listed here.
-pub fn build(st: &Fleet, kind: &str, cfg: &Config, now: DateTime<Local>) -> Value {
+pub fn build(st: &Fleet, kind: &str, cfg: &Config, now: &ZonedDateTime) -> Value {
     let c = Ctx {
         st,
-        now: now.timestamp(),
-        today: now.date_naive(),
+        now: now.timestamp().as_second(),
+        today: now.date(),
         wall: kind == "wall",
         speeds: &cfg.speeds,
     };
@@ -859,7 +860,7 @@ fn serve(app: &App, slug: &str, step: usize, headers: &HeaderMap) -> ApiResult<R
         let titles: Vec<String> = chain.iter().map(|p| if p.config.title.is_empty() { p.name.clone() } else { p.config.title.clone() }).collect();
         ((*chain.get(step).ok_or_else(ApiError::not_found)?).clone(), titles, root.config.rotate_s)
     };
-    let mut body = build(&app.lock(), &page.kind, &page.config, Local::now());
+    let mut body = build(&app.lock(), &page.kind, &page.config, &ZonedDateTime::now());
     if titles.len() > 1 {
         body["rotation"] = json!({"count": titles.len(), "seconds": seconds, "titles": titles});
     }
@@ -965,7 +966,7 @@ async fn preview(_: Session, State(app): State<Arc<App>>, Json(b): Json<Preview>
     for p in config.panels.iter().filter(|p| p.kind == "nextdns") {
         let _ = nyx_srv::nextdns::get(&app.core, nextdns_days(p)).await;
     }
-    let out = build(&app.lock(), kind, &config, Local::now());
+    let out = build(&app.lock(), kind, &config, &ZonedDateTime::now());
     Ok(Json(out))
 }
 
@@ -1006,9 +1007,9 @@ mod tests {
     }
 
     fn page(kind: &str, panels: Vec<Panel>) -> Value {
-        let now = Local::now();
+        let now = &ZonedDateTime::now();
         let cfg = clean_config(Config { panels, ..Config::default() }).unwrap();
-        build(&fleet(now.timestamp()), kind, &cfg, now)
+        build(&fleet(now.timestamp().as_second()), kind, &cfg, now)
     }
 
     #[test]
@@ -1043,9 +1044,9 @@ mod tests {
 
     #[test]
     fn a_tempo_panel_shows_the_latest_days_once_rte_gave_them() {
-        let now = Local::now();
+        let now = &ZonedDateTime::now();
         let cfg = Config { panels: vec![panel("tempo", &[], "")], ..Config::default() };
-        let mut st = fleet(now.timestamp());
+        let mut st = fleet(now.timestamp().as_second());
         assert!(build(&st, "wall", &cfg, now)["panels"][0]["data"].is_null());
         st.tempo = Some((std::time::Instant::now(), json!({"date": "2026-11-06", "configured": true, "today": "BLUE", "tomorrow": null, "remaining": {"blue": 299}})));
         assert_eq!(build(&st, "wall", &cfg, now)["panels"][0]["data"], json!({"today": "BLUE", "tomorrow": null, "remaining": {"blue": 299}}));
@@ -1063,9 +1064,9 @@ mod tests {
 
     #[test]
     fn a_pipelines_panel_shows_names_and_verdicts_but_no_repository() {
-        let now = Local::now();
+        let now = &ZonedDateTime::now();
         let cfg = Config { panels: vec![panel("pipelines", &[], "")], ..Config::default() };
-        let mut st = fleet(now.timestamp());
+        let mut st = fleet(now.timestamp().as_second());
         let def = crate::pipelines::parse_def(&json!({"id": "c1", "name": "Site", "provider": "github", "repo": "me/secret-repo", "branch": "main", "token": "t"}));
         st.pipelines.insert("c1".into(), crate::pipelines::Live::new(def));
         let data = build(&st, "status", &cfg, now)["panels"][0]["data"].clone();
@@ -1084,8 +1085,8 @@ mod tests {
 
     #[test]
     fn overall_counts_offline_as_an_outage() {
-        let now = Local::now();
-        let mut st = fleet(now.timestamp());
+        let now = &ZonedDateTime::now();
+        let mut st = fleet(now.timestamp().as_second());
         st.probes.get_mut("p1").unwrap().up = None;
         let cfg = Config { panels: vec![panel("services", &[("probe", "p1", "")], "")], ..Config::default() };
         assert_eq!(build(&st, "status", &cfg, now)["overall"], "crit");
@@ -1123,8 +1124,16 @@ mod tests {
         assert!(valid_slug("home-lab-2") && !valid_slug("") && !valid_slug("A") && !valid_slug("a/b") && !valid_slug("../x"));
     }
 
-    fn day(n: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 11, n).unwrap()
+    fn day(n: i8) -> Date {
+        jiff::civil::date(2026, 11, n)
+    }
+
+    #[test]
+    fn a_saved_history_is_read_back_as_it_was() {
+        let saved = json!({"days": {"p": {"2026-11-01": [3, 4], "2026-11-02": [4, 4]}}});
+        let u: Uptime = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(u.day("p", day(1), false), Some((3, 4)));
+        assert_eq!(json!(u), saved);
     }
 
     #[test]
@@ -1169,7 +1178,7 @@ mod tests {
     fn a_saved_history_survives_the_round_trip_and_drops_stale_items() {
         let mut u = Uptime::default();
         u.add("kept", day(5), 3, 4);
-        u.add("deleted", day(1) - Duration::days(DAYS as i64 + 10), 1, 1);
+        u.add("deleted", day(1) - in_days(DAYS as i64 + 10), 1, 1);
         let saved = json!({"at": "2026-01-05 10:00:00.000Z", "uptime": u, "fleet": [{"t": 1, "cpu": 2.0, "mem": 3.0}]});
         let mut back: History = serde_json::from_value(saved).unwrap();
         back.uptime.forget_old(day(5));
@@ -1197,9 +1206,9 @@ mod tests {
 
     #[test]
     fn incidents_tell_what_and_when_under_the_page_label_only() {
-        let now = Local::now();
-        let mut st = fleet(now.timestamp());
-        let t = now.timestamp() - 3600;
+        let now = &ZonedDateTime::now();
+        let mut st = fleet(now.timestamp().as_second());
+        let t = now.timestamp().as_second() - 3600;
         st.open_incident("host:h1:disk:/data/private", "warn", t);
         st.open_incident("offline:h1", "crit", t + 60);
         st.end_incident("host:h1:disk:/data/private", t + 120);
@@ -1235,7 +1244,7 @@ mod tests {
     fn uptime_memory_stays_bounded() {
         let mut u = Uptime::default();
         for i in 0..120 {
-            u.add("p", day(1) + Duration::days(i), 1, 1);
+            u.add("p", day(1) + in_days(i), 1, 1);
         }
         assert_eq!(u.days["p"].len(), DAYS + 1);
     }
@@ -1245,7 +1254,7 @@ mod tests {
     }
 
     fn map_of(st: &Fleet, kind: &str, cfg: &Config) -> Vec<Value> {
-        build(st, kind, cfg, Local::now())["panels"][0]["data"].as_array().unwrap().clone()
+        build(st, kind, cfg, &ZonedDateTime::now())["panels"][0]["data"].as_array().unwrap().clone()
     }
 
     fn pick(id: &str, kind: &str, label: &str) -> Item {
@@ -1254,7 +1263,7 @@ mod tests {
 
     #[test]
     fn a_public_map_shows_only_what_was_picked_under_the_chosen_name() {
-        let st = fleet(Local::now().timestamp());
+        let st = fleet(Timestamp::now().as_second());
         assert!(map_of(&st, "status", &map_page("", vec![])).is_empty());
         let nodes = map_of(&st, "status", &map_page("", vec![pick("h1", "host", "Home server")]));
         assert_eq!(nodes.len(), 1);
@@ -1267,14 +1276,14 @@ mod tests {
 
     #[test]
     fn a_status_map_shows_all_only_when_told_to_and_a_wall_by_default() {
-        let st = fleet(Local::now().timestamp());
+        let st = fleet(Timestamp::now().as_second());
         assert_eq!(map_of(&st, "status", &map_page("all", vec![])).len(), 2);
         assert_eq!(map_of(&st, "wall", &map_page("", vec![])).len(), 2);
     }
 
     #[test]
     fn children_point_at_their_parent_and_keep_their_saved_place() {
-        let now = Local::now().timestamp();
+        let now = Timestamp::now().as_second();
         let mut st = fleet(now);
         st.hosts.insert("c1".into(), Host::from_record(&json!({"id": "c1", "name": "web", "parent": "h1", "kind": "lxc", "vmid": 101})));
         st.map_layout = json!({"c1": {"x": 12.0, "y": -4.0}});
@@ -1288,7 +1297,7 @@ mod tests {
 
     #[test]
     fn a_vps_or_a_public_host_hangs_from_the_internet_not_the_homelab() {
-        let now = Local::now().timestamp();
+        let now = Timestamp::now().as_second();
         let mut st = fleet(now);
         st.hosts.insert("v".into(), Host::from_record(&json!({"id": "v", "name": "cloud", "kind": "vps", "ip": "10.0.0.9"})));
         st.hosts.insert("d".into(), Host::from_record(&json!({"id": "d", "name": "dedi", "kind": "physical", "ip": "51.15.1.2"})));
@@ -1305,7 +1314,7 @@ mod tests {
 
     #[test]
     fn a_vm_without_an_agent_hangs_under_its_node_but_only_when_everything_is_shown() {
-        let now = Local::now().timestamp();
+        let now = Timestamp::now().as_second();
         let mut st = fleet(now);
         let guest = |vmid, name: &str| nyx_proto::Guest { vmid, name: name.into(), kind: "qemu".into(), status: "stopped".into(), ..nyx_proto::Guest::default() };
         st.hosts.get_mut("h1").unwrap().live.as_mut().unwrap().guests = vec![guest(100, "db"), guest(101, "Website")];
@@ -1346,8 +1355,8 @@ mod tests {
         assert_eq!(kept, set(&[("crit", "2"), ("type:disk", "0.5@10"), ("host:h1", "steady")]), "3 flashes at 0.5 a second take 6 s: no burst every 5 s");
         assert_eq!(["host:h1:svc:nginx", "host:h1:disk:/", "probe:p1", "probe:p1:cert", "offline:h1", "pipeline:c1"].map(alert_type), ["services", "disk", "probe", "cert", "offline", "pipeline"]);
 
-        let now = Local::now();
-        let mut st = fleet(now.timestamp());
+        let now = &ZonedDateTime::now();
+        let mut st = fleet(now.timestamp().as_second());
         st.alerts.insert("host:h1:disk:/".into(), OpenAlert { id: "b".into(), severity: "warn".into(), message: "disk".into(), opened: "2026-11-04".into(), calm_since: Default::default(), acked: false });
         st.alerts.insert("probe:p1:cert".into(), OpenAlert { id: "c".into(), severity: "warn".into(), message: "cert".into(), opened: "2026-11-03".into(), calm_since: Default::default(), acked: false });
         let speeds = set(&[("crit", "2"), ("type:disk", "0.5"), ("type:cert", "0.5"), ("probe:p1", "never")]);

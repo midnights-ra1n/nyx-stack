@@ -4,6 +4,7 @@
 //! edits are picked up by a 30 s poll, which only asks for data when the
 //! calendar's ctag changed.
 
+use jiff::{civil::{Date, DateTime}, SignedDuration, Timestamp};
 use crate::App;
 use anyhow::{bail, Context};
 use nyx_srv::pb_quote;
@@ -126,17 +127,17 @@ pub fn made_here(uid: &str) -> bool {
 
 /// An event on a day, or at a time for an hour, as calendar apps make them by default.
 pub fn build_vevent(uid: &str, title: &str, description: &str, start: &str) -> String {
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
     let mut lines = vec!["BEGIN:VCALENDAR".to_string(), "VERSION:2.0".into(), "PRODID:-//Nyx//Manager//EN".into(), "BEGIN:VEVENT".into(), format!("UID:{uid}"), format!("DTSTAMP:{stamp}"), format!("SUMMARY:{}", escape(title))];
     if !description.is_empty() {
         lines.push(format!("DESCRIPTION:{}", escape(description)));
     }
     let at = pb_to_ics(start);
     if let Some(day) = at.strip_suffix("T000000Z") {
-        let next = chrono::NaiveDate::parse_from_str(day, "%Y%m%d").ok().and_then(|d| d.succ_opt()).map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default();
+        let next = Date::strptime("%Y%m%d", day).and_then(|d| d.tomorrow()).map(|d| d.strftime("%Y%m%d").to_string()).unwrap_or_default();
         lines.extend([format!("DTSTART;VALUE=DATE:{day}"), format!("DTEND;VALUE=DATE:{next}")]);
     } else if !at.is_empty() {
-        let end = chrono::NaiveDateTime::parse_from_str(&at, "%Y%m%dT%H%M%SZ").map(|t| (t + chrono::TimeDelta::hours(1)).format("%Y%m%dT%H%M%SZ").to_string()).unwrap_or_default();
+        let end = DateTime::strptime("%Y%m%dT%H%M%SZ", &at).map(|t| (t + SignedDuration::from_hours(1)).strftime("%Y%m%dT%H%M%SZ").to_string()).unwrap_or_default();
         lines.extend([format!("DTSTART:{at}"), format!("DTEND:{end}")]);
     }
     lines.extend(["END:VEVENT".to_string(), "END:VCALENDAR".into(), String::new()]);
@@ -144,7 +145,7 @@ pub fn build_vevent(uid: &str, title: &str, description: &str, start: &str) -> S
 }
 
 pub fn build_vtodo(uid: &str, title: &str, description: &str, due: &str, status: &str, tags: &str) -> String {
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
     let mut lines = vec!["BEGIN:VCALENDAR".to_string(), "VERSION:2.0".into(), "PRODID:-//Nyx//Manager//EN".into(), "BEGIN:VTODO".into(), format!("UID:{uid}"), format!("DTSTAMP:{stamp}"), format!("SUMMARY:{}", escape(title))];
     if !description.is_empty() {
         lines.push(format!("DESCRIPTION:{}", escape(description)));

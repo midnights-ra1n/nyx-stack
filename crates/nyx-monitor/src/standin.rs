@@ -25,7 +25,7 @@ use axum::{
     routing::{post, put},
     Json, Router,
 };
-use chrono::{DateTime, Utc};
+use jiff::{tz::TimeZone, Timestamp};
 use nyx_srv::{auth::Person, copy::{bare, changes, id, put_record, remove}, pb_date, pb_quote, vault, ApiError, ApiResult, Pb};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -118,7 +118,7 @@ impl StandIn {
 /// At start: takes up the role this monitor had.
 pub async fn init(app: &App) -> anyhow::Result<()> {
     let Some(j) = cluster::joined(app).await.filter(|j| j.takeover) else { return Ok(()) };
-    let mut s = StandIn::new(&j.name, Utc::now().timestamp());
+    let mut s = StandIn::new(&j.name, Timestamp::now().as_second());
     s.pending = app.core.pb.setting(TAKEOVER).await?.and_then(|v| v["since"].as_i64());
     app.lock().cluster.standin = Some(s);
     Ok(())
@@ -141,7 +141,7 @@ pub async fn prepare(app: &App, j: &mut Join) -> ApiResult<()> {
         pb.set_setting(COPY_OF, &json!(j.primary)).await?;
         pb.set_setting(CURSORS, &json!({})).await?;
     }
-    app.lock().cluster.standin = Some(StandIn::new(&j.name, Utc::now().timestamp()));
+    app.lock().cluster.standin = Some(StandIn::new(&j.name, Timestamp::now().as_second()));
     Ok(())
 }
 
@@ -331,7 +331,7 @@ fn missing(key: &str, mine: &[Value], theirs: Vec<Value>) -> Vec<Value> {
 async fn rows_back(app: &App, coll: &str, key: &str, rows: Vec<Value>) -> anyhow::Result<()> {
     let times = || rows.iter().map(|r| epoch(&r["t"])).filter(|t| *t > 0);
     let (Some(first), Some(last)) = (times().min(), times().max()) else { return Ok(()) };
-    let date = |t: i64| pb_quote(&DateTime::from_timestamp(t, 0).map(pb_date).unwrap_or_default());
+    let date = |t: i64| pb_quote(&Timestamp::from_second(t).ok().map(pb_date).unwrap_or_default());
     let mut mine = vec![];
     app.core.pb.each(coll, &format!("t >= {} && t <= {}", date(first - SAME_S), date(last + SAME_S)), "t", &format!("{key},t"), |r| mine.push(r)).await?;
     let new: Vec<Value> = {
@@ -346,8 +346,8 @@ async fn rows_back(app: &App, coll: &str, key: &str, rows: Vec<Value>) -> anyhow
     app.core.pb.batch(new.iter().map(|r| put_record(coll, r)).collect()).await?;
     let mut st = app.lock();
     for r in &new {
-        let (Some(t), id) = (DateTime::from_timestamp(epoch(&r["t"]), 0), r[key].as_str().unwrap_or_default()) else { continue };
-        let (day, n) = (t.with_timezone(&chrono::Local).date_naive(), |k: &str| r[k].as_u64().unwrap_or(0) as u32);
+        let (Some(t), id) = (Timestamp::from_second(epoch(&r["t"])).ok(), r[key].as_str().unwrap_or_default()) else { continue };
+        let (day, n) = (t.to_zoned_datetime(TimeZone::system()).date(), |k: &str| r[k].as_u64().unwrap_or(0) as u32);
         match coll {
             "rollups" => st.uptime.add(id, day, n("n").max(1), n("n").max(1)),
             "probe_rollups" => st.uptime.add(id, day, n("up"), n("total")),
@@ -386,7 +386,7 @@ async fn alert_back(app: &App, a: &Value) -> anyhow::Result<()> {
         return Ok(());
     }
     let mut r = bare(a);
-    r["started_at"] = DateTime::from_timestamp(start, 0).map(pb_date).unwrap_or_default().into();
+    r["started_at"] = Timestamp::from_second(start).ok().map(pb_date).unwrap_or_default().into();
     let made = pb.create("alerts", &r).await?;
     let mut st = app.lock();
     st.incidents.push(Incident { key: key.clone(), severity: text("severity"), start, end: (!open).then_some(end) });
@@ -411,7 +411,7 @@ async fn call(app: &App, j: &Join, path: &str, body: &Value) -> anyhow::Result<V
 
 /// After each call to the primary.
 pub async fn after_call(app: &Arc<App>, j: &Join, heard: Heard) -> anyhow::Result<()> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let (due, active, pending) = {
         let mut st = app.lock();
         let Some(s) = &mut st.cluster.standin else { return Ok(()) };
@@ -452,7 +452,7 @@ pub async fn after_call(app: &Arc<App>, j: &Join, heard: Heard) -> anyhow::Resul
             if let Some(s) = &mut app.lock().cluster.standin {
                 s.copying = false;
                 match done {
-                    Ok(()) => (s.copied, s.error) = (Utc::now().timestamp(), String::new()),
+                    Ok(()) => (s.copied, s.error) = (Timestamp::now().as_second(), String::new()),
                     Err(e) => s.error = format!("{e:#}"),
                 }
             }
@@ -494,7 +494,7 @@ async fn bring_up_to_date(app: &App, j: &Join, pending: Option<i64>) -> anyhow::
 /// the primary then has rows for those times.
 async fn hand_back(app: &App, j: &Join, since: i64) -> anyhow::Result<()> {
     let pb = &app.core.pb;
-    let since = pb_quote(&DateTime::from_timestamp(since, 0).map(pb_date).unwrap_or_default());
+    let since = pb_quote(&Timestamp::from_second(since).ok().map(pb_date).unwrap_or_default());
     for (coll, _) in HISTORY {
         // The monitor's own heartbeat says that the primary was working: it was not.
         let filter = format!("t >= {since}{}", if coll == "probe_rollups" { format!(" && probe != {}", pb_quote(pages::MONITOR)) } else { String::new() });
@@ -505,7 +505,7 @@ async fn hand_back(app: &App, j: &Join, since: i64) -> anyhow::Result<()> {
     }
     let alerts: Vec<Value> = pb.list("alerts", &format!("updated >= {since}"), "created").await?.iter().map(|a| {
         let mut b = bare(a);
-        b["started_at"] = DateTime::from_timestamp(state::alert_start(a), 0).map(pb_date).unwrap_or_default().into();
+        b["started_at"] = Timestamp::from_second(state::alert_start(a)).ok().map(pb_date).unwrap_or_default().into();
         b
     }).collect();
     for rows in alerts.chunks(CHUNK) {

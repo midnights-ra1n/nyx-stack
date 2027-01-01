@@ -2,6 +2,7 @@
 //! hardware or virtual assets, and only their empty fields are filled: nothing typed in the
 //! inventory is overwritten. Runs when the link is saved and then on a timer.
 
+use jiff::Timestamp;
 use crate::{link, App};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -160,9 +161,9 @@ pub async fn backups(app: &App) -> anyhow::Result<()> {
 fn newer_backup(row: &Value, beats: &[Value]) -> Option<String> {
     let name = row["heartbeat"].as_str()?.trim();
     let beat = beats.iter().find(|b| b["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))?;
-    let at = chrono::DateTime::from_timestamp(beat["last_push"].as_i64().filter(|t| *t > 0)?, 0)?;
+    let at = Timestamp::from_second(beat["last_push"].as_i64().filter(|t| *t > 0)?).ok()?;
     let known = row["last_backup_at"].as_str().and_then(|d| d.get(..10)).unwrap_or_default();
-    (at.format("%Y-%m-%d").to_string().as_str() > known).then(|| nyx_srv::pb_date(at))
+    (at.strftime("%Y-%m-%d").to_string().as_str() > known).then(|| nyx_srv::pb_date(at))
 }
 
 async fn apply(app: &App, hosts: &[Value]) -> anyhow::Result<Changes> {

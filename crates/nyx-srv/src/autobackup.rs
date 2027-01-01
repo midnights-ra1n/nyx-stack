@@ -6,7 +6,7 @@
 use crate::{auth::Person, backup, notify, vault, ApiError, ApiResult, Core};
 use anyhow::{bail, Context};
 use axum::{extract::State, routing::{get, post}, Json, Router};
-use chrono::{DateTime, Local, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 use nyx_proto::{hex, hmac_sha256, sha256_hex};
 use reqwest::{Client, Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
@@ -133,9 +133,9 @@ pub(crate) fn escape(s: &str, slash: bool) -> String {
 }
 
 /// The `Authorization` of a request signed with AWS Signature Version 4.
-fn signature(c: &Config, method: &str, host: &str, path: &str, query: &str, payload: &str, at: DateTime<Utc>) -> String {
+fn signature(c: &Config, method: &str, host: &str, path: &str, query: &str, payload: &str, at: Timestamp) -> String {
     let region = if c.region.is_empty() { "us-east-1" } else { &c.region };
-    let (time, day) = (at.format("%Y%m%dT%H%M%SZ").to_string(), at.format("%Y%m%d").to_string());
+    let (time, day) = (at.strftime("%Y%m%dT%H%M%SZ").to_string(), at.strftime("%Y%m%d").to_string());
     let signed = "host;x-amz-content-sha256;x-amz-date";
     let request = format!("{method}\n{path}\n{query}\nhost:{host}\nx-amz-content-sha256:{payload}\nx-amz-date:{time}\n\n{signed}\n{payload}");
     let scope = format!("{day}/{region}/s3/aws4_request");
@@ -165,11 +165,11 @@ async fn s3(http: &Client, c: &Config, method: Method, key: &str, query: &str, b
     };
     let slash = if key.is_empty() { "" } else { "/" };
     let path = escape(&format!("{}/{}{slash}{key}", base.path().trim_end_matches('/'), c.bucket), true);
-    let (at, payload) = (Utc::now(), sha256_hex(&body));
+    let (at, payload) = (Timestamp::now(), sha256_hex(&body));
     let auth = signature(c, method.as_str(), &host, &path, query, &payload, at);
     let ask = if query.is_empty() { String::new() } else { format!("?{query}") };
     let url = format!("{}://{host}{path}{ask}", base.scheme());
-    let req = http.request(method, url).header("x-amz-content-sha256", payload).header("x-amz-date", at.format("%Y%m%dT%H%M%SZ").to_string()).header("authorization", auth);
+    let req = http.request(method, url).header("x-amz-content-sha256", payload).header("x-amz-date", at.strftime("%Y%m%dT%H%M%SZ").to_string()).header("authorization", auth);
     answered(req.body(body).send().await?).await
 }
 
@@ -213,7 +213,7 @@ async fn read<T: serde::de::DeserializeOwned + Default>(core: &Core, key: &str) 
 async fn make(core: &Core, role: &str, c: &Config) -> anyhow::Result<(String, usize)> {
     // The keys of an account are its own: see `backup::PERSONAL`.
     let bytes = backup::dump(&core.pb, c.history, "").await?;
-    let (name, size) = (format!("{}{}.json", prefix(role), Utc::now().format(STAMP)), bytes.len());
+    let (name, size) = (format!("{}{}.json", prefix(role), Timestamp::now().strftime(STAMP)), bytes.len());
     if c.target == "folder" {
         let dir = if c.folder.is_empty() { core.env.data_dir.join("backups") } else { PathBuf::from(&c.folder) };
         let (role, file, keep) = (role.to_string(), name.clone(), c.keep);
@@ -231,7 +231,7 @@ async fn run(core: &Core, role: &str, c: &Config) -> anyhow::Result<()> {
     let key = format!("{}_state", setting(role));
     let mut s: Status = read(core, &key).await?;
     let failing = !s.error.is_empty();
-    s.tried = Utc::now().timestamp();
+    s.tried = Timestamp::now().as_second();
     let done = make(core, role, c).await;
     let title = format!("Automatic backup of the {role} failed");
     match &done {
@@ -252,9 +252,9 @@ async fn run(core: &Core, role: &str, c: &Config) -> anyhow::Result<()> {
     done.map(drop)
 }
 
-fn due(c: &Config, s: &Status, now: DateTime<Local>) -> bool {
-    let waits = !s.error.is_empty() && now.timestamp() - s.tried < RETRY_S;
-    c.enabled && !waits && notify::is_due(&c.timing(), &now, DateTime::from_timestamp(s.last, 0).filter(|_| s.last > 0))
+fn due(c: &Config, s: &Status, now: &ZonedDateTime) -> bool {
+    let waits = !s.error.is_empty() && now.timestamp().as_second() - s.tried < RETRY_S;
+    c.enabled && !waits && notify::is_due(&c.timing(), now, Timestamp::from_second(s.last).ok().filter(|_| s.last > 0))
 }
 
 pub fn spawn(core: Arc<Core>, role: &'static str) {
@@ -262,7 +262,7 @@ pub fn spawn(core: Arc<Core>, role: &'static str) {
         let core = core.clone();
         async move {
             let c: Config = read(&core, &setting(role)).await?;
-            if !due(&c, &read(&core, &format!("{}_state", setting(role))).await?, Local::now()) {
+            if !due(&c, &read(&core, &format!("{}_state", setting(role))).await?, &ZonedDateTime::now()) {
                 return Ok(());
             }
             run(&core, role, &c).await
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn requests_are_signed_as_aws_says() {
         let c = Config { access_key: "AKIAIOSFODNN7EXAMPLE".into(), secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into(), ..Config::default() };
-        let at = DateTime::parse_from_rfc3339("2013-05-24T00:00:00Z").unwrap().to_utc();
+        let at = "2013-05-24T00:00:00Z".parse::<Timestamp>().unwrap();
         let auth = signature(&c, "GET", "examplebucket.s3.amazonaws.com", "/", "max-keys=2&prefix=J", &sha256_hex(b""), at);
         assert!(auth.ends_with("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"), "{auth}");
         assert_eq!((escape("a b/c", true), escape("a/b", false)), ("a%20b/c".into(), "a%2Fb".into()));
@@ -337,11 +337,11 @@ mod tests {
     #[test]
     fn a_failure_waits_an_hour_and_a_bad_setup_is_refused() {
         let c = Config { enabled: true, schedule: "daily".into(), hour: 3, keep: 7, target: "folder".into(), ..Config::default() };
-        let now = Local::now();
-        let failed = |ago: i64| Status { tried: now.timestamp() - ago, error: "no".into(), ..Status::default() };
+        let now = &ZonedDateTime::now();
+        let failed = |ago: i64| Status { tried: now.timestamp().as_second() - ago, error: "no".into(), ..Status::default() };
         assert!(due(&c, &Status::default(), now), "the first one right away");
         assert!(!due(&c, &failed(60), now) && due(&c, &failed(RETRY_S + 1), now));
-        assert!(!due(&c, &Status { last: now.timestamp(), ..Status::default() }, now));
+        assert!(!due(&c, &Status { last: now.timestamp().as_second(), ..Status::default() }, now));
         assert!(c.check().is_ok());
         assert!(Config { folder: "backups".into(), ..c.clone() }.check().is_err() && Config { target: "s3".into(), url: "https://s3.lan".into(), ..c.clone() }.check().is_err() && Config { keep: 0, ..c }.check().is_err());
     }

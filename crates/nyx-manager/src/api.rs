@@ -8,7 +8,8 @@ use axum::{
     routing::{get, patch, post},
     Json, Router,
 };
-use chrono::{Duration, Utc};
+use nyx_srv::in_days;
+use jiff::Timestamp;
 use nyx_srv::{auth::{Person, Session}, notify, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -159,10 +160,10 @@ async fn overview(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Val
     let count = |c: &'static str, f: &'static str| async move { pb.list_page(c, &[("filter", f), ("perPage", "1")]).await.map(|v| v["totalItems"].clone()) };
     let (subnets, addresses, _) = ipam_data(&app).await?;
     let report = ipam::report(&subnets, &addresses);
-    let soon = pb_date(Utc::now() + Duration::days(7));
+    let soon = pb_date(Timestamp::now() + in_days(7));
     let tasks = pb.list_page("tasks", &[("filter", &format!("{TASK} && done = false && due != '' && due <= {}", pb_quote(&soon))), ("sort", "due"), ("perPage", "6")]).await?;
     let deployments = pb.list_page("deployments", &[("sort", "-created"), ("perPage", "6")]).await?;
-    let warranty = pb.list_page("hardware", &[("filter", &format!("warranty_until != '' && warranty_until <= {}", pb_quote(&pb_date(Utc::now() + Duration::days(lead_days(&app, "warranty_days", 60).await?))))), ("perPage", "6")]).await?;
+    let warranty = pb.list_page("hardware", &[("filter", &format!("warranty_until != '' && warranty_until <= {}", pb_quote(&pb_date(Timestamp::now() + in_days(lead_days(&app, "warranty_days", 60).await?))))), ("perPage", "6")]).await?;
     let mut categories: std::collections::BTreeMap<String, (u64, u64)> = Default::default();
     for h in pb.list("hardware", "", "").await? {
         let c = categories.entry(h["category"].as_str().filter(|c| !c.is_empty()).unwrap_or("Other").to_string()).or_default();
@@ -309,8 +310,8 @@ pub fn on_day(label: &str, date: &Value) -> String {
 /// One reminder ahead of time, for tasks, interventions and planned deployments.
 pub async fn reminders(app: &App) -> anyhow::Result<()> {
     let pb = &app.core.pb;
-    let now = pb_date(Utc::now());
-    let soon = pb_quote(&pb_date(Utc::now() + Duration::days(lead_days(app, "task_days", 1).await?)));
+    let now = pb_date(Timestamp::now());
+    let soon = pb_quote(&pb_date(Timestamp::now() + in_days(lead_days(app, "task_days", 1).await?)));
     for t in pb.list("tasks", &format!("{TASK} && done = false && due != '' && due <= {soon} && reminded_at = ''"), "").await? {
         notify::emit(&app.core, "task", "info", &format!("Task due: {}", t["title"].as_str().unwrap_or_default()), &on_day("Due on", &t["due"]), "").await;
         pb.update("tasks", t["id"].as_str().unwrap_or_default(), &json!({"reminded_at": now})).await?;

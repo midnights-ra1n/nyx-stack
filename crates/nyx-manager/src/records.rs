@@ -10,7 +10,8 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{DateTime, Duration, Months, NaiveDate, Utc};
+use nyx_srv::in_days;
+use jiff::{civil::Date, tz::TimeZone, Span, Timestamp};
 use nyx_proto::sha256_hex;
 use nyx_srv::{auth::Session, notify, pb_date, pb_quote, random_hex, ApiError, ApiResult};
 use serde::Deserialize;
@@ -161,7 +162,7 @@ async fn create_share(_: Session, State(app): State<Arc<App>>, Json(b): Json<New
         app.core.pb.get(&b.coll, &b.record).await.map_err(|_| ApiError::not_found())?;
     }
     let token = random_hex(24);
-    let expires = if b.days > 0 { pb_date(Utc::now() + Duration::days(b.days)) } else { String::new() };
+    let expires = if b.days > 0 { pb_date(Timestamp::now() + in_days(b.days)) } else { String::new() };
     let label: String = b.label.chars().take(120).collect();
     let rec = app.core.pb.create("shares", &json!({"token_hash": sha256_hex(token.as_bytes()), "coll": b.coll, "record": b.record, "label": label, "expires_at": expires})).await?;
     Ok(Json(json!({"id": rec["id"], "token": token})))
@@ -174,8 +175,8 @@ fn public_part(mut v: Value) -> Value {
     v
 }
 
-fn parse_date(s: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(&s.replacen(' ', "T", 1)).ok().map(|d| d.with_timezone(&Utc))
+fn parse_date(s: &str) -> Option<Timestamp> {
+    s.parse::<Timestamp>().ok()
 }
 
 /// The shared record, for anyone holding the link: no session needed, nothing writable.
@@ -186,7 +187,7 @@ async fn public(State(app): State<Arc<App>>, Path(token): Path<String>) -> ApiRe
     }
     let pb = &app.core.pb;
     let share = pb.first("shares", &format!("token_hash = {}", pb_quote(&sha256_hex(token.as_bytes())))).await?.ok_or_else(gone)?;
-    if share["expires_at"].as_str().and_then(parse_date).is_some_and(|e| e < Utc::now()) {
+    if share["expires_at"].as_str().and_then(parse_date).is_some_and(|e| e < Timestamp::now()) {
         return Err(gone());
     }
     let (coll, id) = (share["coll"].as_str().unwrap_or_default(), share["record"].as_str().unwrap_or_default());
@@ -269,17 +270,19 @@ async fn dns_check(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Va
 }
 
 /// The day a repeating intervention comes back, from the day it was done.
-pub fn next_date(done: NaiveDate, every: u32, unit: &str) -> Option<NaiveDate> {
+pub fn next_date(done: Date, every: u32, unit: &str) -> Option<Date> {
     if every == 0 {
         return None;
     }
     match unit {
-        "days" => done.checked_add_signed(Duration::days(every.into())),
-        "weeks" => done.checked_add_signed(Duration::weeks(every.into())),
-        "months" => done.checked_add_months(Months::new(every)),
-        "years" => done.checked_add_months(Months::new(every.checked_mul(12)?)),
-        _ => None,
+        "days" => Span::new().try_days(every),
+        "weeks" => Span::new().try_weeks(every),
+        "months" => Span::new().try_months(every),
+        "years" => Span::new().try_years(every),
+        _ => return None,
     }
+    .and_then(|s| done.checked_add(s))
+    .ok()
 }
 
 /// Every step back to undone, for the next round of a repeating intervention.
@@ -291,7 +294,7 @@ fn untick(checklist: &str) -> String {
 pub async fn repeat_interventions(app: &App) -> anyhow::Result<()> {
     let pb = &app.core.pb;
     for i in pb.list("interventions", "status = 'done' && every > 0 && next_made = false", "").await? {
-        let done = i["done_at"].as_str().and_then(parse_date).unwrap_or_else(Utc::now).date_naive();
+        let done = i["done_at"].as_str().and_then(parse_date).unwrap_or_else(Timestamp::now).to_zoned_datetime(TimeZone::UTC).date();
         let every = i["every"].as_f64().unwrap_or(0.0).max(0.0) as u32;
         if let Some(next) = next_date(done, every, i["every_unit"].as_str().unwrap_or_default()) {
             pb.create("interventions", &json!({
@@ -310,37 +313,37 @@ async fn setting_days(app: &App, key: &str, default: i64) -> anyhow::Result<i64>
 }
 
 /// Whether a reminder is due again: never sent, or sent before `since`.
-fn not_reminded_since(rec: &Value, since: DateTime<Utc>) -> bool {
+fn not_reminded_since(rec: &Value, since: Timestamp) -> bool {
     rec["reminded_at"].as_str().and_then(parse_date).is_none_or(|r| r < since)
 }
 
 /// Decisions to take, licences and subscriptions ending, and backups never or long ago restored.
 pub async fn reminders(app: &App) -> anyhow::Result<()> {
     let pb = &app.core.pb;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let stamp = json!({"reminded_at": pb_date(now)});
-    let soon = pb_quote(&pb_date(now + Duration::days(setting_days(app, "task_days", 1).await?)));
+    let soon = pb_quote(&pb_date(now + in_days(setting_days(app, "task_days", 1).await?)));
     for d in pb.list("decisions", &format!("status = 'proposed' && scheduled_at != '' && scheduled_at <= {soon} && reminded_at = ''"), "").await? {
         notify::emit(&app.core, "task", "info", &format!("Decision to take: {}", d["title"].as_str().unwrap_or_default()), &crate::api::on_day("To decide by", &d["scheduled_at"]), d["scope"].as_str().unwrap_or_default()).await;
         pb.update("decisions", d["id"].as_str().unwrap_or_default(), &stamp).await?;
     }
     let lead = setting_days(app, "license_days", 30).await?;
-    for s in pb.list("subscriptions", &format!("expires_at != '' && expires_at <= {}", pb_quote(&pb_date(now + Duration::days(lead)))), "").await? {
+    for s in pb.list("subscriptions", &format!("expires_at != '' && expires_at <= {}", pb_quote(&pb_date(now + in_days(lead)))), "").await? {
         let Some(ends) = s["expires_at"].as_str().and_then(parse_date) else { continue };
         // Renewed since the last reminder: its new end date gets one too.
-        if not_reminded_since(&s, ends - Duration::days(lead)) {
+        if not_reminded_since(&s, ends - in_days(lead)) {
             let verb = if ends < now { "Expired" } else { "Expires soon" };
             notify::emit(&app.core, "task", "warn", &format!("{verb}: {}", s["name"].as_str().unwrap_or_default()), &crate::api::on_day(if ends < now { "Ended on" } else { "Ends on" }, &s["expires_at"]), s["asset"].as_str().unwrap_or_default()).await;
             pb.update("subscriptions", s["id"].as_str().unwrap_or_default(), &stamp).await?;
         }
     }
-    let months = setting_days(app, "restore_months", 6).await? as u32;
-    let stale = now.checked_sub_months(Months::new(months)).unwrap_or(now);
+    let months = setting_days(app, "restore_months", 6).await?;
+    let stale = Span::new().try_months(months).and_then(|m| now.to_zoned_datetime(TimeZone::UTC).checked_sub(m)).map_or(now, |t| t.timestamp());
     for b in pb.list("backups", "", "").await? {
         let tested = b["last_test_at"].as_str().and_then(parse_date);
-        if tested.is_none_or(|t| t < stale) && not_reminded_since(&b, now - Duration::days(30)) {
+        if tested.is_none_or(|t| t < stale) && not_reminded_since(&b, now - in_days(30)) {
             let what = b["asset"].as_str().unwrap_or_default();
-            let msg = tested.map_or("Never tested".to_string(), |t| format!("Last tested on {}", t.date_naive()));
+            let msg = tested.map_or("Never tested".to_string(), |t| format!("Last tested on {}", t.strftime("%F")));
             notify::emit(&app.core, "task", "warn", &format!("Restore test due: {what}"), &msg, what).await;
             pb.update("backups", b["id"].as_str().unwrap_or_default(), &stamp).await?;
         }
@@ -364,7 +367,7 @@ pub fn router(app: Arc<App>) -> Router {
 mod tests {
     use super::*;
 
-    fn day(s: &str) -> NaiveDate {
+    fn day(s: &str) -> Date {
         s.parse().unwrap()
     }
 
@@ -376,6 +379,7 @@ mod tests {
         assert_eq!(next_date(day("2026-03-01"), 10, "days"), Some(day("2026-03-11")));
         assert_eq!(next_date(day("2026-03-01"), 0, "days"), None);
         assert_eq!(next_date(day("2026-03-01"), 1, "fortnights"), None);
+        assert!(["days", "weeks", "months", "years"].iter().all(|u| next_date(day("2026-03-01"), u32::MAX, u).is_none()), "past the calendar");
     }
 
     #[test]

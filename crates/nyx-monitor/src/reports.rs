@@ -10,7 +10,8 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use chrono::{DateTime, Datelike, Days, Duration, Local, Months, NaiveDate, TimeZone, Timelike, Utc};
+use nyx_srv::in_days;
+use jiff::{civil::Date, tz::TimeZone, Timestamp, ToSpan, ZonedDateTime};
 use nyx_srv::{auth::Session, notify, pb_date, pb_quote, ApiError, ApiResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -45,28 +46,27 @@ pub async fn settings(app: &App) -> anyhow::Result<Settings> {
 }
 
 /// The first day of the period `day` is in, and of the next one. Weeks start on Monday.
-fn period(kind: &str, day: NaiveDate) -> (NaiveDate, NaiveDate) {
+fn period(kind: &str, day: Date) -> (Date, Date) {
     if kind == "month" {
-        let first = day.with_day(1).unwrap_or(day);
-        (first, first + Months::new(1))
+        let first = day.first_of_month();
+        (first, first + 1.month())
     } else {
-        let first = day - Days::new(day.weekday().num_days_from_monday().into());
-        (first, first + Days::new(7))
+        let first = day - in_days(day.weekday().to_monday_zero_offset().into());
+        (first, first + in_days(7))
     }
 }
 
 /// The days to compare `[start, end)` with: the period before, cut to the same length while
 /// this one is under way.
-fn before(kind: &str, start: NaiveDate, end: NaiveDate) -> (NaiveDate, NaiveDate) {
-    let (from, to) = period(kind, start - Days::new(1));
+fn before(kind: &str, start: Date, end: Date) -> (Date, Date) {
+    let (from, to) = period(kind, start - in_days(1));
     let whole = period(kind, start).1 == end;
     (from, if whole { to } else { to.min(from + (end - start)) })
 }
 
-fn midnight(day: NaiveDate) -> DateTime<Utc> {
-    let naive = day.and_hms_opt(0, 0, 0).unwrap_or_default();
-    // A day that starts at 01:00, where the clocks change at midnight.
-    Local.from_local_datetime(&naive).earliest().map_or_else(|| naive.and_utc(), |t| t.to_utc())
+fn midnight(day: Date) -> Timestamp {
+    // One that starts at 01:00, where the clocks change at midnight, is taken from then.
+    day.to_zoned_datetime(TimeZone::system()).map(|t| t.timestamp()).unwrap_or_default()
 }
 
 /// A mean weighted by how many samples each row stands for.
@@ -172,9 +172,9 @@ fn incidents(all: &[Trouble], from: i64) -> Value {
 /// The figures of the days `[from, to)`, `None` when nothing was measured then. Without
 /// `samples`, as for days whose samples may be deleted already, only the availability and the
 /// incidents, which are kept longer.
-async fn measure(app: &App, from: NaiveDate, to: NaiveDate, samples: bool) -> anyhow::Result<Option<Value>> {
+async fn measure(app: &App, from: Date, to: Date, samples: bool) -> anyhow::Result<Option<Value>> {
     let pb = &app.core.pb;
-    let (a, b) = (midnight(from), midnight(to).min(Utc::now()));
+    let (a, b) = (midnight(from), midnight(to).min(Timestamp::now()));
     let span = format!("t >= {} && t < {}", pb_quote(&pb_date(a)), pb_quote(&pb_date(b)));
     let mut sums: HashMap<String, HostSum> = HashMap::new();
     let mut latencies: HashMap<String, Mean> = HashMap::new();
@@ -193,7 +193,7 @@ async fn measure(app: &App, from: NaiveDate, to: NaiveDate, samples: bool) -> an
     }
     // Not by `created`: one a stand-in handed back is younger than what it tells of.
     let filter = format!("open = true || resolved_at >= {}", pb_quote(&pb_date(a)));
-    let (since, until) = (a.timestamp(), b.timestamp());
+    let (since, until) = (a.as_second(), b.as_second());
     let troubles: Vec<Trouble> = pb.list("alerts", &filter, "created").await?.iter().filter_map(|r| trouble(r, since, until)).collect();
 
     let st = app.lock();
@@ -224,23 +224,23 @@ async fn measure(app: &App, from: NaiveDate, to: NaiveDate, samples: bool) -> an
     })))
 }
 
-async fn written(app: &App, kind: &str, start: NaiveDate) -> anyhow::Result<Option<Value>> {
+async fn written(app: &App, kind: &str, start: Date) -> anyhow::Result<Option<Value>> {
     let filter = format!("kind = {} && start = {}", pb_quote(kind), pb_quote(&start.to_string()));
     Ok(app.core.pb.first("reports", &filter).await?.map(|mut r| r["data"].take()))
 }
 
 /// The report of the days `[start, end)`. `None` when nothing was measured in them.
-async fn build(app: &App, kind: &str, start: NaiveDate, end: NaiveDate) -> anyhow::Result<Option<Value>> {
+async fn build(app: &App, kind: &str, start: Date, end: Date) -> anyhow::Result<Option<Value>> {
     let Some(now) = measure(app, start, end, true).await? else { return Ok(None) };
     let (from, to) = before(kind, start, end);
-    let complete = period(kind, start).1 == end && midnight(end) <= Utc::now();
+    let complete = period(kind, start).1 == end && midnight(end) <= Timestamp::now();
     // As its own report told it, when there is one: its samples may be gone since.
     let was = if period(kind, from).1 == to { written(app, kind, from).await?.map(|mut r| r["now"].take()) } else { None };
     let was = match was {
         Some(w) => Some(w),
         None => {
-            let kept = Duration::days(app.lock().maintenance.retention());
-            measure(app, from, to, midnight(from) >= Utc::now() - kept).await?
+            let kept = in_days(app.lock().maintenance.retention());
+            measure(app, from, to, midnight(from) >= Timestamp::now() - kept).await?
         }
     };
     Ok(Some(json!({"kind": kind, "start": start, "end": end, "complete": complete, "now": now, "before": was, "before_start": from, "before_end": to})))
@@ -270,12 +270,12 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
             return Ok(());
         }
     }
-    let (cfg, now) = (settings(app).await?, Local::now());
-    let today = now.date_naive();
+    let (cfg, now) = (settings(app).await?, ZonedDateTime::now());
+    let today = now.date();
     for kind in KINDS {
         let (end, _) = period(kind, today);
-        let (start, _) = period(kind, end - Days::new(1));
-        if !(if kind == "month" { cfg.month } else { cfg.week }) || (today == end && now.hour() < cfg.hour) {
+        let (start, _) = period(kind, end - in_days(1));
+        if !(if kind == "month" { cfg.month } else { cfg.week }) || (today == end && (now.hour() as u32) < cfg.hour) {
             continue;
         }
         let pb = &app.core.pb;
@@ -286,7 +286,7 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
         pb.create("reports", &json!({"kind": kind, "start": start, "data": report})).await?;
         let (title, message) = told(&report);
         notify::emit(&app.core, "report", "info", &title, &message, "").await;
-        pb.prune("reports", "created", Utc::now() - Duration::days(KEEP_DAYS)).await?;
+        pb.prune("reports", "created", Timestamp::now() - in_days(KEEP_DAYS)).await?;
     }
     Ok(())
 }
@@ -296,9 +296,9 @@ pub async fn current(app: &App, kind: &'static str) -> anyhow::Result<Value> {
     if let Some((_, v)) = app.lock().live_reports.get(kind).filter(|(at, _)| at.elapsed().as_secs() < LIVE_S) {
         return Ok(v.clone());
     }
-    let today = Local::now().date_naive();
+    let today = ZonedDateTime::now().date();
     let (start, _) = period(kind, today);
-    let v = build(app, kind, start, today + Days::new(1)).await?.unwrap_or(Value::Null);
+    let v = build(app, kind, start, today + in_days(1)).await?.unwrap_or(Value::Null);
     app.lock().live_reports.insert(kind, (Instant::now(), v.clone()));
     Ok(v)
 }
@@ -325,7 +325,7 @@ async fn one(_: Session, State(app): State<Arc<App>>, Path((kind, start)): Path<
     if start == "current" {
         return Ok(Json(current(&app, kind).await?));
     }
-    let start: NaiveDate = start.parse().map_err(|_| ApiError::not_found())?;
+    let start: Date = start.parse().map_err(|_| ApiError::not_found())?;
     written(&app, kind, start).await?.map(Json).ok_or_else(ApiError::not_found)
 }
 
@@ -337,7 +337,7 @@ pub fn router(app: Arc<App>) -> Router {
 mod tests {
     use super::*;
 
-    fn day(s: &str) -> NaiveDate {
+    fn day(s: &str) -> Date {
         s.parse().unwrap()
     }
 

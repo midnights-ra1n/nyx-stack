@@ -2,7 +2,7 @@
 //! null API rules, so this process is the only thing that can reach the data.
 
 use anyhow::{anyhow, bail, Context};
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -21,13 +21,18 @@ pub fn pb_quote(s: &str) -> String {
     format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-fn prune_filter(field: &str, cutoff: DateTime<Utc>) -> String {
+fn prune_filter(field: &str, cutoff: Timestamp) -> String {
     format!("{field} != '' && {field} < {}", pb_quote(&pb_date(cutoff)))
 }
 
+/// So many times 24 hours.
+pub fn in_days(n: i64) -> SignedDuration {
+    SignedDuration::from_hours(24 * n)
+}
+
 /// PocketBase's datetime format.
-pub fn pb_date(t: DateTime<Utc>) -> String {
-    t.format("%Y-%m-%d %H:%M:%S%.3fZ").to_string()
+pub fn pb_date(t: Timestamp) -> String {
+    t.strftime("%Y-%m-%d %H:%M:%S%.3fZ").to_string()
 }
 
 /// The address of one record. Ids come from request paths, already decoded: a `/`, a `?` or a
@@ -182,7 +187,7 @@ impl Pb {
 
     /// Delete records whose `field` is older than `cutoff`. An empty date means
     /// "not happened yet", and must not match: `''` sorts before every date.
-    pub async fn prune(&self, coll: &str, field: &str, cutoff: DateTime<Utc>) -> anyhow::Result<()> {
+    pub async fn prune(&self, coll: &str, field: &str, cutoff: Timestamp) -> anyhow::Result<()> {
         let filter = prune_filter(field, cutoff);
         // One batch at a time, so that lowering the retention of a large base does
         // not hold every deletion in memory. Page 1 is always the next batch.
@@ -240,13 +245,13 @@ mod tests {
 
     #[test]
     fn prune_never_matches_empty_dates() {
-        let t = DateTime::parse_from_rfc3339("2026-11-05T10:00:00Z").unwrap().to_utc();
+        let t = "2026-11-05T10:00:00Z".parse::<Timestamp>().unwrap();
         assert!(prune_filter("resolved_at", t).starts_with("resolved_at != '' && "));
     }
 
     #[test]
     fn dates_use_the_pocketbase_format() {
-        let t = DateTime::parse_from_rfc3339("2026-11-05T10:00:01.5Z").unwrap().to_utc();
+        let t = "2026-11-05T10:00:01.5Z".parse::<Timestamp>().unwrap();
         assert_eq!(pb_date(t), "2026-11-05 10:00:01.500Z");
     }
 }

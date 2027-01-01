@@ -1,6 +1,7 @@
 //! UPSes of the network, which no agent sees: a NUT or apcupsd server, or the network card of
 //! an Eaton, an APC or any other through SNMP. Set in the `ups` setting.
 
+use jiff::Timestamp;
 use crate::{
     snmp::{self, Item, Val},
     state::{ups_left, ups_problem, App, Wanted},
@@ -384,7 +385,7 @@ async fn poll(app: &App) -> anyhow::Result<()> {
                 Err(e) => (live.error, live.misses) = (format!("{e:#}"), live.misses + 1),
             }
         }
-        let say = shut_down(&mut st, &policies, chrono::Utc::now().timestamp());
+        let say = shut_down(&mut st, &policies, Timestamp::now().as_second());
         (st.ups.iter().flat_map(|(n, l)| wanted(n, l)).collect(), gone, say)
     };
     for (ups, title, left) in say {
@@ -400,7 +401,7 @@ async fn poll(app: &App) -> anyhow::Result<()> {
 
 /// Every UPS: those of the network, then those the agents read on their host.
 pub fn snapshot(app: &App, mcp: bool) -> Vec<Value> {
-    let (st, now) = (app.lock(), chrono::Utc::now().timestamp());
+    let (st, now) = (app.lock(), Timestamp::now().as_second());
     let row = |u: &Ups, up: bool, error: &str, host: &str, id: &str, encrypted: Option<bool>| json!({"encrypted": encrypted, "name": u.name, "model": u.model, "status": if up { u.status.as_str() } else { "" }, "charge_pct": u.charge_pct, "runtime_s": u.runtime_s, "load_pct": u.load_pct, "host": host, "host_id": id, "error": error});
     let mut out = vec![];
     for (name, l) in &st.ups {

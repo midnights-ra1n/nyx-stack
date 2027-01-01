@@ -5,6 +5,7 @@
 //! Accounts are left out: PocketBase never hands out password hashes. A restore is
 //! therefore part of creating the first account, see [`crate::auth`].
 
+use jiff::Timestamp;
 use crate::{auth::Person, pb_date, ApiError, ApiResult, Core, Pb};
 use axum::{
     extract::{Query, State},
@@ -56,7 +57,7 @@ struct ExportQuery {
 /// Written page by page into one buffer, so memory holds the file once and never
 /// the whole history as JSON values.
 pub async fn dump(pb: &Pb, history: bool, me: &str) -> anyhow::Result<Vec<u8>> {
-    let mut buf = serde_json::to_vec(&json!({"format": FORMAT, "version": env!("CARGO_PKG_VERSION"), "created": pb_date(chrono::Utc::now())}))?;
+    let mut buf = serde_json::to_vec(&json!({"format": FORMAT, "version": env!("CARGO_PKG_VERSION"), "created": pb_date(Timestamp::now())}))?;
     buf.pop(); // reopen the object for "collections"
     buf.extend(br#","collections":{"#);
     let names = collections(pb).await?;
@@ -96,7 +97,7 @@ pub async fn dump(pb: &Pb, history: bool, me: &str) -> anyhow::Result<Vec<u8>> {
 
 async fn export(Person(me): Person, State(core): State<Arc<Core>>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
     let buf = dump(&core.pb, q.history, &me).await?;
-    let file = format!("attachment; filename=\"nyx-backup-{}.json\"", chrono::Utc::now().format("%Y%m%d-%H%M"));
+    let file = format!("attachment; filename=\"nyx-backup-{}.json\"", Timestamp::now().strftime("%Y%m%d-%H%M"));
     Ok(([(header::CONTENT_TYPE, "application/json".to_string()), (header::CONTENT_DISPOSITION, file)], buf).into_response())
 }
 

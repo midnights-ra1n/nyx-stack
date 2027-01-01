@@ -4,7 +4,8 @@
 
 use crate::{api, ipam, sim, App};
 use anyhow::{anyhow, bail};
-use chrono::{Duration, Utc};
+use nyx_srv::in_days;
+use jiff::Timestamp;
 use nyx_srv::{mcp, pb_date, pb_quote};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -151,7 +152,7 @@ async fn work(app: &App, args: &Value) -> anyhow::Result<Value> {
         names.sort_unstable();
         bail!("no category {category}: there is {}", if names.is_empty() { "none yet".into() } else { names.join(", ") });
     }
-    let today = Utc::now().format("%Y-%m-%d").to_string();
+    let today = Timestamp::now().strftime("%Y-%m-%d").to_string();
     let mut out = vec![];
     for k in KINDS.iter().filter(|k| kind.is_empty() || k.0 == kind) {
         for r in pb.list(k.1, if k.0 == "task" { api::TASK } else { "" }, k.3).await? {
@@ -185,7 +186,7 @@ async fn overview(app: &App) -> anyhow::Result<Value> {
     for c in ["hardware", "virtual_assets", "subnets", "ip_addresses", "vlans", "dns_records", "backups", "runbooks"] {
         counts.insert(c.into(), pb.list_page(c, &[("perPage", "1")]).await?["totalItems"].clone());
     }
-    let soon = pb_quote(&pb_date(Utc::now() + Duration::days(60)));
+    let soon = pb_quote(&pb_date(Timestamp::now() + in_days(60)));
     let (subnets, addresses, _) = api::ipam_data(app).await?;
     let untested: Vec<Value> = pb.list("backups", "last_test_at = ''", "asset").await?.iter().map(|b| b["asset"].clone()).collect();
     Ok(json!({

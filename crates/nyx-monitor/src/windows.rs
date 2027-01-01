@@ -4,7 +4,8 @@
 
 use crate::state::{App, Host, State as Monitor};
 use axum::{extract::State, routing::get, Json, Router};
-use chrono::{Datelike, Duration, Local, Months, NaiveDateTime, TimeZone};
+use nyx_srv::in_days;
+use jiff::{civil::DateTime, tz::TimeZone, SignedDuration, ToSpan, ZonedDateTime};
 use nyx_srv::{auth::Session, ApiResult, Pb};
 use serde_json::{json, Value};
 use std::{collections::HashSet, sync::Arc};
@@ -15,7 +16,7 @@ const MAX_MINUTES: i64 = 7 * 24 * 60;
 #[derive(Clone, Default)]
 pub struct Window {
     /// Local time of the server.
-    start: Option<NaiveDateTime>,
+    start: Option<DateTime>,
     minutes: i64,
     repeat: String,
     everything: bool,
@@ -30,7 +31,7 @@ impl Window {
         let text = |k: &str| r[k].as_str().unwrap_or_default();
         let ids = |k: &str| r[k].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
         Self {
-            start: text("start").get(..16).and_then(|t| NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M").ok()).filter(|_| r["enabled"] == true),
+            start: text("start").get(..16).and_then(|t| DateTime::strptime("%Y-%m-%dT%H:%M", t).ok()).filter(|_| r["enabled"] == true),
             minutes: r["minutes"].as_i64().unwrap_or(0).clamp(1, MAX_MINUTES),
             repeat: text("repeat").into(),
             everything: r["everything"] == true,
@@ -41,7 +42,7 @@ impl Window {
     }
 
     /// The last start at or before `now`, and the next one.
-    fn around(&self, now: NaiveDateTime) -> (Option<NaiveDateTime>, Option<NaiveDateTime>) {
+    fn around(&self, now: DateTime) -> (Option<DateTime>, Option<DateTime>) {
         let Some(first) = self.start else { return (None, None) };
         if now < first {
             return (None, Some(first));
@@ -51,19 +52,19 @@ impl Window {
             "weekly" => 7,
             "monthly" => {
                 // From the first one each time, or the 31st would become the 28th for good.
-                let at = |n: i32| first.checked_add_months(Months::new(n.max(0) as u32));
-                let n = (now.year() - first.year()) * 12 + now.month() as i32 - first.month() as i32;
+                let at = |n: i32| first.checked_add(n.max(0).months()).ok();
+                let n = i32::from(now.year() - first.year()) * 12 + i32::from(now.month() - first.month());
                 return if at(n).is_some_and(|t| t <= now) { (at(n), at(n + 1)) } else { (at(n - 1), at(n)) };
             }
             _ => return (Some(first), None),
         };
-        let last = first + Duration::days((now - first).num_days() / days * days);
-        (Some(last), Some(last + Duration::days(days)))
+        let last = first + in_days(i64::from((now - first).get_days()) / days * days);
+        (Some(last), Some(last + in_days(days)))
     }
 
     /// When the one under way ends.
-    fn until(&self, now: NaiveDateTime) -> Option<NaiveDateTime> {
-        self.around(now).0.map(|s| s + Duration::minutes(self.minutes)).filter(|end| now < *end)
+    fn until(&self, now: DateTime) -> Option<DateTime> {
+        self.around(now).0.map(|s| s + SignedDuration::from_mins(self.minutes)).filter(|end| now < *end)
     }
 
     fn names(&self, h: &Host) -> bool {
@@ -76,7 +77,7 @@ pub async fn load(pb: &Pb) -> anyhow::Result<Vec<Window>> {
 }
 
 /// Marks what the windows under way cover. Returns the hosts and the probes newly covered.
-fn cover(st: &mut Monitor, now: NaiveDateTime) -> (Vec<String>, Vec<String>) {
+fn cover(st: &mut Monitor, now: DateTime) -> (Vec<String>, Vec<String>) {
     let on: Vec<&Window> = st.windows.iter().filter(|w| w.until(now).is_some()).collect();
     let named: HashSet<String> = st.hosts.values().filter(|h| on.iter().any(|w| w.names(h))).map(|h| h.id.clone()).collect();
     let probes: HashSet<String> = st.probes.keys().filter(|id| on.iter().any(|w| w.everything || w.probes.contains(*id))).cloned().collect();
@@ -100,7 +101,7 @@ fn cover(st: &mut Monitor, now: NaiveDateTime) -> (Vec<String>, Vec<String>) {
 }
 
 pub async fn tick(app: &App) -> anyhow::Result<()> {
-    let (hosts, probes) = cover(&mut app.lock(), Local::now().naive_local());
+    let (hosts, probes) = cover(&mut app.lock(), ZonedDateTime::now().datetime());
     for id in hosts {
         app.silence(&id).await?;
     }
@@ -115,8 +116,8 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
 async fn list(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let mut rows = app.core.pb.list("maintenance_windows", "", "name").await?;
     let windows: Vec<Window> = rows.iter().map(Window::parse).collect();
-    let now = Local::now().naive_local();
-    let epoch = |t: Option<NaiveDateTime>| t.and_then(|t| Local.from_local_datetime(&t).earliest()).map(|t| t.timestamp());
+    let now = ZonedDateTime::now().datetime();
+    let epoch = |t: Option<DateTime>| t.and_then(|t| t.to_zoned_datetime(TimeZone::system()).ok()).map(|t| t.timestamp().as_second());
     for (r, w) in rows.iter_mut().zip(&windows) {
         (r["until"], r["next"]) = (json!(epoch(w.until(now))), json!(epoch(w.around(now).1)));
     }
@@ -138,8 +139,8 @@ mod tests {
     fn window(start: &str, minutes: i64, repeat: &str) -> Window {
         Window::parse(&json!({"start": start, "minutes": minutes, "repeat": repeat, "enabled": true, "hosts": ["pve"], "tags": "Lab"}))
     }
-    fn at(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").unwrap()
+    fn at(s: &str) -> DateTime {
+        DateTime::strptime("%Y-%m-%dT%H:%M", s).unwrap()
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! profile over the last days.
 //! Shared by the manager and the monitor; each keeps its own `nextdns` setting.
 
+use jiff::Timestamp;
 use crate::{auth::Session, ApiError, ApiResult, Core};
 use anyhow::Context;
 use axum::{extract::{Query, State}, routing, Json, Router};
@@ -23,7 +24,7 @@ fn interval(days: u32) -> u32 {
 /// Sums the `status;series` answer into totals and two curves: every query and the blocked ones.
 fn summarize(reply: &Value) -> Value {
     let times: Vec<i64> = reply["meta"]["series"]["times"].as_array().map_or(vec![], |a| {
-        a.iter().filter_map(|t| chrono::DateTime::parse_from_rfc3339(t.as_str()?).ok()).map(|t| t.timestamp()).collect()
+        a.iter().filter_map(|t| t.as_str()?.parse::<Timestamp>().ok()).map(Timestamp::as_second).collect()
     });
     let (mut total, mut blocked) = (vec![0u64; times.len()], vec![0u64; times.len()]);
     for s in reply["data"].as_array().into_iter().flatten() {

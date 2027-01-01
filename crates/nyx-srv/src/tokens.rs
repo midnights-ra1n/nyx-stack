@@ -11,7 +11,8 @@ use axum::{
     routing::{delete, get},
     Json, Router,
 };
-use chrono::{DateTime, Duration, Utc};
+use crate::in_days;
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -27,13 +28,13 @@ pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     t.starts_with(PREFIX).then_some(t)
 }
 
-fn parse_date(v: &Value) -> Option<DateTime<Utc>> {
+fn parse_date(v: &Value) -> Option<Timestamp> {
     let s = v.as_str().filter(|s| !s.is_empty())?;
-    DateTime::parse_from_rfc3339(&s.replacen(' ', "T", 1)).ok().map(|d| d.to_utc())
+    s.parse::<Timestamp>().ok()
 }
 
 /// Whether a token record allows this request now. Pure, for the tests.
-fn allows(row: &Value, method: &Method, now: DateTime<Utc>) -> Result<(), ApiError> {
+fn allows(row: &Value, method: &Method, now: Timestamp) -> Result<(), ApiError> {
     if parse_date(&row["expires"]).is_some_and(|e| e <= now) {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "this API token has expired"));
     }
@@ -49,10 +50,10 @@ pub async fn check(core: &Core, token: &str, method: &Method) -> ApiResult<Strin
     let invalid = || ApiError::new(StatusCode::UNAUTHORIZED, "invalid API token");
     let hash = nyx_proto::sha256_hex(token.as_bytes());
     let row = core.pb.first("api_tokens", &format!("token_hash = {}", pb_quote(&hash))).await?.ok_or_else(invalid)?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     allows(&row, method, now)?;
     // Once an hour at most: a script polling every few seconds must not write to disk each time.
-    if parse_date(&row["last_used"]).is_none_or(|t| now - t > Duration::hours(1)) {
+    if parse_date(&row["last_used"]).is_none_or(|t| now.duration_since(t) > SignedDuration::from_hours(1)) {
         let _ = core.pb.update("api_tokens", row["id"].as_str().unwrap_or_default(), &json!({"last_used": pb_date(now)})).await;
     }
     row["user"].as_str().filter(|u| !u.is_empty()).map(str::to_string).ok_or_else(invalid)
@@ -92,7 +93,7 @@ async fn create(Person(uid): Person, State(core): State<Arc<Core>>, Json(b): Jso
         return Err(ApiError::bad_request("days is between 0 (never expires) and 3650"));
     }
     let token = format!("{PREFIX}{}", random_hex(24));
-    let expires = if b.days > 0 { pb_date(Utc::now() + Duration::days(b.days)) } else { String::new() };
+    let expires = if b.days > 0 { pb_date(Timestamp::now() + in_days(b.days)) } else { String::new() };
     let row = json!({
         "user": uid, "name": name, "scope": scope, "expires": expires,
         "token_hash": nyx_proto::sha256_hex(token.as_bytes()),
@@ -143,7 +144,7 @@ mod tests {
 
     #[test]
     fn scope_and_expiry_are_enforced() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let read = json!({"scope": "read", "expires": ""});
         let write = json!({"scope": "write", "expires": ""});
         assert!(allows(&read, &Method::GET, now).is_ok());
@@ -154,8 +155,8 @@ mod tests {
         }
         // A scope other than "write", even a made-up one, only reads.
         assert!(allows(&json!({"scope": "admin"}), &Method::POST, now).is_err());
-        let past = json!({"scope": "write", "expires": pb_date(now - Duration::minutes(1))});
-        let future = json!({"scope": "write", "expires": pb_date(now + Duration::days(1))});
+        let past = json!({"scope": "write", "expires": pb_date(now - SignedDuration::from_mins(1))});
+        let future = json!({"scope": "write", "expires": pb_date(now + in_days(1))});
         assert!(allows(&past, &Method::GET, now).is_err());
         assert!(allows(&future, &Method::GET, now).is_ok());
     }

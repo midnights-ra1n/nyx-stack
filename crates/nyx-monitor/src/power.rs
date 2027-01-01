@@ -2,6 +2,7 @@
 //! Assistant pushes. Each plug keeps the energy it used since the last flush, so the
 //! history counts what was drawn between samples instead of a draw seen every five minutes.
 
+use jiff::Timestamp;
 use crate::state::App;
 use axum::{extract::State, http::HeaderMap, routing::{get, post}, Json, Router};
 use nyx_proto::sha256_hex;
@@ -78,7 +79,7 @@ impl Plug {
 }
 
 pub fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    Timestamp::now().as_millisecond() as f64 / 1000.0
 }
 
 const TOKEN_SETTING: &str = "power_token_hash";
@@ -134,7 +135,7 @@ async fn summary(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<J
         o.remove("storage");
         o.remove("thresholds");
     }
-    let (st, now) = (app.lock(), chrono::Utc::now().timestamp());
+    let (st, now) = (app.lock(), Timestamp::now().as_second());
     let mut offline: Vec<&str> =
         st.hosts.values().filter(|h| h.last_seen > 0 && !h.quiet() && crate::state::host_status(h, now, &st.thresholds) == "off").map(|h| h.name.as_str()).collect();
     offline.sort_unstable_by_key(|n| n.to_lowercase());

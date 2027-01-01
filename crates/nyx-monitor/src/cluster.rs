@@ -20,7 +20,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use chrono::Utc;
+use jiff::Timestamp;
 use nyx_proto::sha256_hex;
 use nyx_srv::{auth::{Person, Session}, random_hex, ApiError, ApiResult};
 use serde::{Deserialize, Serialize};
@@ -182,7 +182,7 @@ struct Call {
 /// At start: the nodes known so far, which have until [`SILENT_S`] to call, and the role of this
 /// monitor. Without them, agents would be told that nobody stands in.
 pub async fn init(app: &App) -> anyhow::Result<()> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let known = app.core.pb.setting(NODES).await?.unwrap_or_default();
     standin::refresh(app).await?;
     {
@@ -228,7 +228,7 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Js
     let (back, new) = {
         let mut guard = app.lock();
         let st = &mut *guard;
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         // A node of 1.5 does not say when it checked: each of its calls is news.
         c.results.values_mut().filter(|s| s.at == 0).for_each(|s| s.at = now);
         // The probes it runs for this monitor are judged now, not at their next round.
@@ -277,7 +277,7 @@ pub async fn joined(app: &App) -> Option<Join> {
 
 /// Both sides, every [`SYNC_S`]: a node calls its primary; a primary alerts on silent nodes.
 pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let wanted: Vec<Wanted> = {
         let st = app.lock();
         let silent = st.cluster.nodes.iter().filter(|(_, n)| Cluster::silent(n, now)).map(|(name, n)| Wanted {
@@ -365,7 +365,7 @@ async fn status(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     let join = joined(&app).await;
     let token = app.core.pb.setting("cluster_token_hash").await.ok().flatten().is_some();
     let st = app.lock();
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let nodes: Vec<Value> = st.cluster.nodes.iter().map(|(name, n)| json!({
         "name": name, "last_seen": n.last_seen, "online": !Cluster::silent(n, now), "version": n.version, "address": n.address,
         "up": n.results.values().filter(|s| s.up).count(), "down": n.results.values().filter(|s| !s.up).count(),

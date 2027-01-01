@@ -19,6 +19,8 @@ What users notice in each stable release. Files and betas are on the
 ### Changed
 
 - **Icons**: the monitor, the manager and the desktop app now use the rounded icons of Hugeicons.
+- **Digests and automatic backups** set at an hour the clocks skip in spring now go out an hour later
+  that day, instead of not at all.
 - **Storage**: file systems are grouped by server, guests under their Proxmox host, with a
   search, a sort and a filter for those filling up. Boot partitions are folded, and a state
   shows only when something is wrong.

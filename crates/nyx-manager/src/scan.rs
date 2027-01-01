@@ -3,7 +3,7 @@
 
 use crate::{api::ipam_data, ipam::{self, s}, App};
 use axum::{extract::{Path, State}, routing::{get, post}, Json, Router};
-use chrono::{Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use nyx_srv::{auth::Session, notify, pb_date, ApiError, ApiResult};
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, net::IpAddr, sync::Arc};
@@ -66,7 +66,7 @@ async fn scan(app: &App, subnet: &Value, tell: bool) -> ApiResult<Value> {
     let alive = ping(ipam::scan_targets(subnet).map_err(ApiError::bad_request)?).await?;
     let macs = arp(&std::fs::read_to_string("/proc/net/arp").unwrap_or_default());
     let pb = &app.core.pb;
-    let now = pb_date(Utc::now());
+    let now = pb_date(Timestamp::now());
     let addresses = pb.list("ip_addresses", "", "").await?;
     let known = Known::load(app, &addresses).await?;
     let mut writes: Vec<Value> = addresses.iter().filter(|r| s(r, "address").parse().is_ok_and(|ip: IpAddr| alive.contains(&ip)))
@@ -104,15 +104,15 @@ fn patch(coll: &str, r: &Value, body: Value) -> Value {
     json!({"method": "PATCH", "url": format!("/api/collections/{coll}/records/{}", s(r, "id")), "body": body})
 }
 
-fn due(subnet: &Value, now: chrono::DateTime<Utc>) -> bool {
+fn due(subnet: &Value, now: Timestamp) -> bool {
     let hours = subnet["scan_every"].as_i64().unwrap_or(0);
     // A little early, or a scan every hour would drift by the pace of this task.
-    hours > 0 && s(subnet, "scanned_at") <= pb_date(now - Duration::hours(hours) + Duration::seconds(EVERY_S as i64 / 2)).as_str()
+    hours > 0 && s(subnet, "scanned_at") <= pb_date(now - SignedDuration::from_hours(hours) + SignedDuration::from_secs(EVERY_S as i64 / 2)).as_str()
 }
 
 pub async fn tick(app: &App) -> anyhow::Result<()> {
     for subnet in app.core.pb.list("subnets", "scan_every > 0", "").await? {
-        if due(&subnet, Utc::now()) {
+        if due(&subnet, Timestamp::now()) {
             // The first one finds all that was never recorded: a list to go through, not news.
             scan(app, &subnet, !s(&subnet, "scanned_at").is_empty()).await.map_err(|e| anyhow::anyhow!("{}: {}", s(&subnet, "name"), e.1))?;
         }
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_scan_comes_back_at_its_pace() {
-        let now = chrono::DateTime::parse_from_rfc3339("2027-01-01T12:00:00Z").unwrap().to_utc();
+        let now = "2027-01-01T12:00:00Z".parse::<Timestamp>().unwrap();
         let at = |every: i64, last: &str| due(&json!({"scan_every": every, "scanned_at": last}), now);
         assert!(at(6, "") && at(6, "2027-01-01 05:59:00.000Z") && !at(6, "2027-01-01 07:00:00.000Z"));
         assert!(!at(0, ""), "only by hand");

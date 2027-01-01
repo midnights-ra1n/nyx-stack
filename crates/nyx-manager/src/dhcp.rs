@@ -8,7 +8,8 @@
 use crate::{api::ipam_data, ipam::s, App};
 use anyhow::{bail, ensure, Context};
 use axum::{extract::State, routing::get, Json, Router};
-use chrono::{Duration, Utc};
+use nyx_srv::in_days;
+use jiff::{SignedDuration, Timestamp};
 use nyx_srv::{auth::{Person, Session}, notify, pb_date, vault, ApiError, ApiResult};
 use reqwest::Client;
 use serde_json::{json, Value};
@@ -115,10 +116,10 @@ async fn read(cfg: &Value) -> anyhow::Result<Vec<Lease>> {
 }
 
 /// What to write for the IPAM to follow `leases`, and the addresses that are new to it.
-fn plan(leases: &[Lease], rows: &[Value], now: chrono::DateTime<Utc>) -> (Vec<Value>, Vec<Lease>) {
+fn plan(leases: &[Lease], rows: &[Value], now: Timestamp) -> (Vec<Value>, Vec<Lease>) {
     let record = |r: &Value| format!("/api/collections/ip_addresses/records/{}", s(r, "id"));
     let ours = |r: &Value| s(r, "note") == NOTE && s(r, "state") == "DHCP";
-    let (stamp, stale) = (pb_date(now), pb_date(now - Duration::hours(FRESH_H)));
+    let (stamp, stale) = (pb_date(now), pb_date(now - SignedDuration::from_hours(FRESH_H)));
     let (mut writes, mut new, mut kept) = (vec![], vec![], HashSet::new());
     for l in leases {
         let held = rows.iter().find(|r| s(r, "address").parse() == Ok(l.ip));
@@ -149,7 +150,7 @@ fn plan(leases: &[Lease], rows: &[Value], now: chrono::DateTime<Utc>) -> (Vec<Va
             writes.push(json!({"method": "PATCH", "url": record(r), "body": body}));
         }
     }
-    let gone = pb_date(now - Duration::days(FORGET_DAYS));
+    let gone = pb_date(now - in_days(FORGET_DAYS));
     writes.extend(rows.iter().filter(|r| ours(r) && !kept.contains(s(r, "id")) && s(r, "last_seen") < gone.as_str()).map(|r| json!({"method": "DELETE", "url": record(r)})));
     (writes, new)
 }
@@ -168,7 +169,7 @@ pub async fn run(app: &App) -> anyhow::Result<()> {
     for cfg in &list {
         let got = read(cfg).await;
         let (n, error) = got.as_ref().map_or_else(|e| (0, format!("{e:#}")), |l| (l.len(), String::new()));
-        reads.insert(s(cfg, "name").to_string(), (Utc::now().timestamp(), n, error));
+        reads.insert(s(cfg, "name").to_string(), (Timestamp::now().as_second(), n, error));
         leases.extend(got.unwrap_or_default().into_iter().filter(|l| seen.insert(l.ip)));
     }
     *app.dhcp.0.lock().unwrap() = reads;
@@ -179,7 +180,7 @@ pub async fn run(app: &App) -> anyhow::Result<()> {
     leases.retain(|l| net_of(&l.ip).is_some());
     // The first import brings every device of the house: a list to go through, not news.
     let first = !rows.iter().any(|r| s(r, "note") == NOTE);
-    let (writes, new) = plan(&leases, &rows, Utc::now());
+    let (writes, new) = plan(&leases, &rows, Timestamp::now());
     app.core.pb.batch(writes).await?;
     // A device the IPAM knew under another address is no news either.
     let known: HashSet<String> = rows.iter().map(|r| mac_of(s(r, "mac"))).filter(|m| !m.is_empty()).collect();
@@ -266,7 +267,7 @@ mod tests {
 
     #[test]
     fn leases_follow_their_device_and_leave_what_was_typed() {
-        let now = chrono::DateTime::parse_from_rfc3339("2027-01-20T12:00:00Z").unwrap().to_utc();
+        let now = "2027-01-20T12:00:00Z".parse::<Timestamp>().unwrap();
         let recent = "2027-01-20 11:00:00.000Z";
         let rows = [
             json!({"id": "nas", "address": "10.0.0.2", "device": "NAS", "state": "Active", "last_seen": recent}),
