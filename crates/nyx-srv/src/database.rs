@@ -127,7 +127,7 @@ fn is_private(ip: IpAddr) -> bool {
 
 /// The superuser password and token travel with every request, so plain HTTP is
 /// refused unless the address stays on a private network.
-async fn check_url(raw: &str) -> ApiResult<String> {
+pub async fn check_url(raw: &str) -> ApiResult<String> {
     let invalid = || ApiError::bad_request("Enter a full address, such as https://db.example.com.");
     let raw = raw.trim().trim_end_matches('/');
     let url = Url::parse(raw).map_err(|_| invalid())?;

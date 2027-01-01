@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const SETTINGS: [&str; 18] = ["reports", "apps", "costs", "thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
+pub const SETTINGS: [&str; 18] = ["reports", "apps", "costs", "thresholds", "maintenance", "tempo", "tempo_calendar", "meross", "ups", "proxmox", "nextdns", "updates", "map_layout", "log_ignore", "probe_dns", "agent_dns", "charts", "monitor_dashboard"];
 const MAX_POINTS: usize = 400;
 
 fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
@@ -114,6 +114,8 @@ pub fn overview_json(app: &App, mcp: bool) -> Value {
         "availability_7d": st.uptime.availability(probes, Local::now().date_naive(), 7),
         "cpu": if n > 0.0 { cpu / n } else { 0.0 }, "mem": if n > 0.0 { mem / n } else { 0.0 },
         "storage": storage, "thresholds": st.thresholds,
+        // Null on any monitor but one that stands in for another.
+        "standin": st.cluster.standin.as_ref().map(|s| json!({"active": s.active_since.is_some(), "since": s.active_since})),
     })
 }
 
@@ -223,7 +225,7 @@ struct InstallQuery {
 }
 
 /// The address ends up in a shell command, so it may only hold what a URL needs.
-fn agent_url(given: Option<&str>, default: &str) -> ApiResult<String> {
+pub fn agent_url(given: Option<&str>, default: &str) -> ApiResult<String> {
     let Some(url) = given.map(|u| u.trim().trim_end_matches('/')).filter(|u| !u.is_empty()) else { return Ok(default.into()) };
     let safe = url.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/[]%".contains(c));
     let parsed = reqwest::Url::parse(url).ok().filter(|u| ["http", "https"].contains(&u.scheme()) && u.host().is_some());

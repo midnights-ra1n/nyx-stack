@@ -23,6 +23,7 @@ mod power;
 mod probes;
 mod reports;
 mod snmp;
+mod standin;
 mod state;
 mod ups;
 
@@ -56,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
     if let Err(e) = ups::seal_stored(&app).await {
         eprintln!("sealing SNMP passwords: {e:#}");
     }
+    cluster::init(&app).await?;
     notify::spawn(core.clone());
     spawn_loops(app.clone());
     let history = app.clone();
@@ -78,6 +80,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(ingest::router(app.clone()))
         .merge(link::router(app.clone()))
         .merge(cluster::router(app.clone()))
+        .merge(standin::router(app.clone()))
         .merge(metrics::router(app.clone()))
         .merge(integrations::router(app.clone()))
         .merge(apps::router(app.clone()))
@@ -89,6 +92,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(reports::router(app.clone()))
         .merge(mcp::router(core.clone(), assistant::tools(app.clone())))
         .fallback(web::spa::<Ui>)
+        .layer(from_fn_with_state(app.clone(), standin::guard))
         .layer(from_fn_with_state(core.clone(), auth::inject));
 
     nyx_srv::audit::spawn(core.clone());
@@ -109,29 +113,35 @@ fn spawn_loops(app: Arc<App>) {
             });
         }};
     }
-    task!(15, "offline sweep", |a: Arc<App>| async move { a.sweep_offline().await });
+    // What a stand-in leaves to its primary while that one answers: see `standin.rs`.
+    macro_rules! own {
+        ($secs:expr, $name:literal, $body:expr) => {
+            task!($secs, $name, |a: Arc<App>| async move { if a.lock().cluster.passive() { Ok(()) } else { $body(a).await } })
+        };
+    }
+    own!(15, "offline sweep", |a: Arc<App>| async move { a.sweep_offline().await });
     task!(300, "rollup flush", |a: Arc<App>| async move { a.flush().await });
     task!(60, "maintenance", |a: Arc<App>| async move { a.maintenance().await });
     task!(5, "probes", |a: Arc<App>| async move { probes::tick(&a).await });
     task!(60, "probe reload", |a: Arc<App>| async move { probes::reload(&a).await });
-    task!(pipelines::EVERY_S, "pipelines", |a: Arc<App>| async move { pipelines::tick(&a).await });
-    task!(forecast::EVERY_S, "disk forecast", |a: Arc<App>| async move { forecast::run(&a).await });
-    task!(600, "image updates", |a: Arc<App>| async move { images::tick(&a).await });
-    task!(7, "cve severities", |a: Arc<App>| async move { cve::fill(&a).await });
+    own!(pipelines::EVERY_S, "pipelines", |a: Arc<App>| async move { pipelines::tick(&a).await });
+    own!(forecast::EVERY_S, "disk forecast", |a: Arc<App>| async move { forecast::run(&a).await });
+    own!(600, "image updates", |a: Arc<App>| async move { images::tick(&a).await });
+    own!(7, "cve severities", |a: Arc<App>| async move { cve::fill(&a).await });
     // Often, so the page follows the plugs live and the energy between two readings tracks the draw.
-    task!(5, "meross", |a: Arc<App>| async move { integrations::poll_power(&a).await });
-    task!(ups::EVERY_S, "ups", |a: Arc<App>| async move { ups::tick(&a).await });
+    own!(5, "meross", |a: Arc<App>| async move { integrations::poll_power(&a).await });
+    own!(ups::EVERY_S, "ups", |a: Arc<App>| async move { ups::tick(&a).await });
     task!(cluster::SYNC_S, "cluster", |a: Arc<App>| async move { cluster::tick(&a).await });
     task!(900, "reports", |a: Arc<App>| async move { reports::tick(&a).await });
     task!(3600, "beta agents", |a: Arc<App>| async move { ingest::refresh_beta_agents(&a).await });
-    task!(apps::EVERY_S, "apps", |a: Arc<App>| async move { apps::tick(&a).await });
-    task!(300, "nextdns", |a: Arc<App>| async move { pages::refresh_nextdns(&a).await });
-    task!(3600, "tempo", |a: Arc<App>| async move { integrations::tempo_tick(&a).await });
+    own!(apps::EVERY_S, "apps", |a: Arc<App>| async move { apps::tick(&a).await });
+    own!(300, "nextdns", |a: Arc<App>| async move { pages::refresh_nextdns(&a).await });
+    own!(3600, "tempo", |a: Arc<App>| async move { integrations::tempo_tick(&a).await });
     // Shared with the manager: the CRE's regulated tariffs, when the costs settings ask for them.
     let core = app.core.clone();
     web::every(Duration::from_secs(43200), "electricity prices", move || {
         let c = core.clone();
         async move { nyx_srv::prices::run(&c).await }
     });
-    task!(3600, "tempo calendar", |a: Arc<App>| async move { integrations::sync_tempo_calendar(&a, false).await.map(drop) });
+    own!(3600, "tempo calendar", |a: Arc<App>| async move { integrations::sync_tempo_calendar(&a, false).await.map(drop) });
 }

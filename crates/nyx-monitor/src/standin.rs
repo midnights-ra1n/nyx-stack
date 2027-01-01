@@ -1,0 +1,624 @@
+//! A node that stands in for its primary. It keeps a copy of everything the primary needs to
+//! work: hosts with their keys, probes, channels, settings, and the history. While the primary
+//! answers, the copy is passive: it runs probes for it, and neither takes reports nor alerts.
+//! When the primary has been out of reach for [`TAKEOVER_S`], the copy takes over: agents, which
+//! know its address, report to it, and it alerts. Once the primary answers again, what was
+//! recorded meanwhile goes back to it, and the copy is passive again.
+//!
+//! Both can work at once, when only the link between them is cut: each then records the hosts
+//! that reach it. So a stand-in alerts only on what it saw working since it took over: the
+//! rest may be fine on the other side.
+
+use crate::{
+    api, apps, cluster::{self, Join}, pages, probes,
+    state::{self, epoch, App, Incident, OpenAlert},
+    ups,
+};
+use axum::{
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderMap, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    routing::{post, put},
+    Json, Router,
+};
+use chrono::{DateTime, Utc};
+use nyx_srv::{auth::Person, pb_date, pb_quote, vault, ApiError, ApiResult, Pb};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+/// Three missed calls, as for a node that is silent.
+pub const TAKEOVER_S: i64 = 90;
+/// How often the copy is brought up to date: the pace history is written at.
+const COPY_S: i64 = 300;
+const PAGE: usize = 1000;
+/// Records sent back per call.
+const CHUNK: usize = 200;
+/// Two rows of a series closer than this tell the same five minutes.
+const SAME_S: i64 = 150;
+
+/// Copied whole: what is gone from the primary goes from the copy.
+const COPIED: [&str; 9] = ["hosts", "probes", "probe_categories", "pipelines", "pages", "notif_channels", "notif_rules", "mcp_tokens", "reports"];
+/// Settings besides those of [`api::SETTINGS`].
+const SETTINGS: [&str; 6] = ["history", "link_token_hash", "metrics", "power_token_hash", "tempo_told", "tempo_synced"];
+/// Time series, with the field that says whose each row is.
+const HISTORY: [(&str, &str); 3] = [("rollups", "host"), ("probe_rollups", "probe"), ("power_samples", "plug")];
+/// Fields each server writes for itself.
+const OWN: [&str; 6] = ["created", "updated", "collectionId", "collectionName", "last_sent", "last_error"];
+
+const ALLOWED: &str = "cluster_standins";
+const TAKEOVER: &str = "cluster_takeover";
+const CURSORS: &str = "cluster_copied";
+const COPY_OF: &str = "cluster_copy_of";
+
+/// What a node that stands in remembers, `None` in [`cluster::Cluster`] for any other monitor.
+#[derive(Default)]
+pub struct StandIn {
+    /// Its name as a node: its place among those of a probe.
+    pub me: String,
+    /// When the primary last answered, or when this monitor started.
+    pub heard: i64,
+    /// Since when it works in place of the primary.
+    pub active_since: Option<i64>,
+    /// What was recorded from then on is still to be handed back.
+    pub pending: Option<i64>,
+    pub copying: bool,
+    pub copied: i64,
+    pub error: String,
+}
+
+impl StandIn {
+    fn new(me: &str, now: i64) -> Self {
+        Self { me: me.into(), heard: now, ..Self::default() }
+    }
+
+    fn due(&self, now: i64) -> bool {
+        self.active_since.is_none() && now - self.heard > TAKEOVER_S
+    }
+
+    pub fn status(&self) -> Value {
+        json!({"active": self.active_since.is_some(), "since": self.active_since, "copied": self.copied, "copying": self.copying, "error": self.error, "to_hand_back": self.pending.is_some()})
+    }
+}
+
+/// At start: takes up the role this monitor had.
+pub async fn init(app: &App) -> anyhow::Result<()> {
+    let Some(j) = cluster::joined(app).await.filter(|j| j.takeover) else { return Ok(()) };
+    let mut s = StandIn::new(&j.name, Utc::now().timestamp());
+    s.pending = app.core.pb.setting(TAKEOVER).await?.and_then(|v| v["since"].as_i64());
+    app.lock().cluster.standin = Some(s);
+    Ok(())
+}
+
+/// Checks that a monitor can stand in for another: an address agents can use, a link that keeps
+/// the keys it copies secret, and nothing of its own to lose.
+pub async fn prepare(app: &App, j: &mut Join) -> ApiResult<()> {
+    j.address = address(&j.address)?;
+    j.primary = nyx_srv::database::check_url(&j.primary).await?;
+    let pb = &app.core.pb;
+    if pb.setting(COPY_OF).await?.is_none_or(|v| v != j.primary.as_str()) {
+        let own = {
+            let st = app.lock();
+            !st.hosts.is_empty() || st.probes.keys().any(|id| !id.starts_with(cluster::PREFIX))
+        };
+        if own {
+            return Err(ApiError::bad_request("this monitor has hosts or probes of its own, which a copy would replace: use one without any"));
+        }
+        pb.set_setting(COPY_OF, &json!(j.primary)).await?;
+        pb.set_setting(CURSORS, &json!({})).await?;
+    }
+    app.lock().cluster.standin = Some(StandIn::new(&j.name, Utc::now().timestamp()));
+    Ok(())
+}
+
+/// An address agents report to, `http://192.168.1.10:8081`.
+pub fn address(given: &str) -> ApiResult<String> {
+    match api::agent_url(Some(given), "")?.as_str() {
+        "" => Err(ApiError::bad_request("enter the address agents reach this monitor at, such as http://192.168.1.10:8081")),
+        ok => Ok(ok.into()),
+    }
+}
+
+/// Out of the cluster. While it stands in, the copy is all there is: it stays, and this monitor
+/// is now one of its own. Passive, its hosts report elsewhere and go, or each would alert.
+pub async fn leave(app: &App) -> anyhow::Result<()> {
+    let Some(s) = app.lock().cluster.standin.take() else { return Ok(()) };
+    let pb = &app.core.pb;
+    for key in [TAKEOVER, CURSORS, COPY_OF] {
+        pb.set_setting(key, &Value::Null).await?;
+    }
+    if s.active_since.is_some() {
+        return Ok(());
+    }
+    for coll in ["hosts", "probes", "probe_categories", "pipelines", "reports"] {
+        let gone = pb.list(coll, "", "").await?.iter().map(|r| remove(coll, id(r))).collect();
+        pb.batch(gone).await?;
+    }
+    app.close_quietly(|k| !k.starts_with(cluster::PREFIX)).await?;
+    adopt(app).await
+}
+
+fn id(r: &Value) -> &str {
+    r["id"].as_str().unwrap_or_default()
+}
+
+fn remove(coll: &str, id: &str) -> Value {
+    json!({"method": "DELETE", "url": format!("/api/collections/{coll}/records/{id}")})
+}
+
+fn put_record(coll: &str, r: &Value) -> Value {
+    json!({"method": "PUT", "url": format!("/api/collections/{coll}/records"), "body": r})
+}
+
+/// The record as the other server keeps it: without what each writes for itself.
+fn bare(r: &Value) -> Value {
+    Value::Object(r.as_object().into_iter().flatten().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect())
+}
+
+/// Whether the copy already says what the primary says. Passwords are sealed with a key of each
+/// server, and a new nonce each time: they are compared open.
+fn same(mine: &Value, theirs: &Value) -> bool {
+    let mut mine = mine.clone();
+    vault::open_all(&mut mine);
+    theirs.as_object().is_some_and(|o| o.iter().all(|(k, v)| mine[k] == *v))
+}
+
+/// The writes that turn `mine` into `theirs`. Deletions first: a record made again under
+/// another id may hold a name that must be unique.
+fn changes(coll: &str, mine: &[Value], theirs: &[Value]) -> Vec<Value> {
+    let known: HashMap<&str, &Value> = mine.iter().map(|r| (id(r), r)).collect();
+    let kept: HashSet<&str> = theirs.iter().map(id).collect();
+    let mut out: Vec<Value> = mine.iter().map(id).filter(|i| !kept.contains(i)).map(|i| remove(coll, i)).collect();
+    out.extend(theirs.iter().filter(|r| !known.get(id(r)).is_some_and(|m| same(m, r))).map(|r| {
+        let mut r = r.clone();
+        if let Some(snmp) = r.get_mut("snmp").filter(|s| coll == "probes" && s.is_object()) {
+            vault::seal_fields(snmp, &Value::Null, vault::SNMP);
+        }
+        put_record(coll, &r)
+    }));
+    out
+}
+
+// --- On the primary ---
+
+async fn allowed(pb: &Pb) -> anyhow::Result<bool> {
+    Ok(pb.setting(ALLOWED).await?.is_some_and(|v| v == true))
+}
+
+/// The addresses agents are told, when nodes may stand in.
+pub async fn refresh(app: &App) -> anyhow::Result<bool> {
+    let yes = allowed(&app.core.pb).await?;
+    app.lock().cluster.allowed = yes;
+    Ok(yes)
+}
+
+/// Only for a node of this cluster, and only once an administrator agreed: what it gets holds
+/// every secret of this monitor.
+async fn authorize(app: &App, headers: &HeaderMap) -> ApiResult<()> {
+    crate::link::authorize_with(app, headers, "cluster_token_hash").await?;
+    if !allowed(&app.core.pb).await? {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "the primary does not let nodes stand in for it: allow it there, in Settings, Cluster"));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Allow {
+    allow: bool,
+}
+
+async fn allow(_: Person, State(app): State<Arc<App>>, Json(b): Json<Allow>) -> ApiResult<Json<Value>> {
+    app.core.pb.set_setting(ALLOWED, &json!(b.allow)).await?;
+    app.lock().cluster.allowed = b.allow;
+    Ok(Json(Value::Null))
+}
+
+#[derive(Deserialize)]
+struct Ask {
+    /// Empty: everything that is copied whole. Else a time series, or `alerts`.
+    #[serde(default)]
+    coll: String,
+    /// Rows after this date only, in pages.
+    #[serde(default)]
+    after: String,
+    #[serde(default)]
+    page: usize,
+}
+
+/// What a stand-in copies from this monitor.
+async fn give(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<Ask>) -> ApiResult<Json<Value>> {
+    authorize(&app, &headers).await?;
+    let pb = &app.core.pb;
+    if q.coll.is_empty() {
+        let mut out = Map::new();
+        for coll in COPIED {
+            let mut rows: Vec<Value> = pb.list(coll, "", "").await?.iter().map(bare).collect();
+            rows.iter_mut().for_each(vault::open_all);
+            out.insert(coll.into(), json!(rows));
+        }
+        let mut settings = Map::new();
+        for r in pb.list("settings", "", "").await? {
+            let key = r["key"].as_str().unwrap_or_default();
+            // `updates` is about the program of each server.
+            if key != "updates" && (api::SETTINGS.contains(&key) || SETTINGS.contains(&key)) {
+                let mut v = r["value"].clone();
+                vault::open_all(&mut v);
+                settings.insert(key.into(), v);
+            }
+        }
+        return Ok(Json(json!({"collections": out, "settings": settings})));
+    }
+    // An alert that closes is news again: its rows go by their last change.
+    let field = if q.coll == "alerts" { "updated" } else { "t" };
+    if q.coll != "alerts" && !HISTORY.iter().any(|(c, _)| *c == q.coll) {
+        return Err(ApiError::bad_request("unknown collection"));
+    }
+    let filter = if q.after.is_empty() { String::new() } else { format!("{field} > {}", pb_quote(&q.after)) };
+    let (page, size) = (q.page.max(1).to_string(), PAGE.to_string());
+    let res = pb.list_page(&q.coll, &[("filter", &filter), ("sort", field), ("page", &page), ("perPage", &size), ("skipTotal", "1")]).await?;
+    let rows = res["items"].as_array().cloned().unwrap_or_default();
+    let last = rows.last().map(|r| r[field].clone()).unwrap_or_default();
+    let rows: Vec<Value> = rows.iter().map(|r| {
+        let mut b = bare(r);
+        if q.coll == "alerts" && epoch(&r["started_at"]) == 0 {
+            b["started_at"] = r["created"].clone();
+        }
+        b
+    }).collect();
+    Ok(Json(json!({"rows": rows, "last": last})))
+}
+
+#[derive(Deserialize)]
+struct Back {
+    #[serde(default)]
+    coll: String,
+    #[serde(default)]
+    rows: Vec<Value>,
+}
+
+/// What a stand-in recorded in place of this monitor.
+async fn take_back(State(app): State<Arc<App>>, headers: HeaderMap, Json(b): Json<Back>) -> ApiResult<Json<Value>> {
+    authorize(&app, &headers).await?;
+    if b.coll == "alerts" {
+        for a in &b.rows {
+            alert_back(&app, a).await?;
+        }
+        app.lock().incidents.sort_by_key(|i| i.start);
+    } else {
+        let Some((coll, key)) = HISTORY.into_iter().find(|(c, _)| *c == b.coll) else { return Err(ApiError::bad_request("unknown collection")) };
+        rows_back(&app, coll, key, b.rows).await?;
+    }
+    Ok(Json(Value::Null))
+}
+
+/// Rows for times this monitor has none of its own for. Those it has are its own view of the
+/// same five minutes: adding both would count them twice.
+fn missing(key: &str, mine: &[Value], theirs: Vec<Value>) -> Vec<Value> {
+    let mut known: HashMap<&str, Vec<i64>> = HashMap::new();
+    for r in mine {
+        known.entry(r[key].as_str().unwrap_or_default()).or_default().push(epoch(&r["t"]));
+    }
+    theirs.into_iter().filter(|r| {
+        let t = epoch(&r["t"]);
+        t > 0 && !known.get(r[key].as_str().unwrap_or_default()).is_some_and(|ts| ts.iter().any(|k| (k - t).abs() < SAME_S))
+    }).collect()
+}
+
+async fn rows_back(app: &App, coll: &str, key: &str, rows: Vec<Value>) -> anyhow::Result<()> {
+    let times = || rows.iter().map(|r| epoch(&r["t"])).filter(|t| *t > 0);
+    let (Some(first), Some(last)) = (times().min(), times().max()) else { return Ok(()) };
+    let date = |t: i64| pb_quote(&DateTime::from_timestamp(t, 0).map(pb_date).unwrap_or_default());
+    let mut mine = vec![];
+    app.core.pb.each(coll, &format!("t >= {} && t <= {}", date(first - SAME_S), date(last + SAME_S)), "t", &format!("{key},t"), |r| mine.push(r)).await?;
+    let new: Vec<Value> = {
+        let st = app.lock();
+        // A host or a probe deleted here since the last copy.
+        let exists = |r: &Value| {
+            let id = r[key].as_str().unwrap_or_default();
+            match coll { "rollups" => st.hosts.contains_key(id), "probe_rollups" => st.probes.contains_key(id), _ => !id.is_empty() }
+        };
+        missing(key, &mine, rows).into_iter().filter(|r| exists(r)).map(|r| bare(&r)).collect()
+    };
+    app.core.pb.batch(new.iter().map(|r| put_record(coll, r)).collect()).await?;
+    let mut st = app.lock();
+    for r in &new {
+        let (Some(t), id) = (DateTime::from_timestamp(epoch(&r["t"]), 0), r[key].as_str().unwrap_or_default()) else { continue };
+        let (day, n) = (t.with_timezone(&chrono::Local).date_naive(), |k: &str| r[k].as_u64().unwrap_or(0) as u32);
+        match coll {
+            "rollups" => st.uptime.add(id, day, n("n").max(1), n("n").max(1)),
+            "probe_rollups" => st.uptime.add(id, day, n("up"), n("total")),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// One alert the stand-in opened or closed. Nobody is told again: it already did.
+async fn alert_back(app: &App, a: &Value) -> anyhow::Result<()> {
+    let text = |k: &str| a[k].as_str().unwrap_or_default().to_string();
+    let (key, open, start, end) = (text("key"), a["open"] == true, state::alert_start(a), epoch(&a["resolved_at"]));
+    if key.is_empty() || key.starts_with(cluster::PREFIX) {
+        return Ok(());
+    }
+    let pb = &app.core.pb;
+    let mine = app.lock().alerts.get(&key).map(|m| m.id.clone());
+    if let Some(mine) = mine {
+        // A probe is seen from here again: its next check says whether it is over.
+        if !open && !key.starts_with("probe:") {
+            pb.update("alerts", &mine, &json!({"open": false, "resolved_at": a["resolved_at"]})).await?;
+            let mut st = app.lock();
+            st.alerts.remove(&key);
+            st.end_incident(&key, end);
+        }
+        return Ok(());
+    }
+    // Copied from here, and closed here since.
+    if pb.first("alerts", &format!("id = {}", pb_quote(id(a)))).await?.is_some() {
+        return Ok(());
+    }
+    let mut r = bare(a);
+    r["started_at"] = DateTime::from_timestamp(start, 0).map(pb_date).unwrap_or_default().into();
+    let made = pb.create("alerts", &r).await?;
+    let mut st = app.lock();
+    st.incidents.push(Incident { key: key.clone(), severity: text("severity"), start, end: (!open).then_some(end) });
+    if open {
+        st.alerts.insert(key, OpenAlert { id: id(&made).into(), severity: text("severity"), message: text("message"), opened: r["started_at"].as_str().unwrap_or_default().into(), calm_since: Default::default() });
+    }
+    Ok(())
+}
+
+// --- On the stand-in ---
+
+async fn call(app: &App, j: &Join, path: &str, body: &Value) -> anyhow::Result<Value> {
+    let res = app.http.post(format!("{}/api/cluster/{path}", j.primary)).bearer_auth(&j.token).json(body).timeout(std::time::Duration::from_secs(60)).send().await?;
+    let status = res.status();
+    if !status.is_success() {
+        let text = res.text().await.unwrap_or_default();
+        let why = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or(text);
+        anyhow::bail!("{status}: {}", why.chars().take(200).collect::<String>());
+    }
+    Ok(res.json().await?)
+}
+
+/// After each call to the primary: `reached` when it answered, whatever it said.
+pub async fn after_call(app: &Arc<App>, j: &Join, reached: bool) -> anyhow::Result<()> {
+    let now = Utc::now().timestamp();
+    let (due, active, pending) = {
+        let mut st = app.lock();
+        let Some(s) = &mut st.cluster.standin else { return Ok(()) };
+        if reached {
+            s.heard = now;
+        }
+        (s.due(now), s.active_since.is_some(), s.pending)
+    };
+    if !reached {
+        return if due { take_over(app, now).await } else { Ok(()) };
+    }
+    if active {
+        // The last minutes too, while this monitor still writes.
+        if let Err(e) = app.flush().await {
+            eprintln!("cluster: last rollup before handing over: {e:#}");
+        }
+        println!("cluster: the primary answers again, this monitor stands down");
+        if let Some(s) = &mut app.lock().cluster.standin {
+            (s.active_since, s.copied) = (None, 0);
+        }
+    }
+    // Apart, as a first copy takes longer than the primary waits for the next call.
+    let start = {
+        let mut st = app.lock();
+        let Some(s) = &mut st.cluster.standin else { return Ok(()) };
+        let start = !s.copying && (pending.is_some() || now - s.copied >= COPY_S);
+        s.copying |= start;
+        start
+    };
+    if start {
+        let (app, j) = (app.clone(), j.clone());
+        tokio::spawn(async move {
+            let done = bring_up_to_date(&app, &j, pending).await;
+            if let Some(s) = &mut app.lock().cluster.standin {
+                s.copying = false;
+                match done {
+                    Ok(()) => (s.copied, s.error) = (Utc::now().timestamp(), String::new()),
+                    Err(e) => s.error = format!("{e:#}"),
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+async fn take_over(app: &Arc<App>, now: i64) -> anyhow::Result<()> {
+    println!("cluster: the primary is out of reach, this monitor takes over");
+    let pending = app.lock().cluster.standin.as_ref().and_then(|s| s.pending).unwrap_or(now);
+    // Kept, so that a restart meanwhile does not forget what is to be handed back.
+    app.core.pb.set_setting(TAKEOVER, &json!({"since": pending})).await?;
+    app.read_alerts().await?;
+    {
+        let mut st = app.lock();
+        (st.uptime, st.history_day) = (Default::default(), None);
+        st.fleet.clear();
+        if let Some(s) = &mut st.cluster.standin {
+            (s.active_since, s.pending) = (Some(now), Some(pending));
+        }
+    }
+    // Agents are taken from here on; the charts of the past follow.
+    pages::load_history(app.clone()).await
+}
+
+async fn bring_up_to_date(app: &App, j: &Join, pending: Option<i64>) -> anyhow::Result<()> {
+    if let Some(since) = pending {
+        hand_back(app, j, since).await?;
+        app.core.pb.set_setting(TAKEOVER, &Value::Null).await?;
+        if let Some(s) = &mut app.lock().cluster.standin {
+            s.pending = None;
+        }
+    }
+    copy(app, j).await
+}
+
+/// Sends what was recorded since the takeover. Sent twice, as after an error, it changes nothing:
+/// the primary then has rows for those times.
+async fn hand_back(app: &App, j: &Join, since: i64) -> anyhow::Result<()> {
+    let pb = &app.core.pb;
+    let since = pb_quote(&DateTime::from_timestamp(since, 0).map(pb_date).unwrap_or_default());
+    for (coll, _) in HISTORY {
+        // The monitor's own heartbeat says that the primary was working: it was not.
+        let filter = format!("t >= {since}{}", if coll == "probe_rollups" { format!(" && probe != {}", pb_quote(pages::MONITOR)) } else { String::new() });
+        let rows: Vec<Value> = pb.list(coll, &filter, "t").await?.iter().map(bare).collect();
+        for rows in rows.chunks(CHUNK) {
+            call(app, j, "back", &json!({"coll": coll, "rows": rows})).await?;
+        }
+    }
+    let alerts: Vec<Value> = pb.list("alerts", &format!("updated >= {since}"), "created").await?.iter().map(|a| {
+        let mut b = bare(a);
+        b["started_at"] = DateTime::from_timestamp(state::alert_start(a), 0).map(pb_date).unwrap_or_default().into();
+        b
+    }).collect();
+    for rows in alerts.chunks(CHUNK) {
+        call(app, j, "back", &json!({"coll": "alerts", "rows": rows})).await?;
+    }
+    Ok(())
+}
+
+/// Brings the copy to what the primary holds now, writing only what differs.
+async fn copy(app: &App, j: &Join) -> anyhow::Result<()> {
+    let pb = &app.core.pb;
+    let all = call(app, j, "copy", &json!({})).await?;
+    let mut writes = vec![];
+    for coll in COPIED {
+        // A primary older than this node may lack one.
+        let Some(theirs) = all["collections"][coll].as_array() else { continue };
+        writes.extend(changes(coll, &pb.list(coll, "", "").await?, theirs));
+    }
+    pb.batch(writes).await?;
+    for (key, v) in all["settings"].as_object().into_iter().flatten() {
+        let mine = pb.setting(key).await?;
+        let mut open = mine.clone().unwrap_or_default();
+        vault::open_all(&mut open);
+        if mine.is_some() && open == *v {
+            continue;
+        }
+        let mut v = v.clone();
+        match key.as_str() {
+            "ups" => ups::seal(&mut v, &Value::Null),
+            "apps" => apps::seal(&mut v, &Value::Null),
+            _ => {}
+        }
+        pb.set_setting(key, &v).await?;
+    }
+    let mut cursors = pb.setting(CURSORS).await?.filter(Value::is_object).unwrap_or_else(|| json!({}));
+    for coll in HISTORY.iter().map(|(c, _)| *c).chain(["alerts"]) {
+        let after = cursors[coll].as_str().unwrap_or_default().to_string();
+        for page in 1.. {
+            let got = call(app, j, "copy", &json!({"coll": coll, "after": after, "page": page})).await?;
+            let rows = got["rows"].as_array().cloned().unwrap_or_default();
+            let n = rows.len();
+            pb.batch(rows.iter().filter(|r| !r["key"].as_str().is_some_and(|k| k.starts_with(cluster::PREFIX))).map(|r| put_record(coll, r)).collect()).await?;
+            if n > 0 {
+                cursors[coll] = got["last"].clone();
+            }
+            if n < PAGE {
+                break;
+            }
+        }
+    }
+    pb.set_setting(CURSORS, &cursors).await?;
+    adopt(app).await
+}
+
+/// Takes the copy into memory.
+async fn adopt(app: &App) -> anyhow::Result<()> {
+    let hosts = app.core.pb.list("hosts", "", "name").await?;
+    let pages = pages::load(&app.core).await?;
+    // Taken over meanwhile: what agents say now wins over the copy.
+    if app.lock().cluster.standing_in().is_some() {
+        return Ok(());
+    }
+    app.lock().adopt(&hosts);
+    *app.pages.lock().unwrap() = pages;
+    app.reload_settings().await?;
+    probes::reload(app).await?;
+    app.read_alerts().await
+}
+
+/// What the web interface changes on the primary, and the copy would put back.
+const FOLLOWED: [&str; 8] = ["/api/c/", "/api/settings/", "/api/pages", "/api/hosts", "/api/mcp/tokens", "/api/link/token", "/api/metrics", "/api/integrations/power/token"];
+
+/// Whether a change made here would be lost. Orders to hosts are for the monitor they report to.
+fn lost(path: &str, active: bool) -> bool {
+    let order = path.ends_with("/command") || path == "/api/hosts/update-all";
+    FOLLOWED.iter().any(|p| path.starts_with(p)) && !(order && active) && path != "/api/settings/updates" && path != "/api/pages/preview"
+}
+
+/// Refuses on a stand-in what belongs to the primary, rather than forget it at the next copy.
+pub async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
+    if !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        let active = app.lock().cluster.standin.as_ref().map(|s| s.active_since.is_some());
+        if active.is_some_and(|a| lost(req.uri().path(), a)) {
+            return ApiError::new(StatusCode::CONFLICT, "this monitor stands in for another one and copies it: make this change on the primary").into_response();
+        }
+    }
+    next.run(req).await
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/api/cluster/standins", put(allow))
+        .route("/api/cluster/copy", post(give))
+        .route("/api/cluster/back", post(take_back).layer(DefaultBodyLimit::max(16 << 20)))
+        .with_state(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_differs_is_written_and_what_is_gone_goes_first() {
+        let mine = [json!({"id": "a", "name": "nas", "updated": "x", "last_sent": "mine"}), json!({"id": "b", "name": "old"}), json!({"id": "c", "name": "web"})];
+        let theirs = [json!({"id": "a", "name": "nas"}), json!({"id": "c", "name": "web-01"}), json!({"id": "d", "name": "new"})];
+        let w = changes("notif_rules", &mine, &theirs);
+        assert_eq!(w.iter().map(|w| w["method"].as_str().unwrap()).collect::<Vec<_>>(), ["DELETE", "PUT", "PUT"]);
+        assert_eq!((w[0]["url"].as_str(), w[1]["body"]["name"].as_str(), w[2]["body"]["id"].as_str()), (Some("/api/collections/notif_rules/records/b"), Some("web-01"), Some("d")));
+        assert!(changes("hosts", &theirs, &theirs).is_empty(), "nothing to write");
+    }
+
+    #[test]
+    fn what_each_server_writes_for_itself_is_not_copied() {
+        assert_eq!(bare(&json!({"id": "a", "created": "x", "updated": "y", "collectionName": "hosts", "last_sent": "z", "token": "t"})), json!({"id": "a", "token": "t"}));
+    }
+
+    #[test]
+    fn a_row_is_taken_back_only_where_there_is_none() {
+        let at = |host: &str, t: &str| json!({"host": host, "t": format!("2027-01-01 {t}.000Z")});
+        let mine = [at("a", "10:00:00"), at("b", "10:10:00")];
+        let got = missing("host", &mine, vec![at("a", "10:01:40"), at("a", "10:05:00"), at("b", "10:00:00"), at("c", "10:10:00"), json!({"host": "a", "t": "never"})]);
+        assert_eq!(got, [at("a", "10:05:00"), at("b", "10:00:00"), at("c", "10:10:00")]);
+    }
+
+    #[test]
+    fn it_takes_over_after_three_missed_calls_and_not_twice() {
+        let mut s = StandIn::new("home", 1000);
+        assert!(!s.due(1000 + TAKEOVER_S) && s.due(1001 + TAKEOVER_S));
+        s.active_since = Some(1100);
+        assert!(!s.due(5000));
+    }
+
+    #[test]
+    fn changes_go_to_the_primary_and_orders_to_who_hears_the_host() {
+        assert!(lost("/api/c/probes", false) && lost("/api/hosts/abc", true) && lost("/api/settings/thresholds", true));
+        assert!(lost("/api/hosts/abc/command", false) && !lost("/api/hosts/abc/command", true) && !lost("/api/hosts/update-all", true));
+        assert!(!lost("/api/cluster", false) && !lost("/api/auth/login", false) && !lost("/api/settings/updates", false) && !lost("/agent/v1/report", false));
+    }
+
+    #[test]
+    fn an_address_for_agents_is_a_url() {
+        assert_eq!(address("http://192.168.1.10:8081/").ok().as_deref(), Some("http://192.168.1.10:8081"));
+        assert!(address("").is_err() && address("192.168.1.10").is_err() && address("http://a,http://b").is_err());
+    }
+}

@@ -153,10 +153,13 @@ Settings: `thresholds` (what every host alerts on: `checks`, the list of `PATCH 
 | GET, DELETE | `/api/metrics` | Session | Whether `/metrics` is on, and its URL; turn it off |
 | POST | `/api/metrics/token` | Browser | Create the metrics token, replacing the old one |
 | GET | `/metrics` | Metrics token | Prometheus metrics for [Grafana](grafana.md) |
-| GET, PUT | `/api/cluster` | Session, Browser to change | [Cluster](monitoring.md#cluster-beta): whether a node token exists, the nodes that called (`name`, `last_seen`, `online`, `version`, `up`, `down`), and `join`, this monitor's own primary. PUT `{"primary", "token", "name"}` joins one, `{"primary": ""}` leaves |
+| GET, PUT | `/api/cluster` | Session, Browser to change | [Cluster](monitoring.md#cluster-beta): whether a node token exists, the nodes that called (`name`, `last_seen`, `online`, `version`, `address`, `up`, `down`), whether they may stand in (`standins`), and `join`, this monitor's own primary, with the state of its copy in `standin`. PUT `{"primary", "token", "name"}` joins one, with `"takeover": true` and `address` as a [stand-in](monitoring.md#a-stand-in); `{"primary": ""}` leaves |
+| PUT | `/api/cluster/standins` | Browser | `{"allow": true}` lets nodes copy this monitor, secrets included, and tells agents their addresses |
+| POST | `/api/cluster/copy` | Node token | For a stand-in: `{}` answers the configuration, with secrets in clear; `{"coll", "after", "page"}` the rows of a history collection after a date |
+| POST | `/api/cluster/back` | Node token | For a stand-in: `{"coll", "rows"}`, what it recorded in place of this monitor |
 | POST | `/api/cluster/token` | Browser | Create the node token, replacing the old one |
 | DELETE | `/api/cluster/nodes/{name}` | Browser | Forget a node and close its alert quietly |
-| POST | `/api/cluster/report` | Node token | A node's `{"name", "version", "results": {probe id: {"up", "latency_ms", "message"}}}`; answers `{"probes": [...]}`, the probes it is to run |
+| POST | `/api/cluster/report` | Node token | A node's `{"name", "version", "address", "results": {probe id: {"up", "latency_ms", "message"}}}`; answers `{"probes": [...], "standins"}`, the probes it is to run and whether it may stand in |
 | GET | `/api/link/hosts` | Link | Hosts for the manager |
 | GET | `/api/link/overview` | Link | Fleet health for the manager's dashboard |
 | GET | `/api/link/heartbeats` | Link | Heartbeat probes and their last call, for the manager's backups: `[{"name", "last_push"}]` |

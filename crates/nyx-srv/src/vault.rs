@@ -82,6 +82,16 @@ pub fn mask_fields(v: &mut Value, fields: &[&str]) {
     }
 }
 
+/// Opens every sealed value of a record or a setting, however deep, for a peer with another key.
+pub fn open_all(v: &mut Value) {
+    match v {
+        Value::String(s) if s.starts_with(PREFIX) => *s = open(s),
+        Value::Array(l) => l.iter_mut().for_each(open_all),
+        Value::Object(o) => o.values_mut().for_each(open_all),
+        _ => {}
+    }
+}
+
 /// Plain values of `fields`, for a peer that has not this key (a cluster node).
 pub fn open_fields(v: &mut Value, fields: &[&str]) {
     for f in fields {
@@ -125,6 +135,9 @@ mod tests {
         let mut back = shown.clone();
         seal_fields(&mut back, &saved, SNMP);
         assert_eq!(back["auth_pass"], saved["auth_pass"]);
+        let mut whole = json!({"units": [{"snmp": back.clone(), "name": "enclosure"}]});
+        open_all(&mut whole);
+        assert_eq!((&whole["units"][0]["snmp"]["auth_pass"], &whole["units"][0]["name"]), (&json!("pw"), &json!("enclosure")));
         open_fields(&mut back, SNMP);
         assert_eq!(back["auth_pass"], "pw");
     }

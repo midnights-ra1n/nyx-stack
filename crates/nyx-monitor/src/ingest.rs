@@ -55,8 +55,18 @@ fn signed_reply(headers: &HeaderMap, key: &str, reply: &impl serde::Serialize) -
     Ok(([(header::CONTENT_TYPE, "application/json".to_string()), (header::HeaderName::from_static("x-nyx-reply-sig"), sig)], body).into_response())
 }
 
+/// A stand-in takes no report while its primary answers: two monitors would share the history of
+/// one host. The agent then goes back to the primary.
+fn standing_by(app: &App) -> ApiResult<()> {
+    if app.lock().cluster.passive() {
+        return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "this monitor stands by: the primary answers"));
+    }
+    Ok(())
+}
+
 async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> ApiResult<Response> {
     let (id, key) = authenticate(&app, &headers, &body)?;
+    standing_by(&app)?;
     let report: Report = serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let guests = report.guests.clone();
     // A new agent takes the default DNS servers, however it was installed: by hand, Ansible or in a container.
@@ -89,7 +99,8 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) ->
         IDLE_INTERVAL_S
     };
     h.interval_s = interval_s;
-    let reply = Reply { interval_s, resync: first, commands: std::mem::take(&mut h.queue), live_logs };
+    let commands = std::mem::take(&mut h.queue);
+    let reply = Reply { interval_s, resync: first, commands, live_logs, backups: st.cluster.backups() };
     drop(st);
     signed_reply(&headers, &key, &reply)
 }
@@ -105,7 +116,8 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
         let th = st.thresholds;
         let h = st.hosts.get(id).ok_or_else(ApiError::not_found)?;
         let wanted = if h.muted { vec![] } else { evaluate(h, &th, &st.alerts, now) };
-        (applied, wanted, h.name.clone(), !h.muted && h.alerting.on("updates", &th))
+        // A stand-in meets every host anew: the primary already told of these updates.
+        (applied, wanted, h.name.clone(), !h.muted && h.alerting.on("updates", &th) && st.cluster.standin.is_none())
     };
     if let Some(patch) = &applied.patch {
         app.core.pb.update("hosts", id, patch).await?;
@@ -127,6 +139,7 @@ async fn absorb(app: &App, id: &str, report: Report) -> ApiResult<bool> {
 /// Log lines of a host someone is watching. Nothing here reaches the database.
 async fn live_logs(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> ApiResult<Response> {
     let (id, key) = authenticate(&app, &headers, &body)?;
+    standing_by(&app)?;
     let logs: LiveLogs = serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let now = Utc::now().timestamp();
     let mut st = app.lock();
@@ -281,7 +294,9 @@ async fn watch_containers(app: &App, parent: &str, guests: &[Guest]) -> ApiResul
     let mut plan = {
         let st = app.lock();
         let Some(p) = st.hosts.get(parent) else { return Ok(()) };
-        plan_watch(&st.hosts, p, guests, Utc::now().timestamp())
+        let plan = plan_watch(&st.hosts, p, guests, Utc::now().timestamp());
+        // A host made here would have a key the primary knows nothing of: a stand-in only measures.
+        if st.cluster.standin.is_some() { Watch { measure: plan.measure, ..Watch::default() } } else { plan }
     };
     for id in plan.forget {
         forget_host(app, &id).await?;

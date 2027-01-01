@@ -93,6 +93,20 @@ made in **Settings → Security** ([api.md](api.md#from-another-app)):
 - No CORS headers are sent, so a page on another site cannot use a token stored in a browser.
 - Over plain HTTP a token travels in clear: the settings say so.
 
+## Stand-in monitors
+
+A [stand-in](monitoring.md#a-stand-in) holds all the primary holds: agent keys, notification
+channels, SNMP, UPS and app passwords. Whoever controls it controls your hosts as the primary does.
+
+- Nothing is given until an administrator turns it on, on the primary. Until then the node
+  token only brings the probes to run.
+- The copy travels over HTTPS or a private address only; the node refuses any other. The
+  passwords sealed on the primary are opened for it and sealed again with the stand-in's key.
+- Agents learn the address of a stand-in only from an answer signed with their own key.
+- Turning it off stops the copies, and agents forget the address at their next report. What was
+  copied stays there: leave the cluster on the node, then change the secrets if you no
+  longer trust it.
+
 ## HTTPS gating
 
 MCP checks the public URL and that the request really came over TLS, either directly

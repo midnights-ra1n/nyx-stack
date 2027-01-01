@@ -22,6 +22,10 @@ What users notice in each stable release. Files and betas are on the
 - **Where each probe runs**, in a monitoring cluster: from the VPS, from a node at home, or from
   one then the other. Response times only come from the first, so the chart never mixes two
   sites. Works for ping, websites, DNS, ports, certificates and SNMP.
+- **A monitor that takes over**, in a monitoring cluster: with the main one on a VPS and a
+  stand-in at home, the one at home keeps a copy, and takes agents, history and alerts over
+  when the other is out of reach. What it recorded goes back once the main one answers. Update the
+  agents first; see [A stand-in](docs/monitoring.md#a-stand-in).
 - **Weekly and monthly reports** on the monitor: availability, incidents, energy, traffic and
   every host and probe, next to the period before. A notification rule can send them.
 - **MCP server**: twice as many tools on the monitor (history of hosts and probes, past alerts,

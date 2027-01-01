@@ -80,6 +80,7 @@ function useNav(): NavConfig {
     ],
     footer: data && (
       <div className="flex items-center gap-4 text-xs">
+        {data.standin && <Link to="/settings" className={`rounded-full px-2.5 py-1 hover:underline ${data.standin.active ? "bg-accent-soft text-accent" : "text-fg3"}`}>{t(data.standin.active ? "Standing in for the primary" : "Copy of the primary")}</Link>}
         {/* Updates run on the server and the agents: this says so on every page, until they end. */}
         {data.hosts_updating > 0 && (
           <Link to="/updates" className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-accent hover:underline">

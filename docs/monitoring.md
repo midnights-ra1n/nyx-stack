@@ -579,12 +579,52 @@ A silent node raises one critical alert, *Cluster node home is not calling*, and
 the node calls again. The probes and hosts it held back then alert on their own if they are
 still down. Each probe's page shows what every node sees.
 
-What the beta does not do yet: nodes keep no history for the primary, so the time of a cut
-stays a gap in the primary's charts; the node runs the probes for itself too, without alerting,
-and its own pages do not list them; agents keep reporting to the primary only. Nodes are known
-from their first call after the primary starts: a node silent since before a restart raises no
-alert until it calls once. **Forget** takes a node out; a new token shuts out the nodes that
-use the old one.
+The primary remembers its nodes across restarts. **Forget** takes one out; a new token shuts
+out the nodes that use the old one.
+
+#### A stand-in
+
+A plain node only runs probes. A **stand-in** also takes over when the primary is out of reach:
+the VPS is down, or the internet of the site is cut. The agents then report to it, it records,
+and it alerts.
+
+1. On the primary, **Settings, Cluster (beta)**, turn on **Let nodes stand in for this
+   monitor**. It is off by default: a stand-in receives every password and agent key.
+2. On a fresh monitor at home, without hosts or probes of its own, join the primary with
+   **Stand in when the primary is out of reach**, and the address agents reach it at, such as
+   `http://192.168.1.10:8081`. A node that joined without it leaves the cluster first.
+3. Tag the hosts of that site with the node's name, as for any node.
+
+Agents need nothing: the primary tells them the address in its answers, signed, and they keep
+it. Agents older than this version have to be updated first. Behind plain HTTP on a local
+network, an agent still refuses orders from a monitor it cannot authenticate.
+
+| | The primary answers | The primary is out of reach |
+| --- | --- | --- |
+| The stand-in | Copies it every 5 minutes, runs the probes for it, refuses agents, sends nothing | After 90 s, takes agents, records, runs every task of a monitor and alerts |
+| An agent | Reports to the primary | After 1 minute, tries the stand-ins, and asks the primary again every minute |
+| Once it answers again | Receives what the stand-in recorded, and fills its gaps with it | Stands by again within 30 s |
+
+- **What is copied**: hosts with their keys, probes, pipelines, status pages, notification
+  channels and rules, MCP tokens, settings, reports, and the history: charts, availability,
+  power and alerts. Not accounts, sessions, passkeys and the audit log: create an account on the
+  stand-in, which you need when the primary is gone.
+- **Both can work at once**, when only the link between them is cut: each records the hosts and
+  probes it reaches. When they meet again the primary keeps its own rows and only takes those
+  for times it had none.
+- **Alerts of a stand-in**: one says that it took over. Otherwise it only alerts on a host or
+  a probe it saw working since then, as the rest may be fine on the other side. So something
+  that broke at the very moment of the takeover is only told by the primary.
+- **Changes are made on the primary.** The stand-in refuses them, even while it works, as the
+  next copy would undo them. Commands to hosts work while it stands in.
+- **The primary is gone for good?** Leave the cluster on the stand-in while it stands in: it
+  keeps everything and becomes a monitor of its own. Agents keep reporting to it, and try the
+  old address once a minute until they are [installed again](agent.md#installing) or their
+  `NYX_URL` is changed. Left while it stands by, it deletes the copied hosts and probes.
+- New Proxmox guests and weekly reports wait for the primary. Up to 5 minutes of history, the
+  time between two writes, are lost when a monitor dies.
+- The primary needs HTTPS or a private address, and the [Cloudflare relay](cloudflare.md) does
+  not carry the copy: give the node an address that reaches the primary directly.
 
 ### Heartbeats
 

@@ -2,7 +2,7 @@ import { ArchiveBoxIcon, ArrowPathIcon, BellIcon, ChartBarIcon, Cog6ToothIcon, P
 import { AuditLog, PeopleSettings } from "../ui/accounts"
 import { useState } from "react"
 import { TrashIcon } from "@heroicons/react/24/outline"
-import { Button, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
+import { Button, Check, Copy, ErrorNote, IconButton, Input, Mono, Panel, Select, Status, TextArea } from "../ui/components"
 import { api, fmt, useApi } from "../ui/lib"
 import { AboutPanel, AccountSettings, ApiTokenSettings, BackupSettings, AppearanceSettings, McpSettings, NotificationSettings, PasskeySettings, ProxmoxSettings, SettingForm, SettingsPage, SystemUpdates } from "../ui/settings"
 import { SnmpAccess } from "./pages"
@@ -233,18 +233,21 @@ function ManagerLink() {
   )
 }
 
+const NO_JOIN = { primary: "", token: "", name: "", takeover: false, address: "" }
+
 /** This monitor as the primary of a cluster, or as a node of another one. */
 function Cluster() {
   const { data, reload } = useApi("/api/cluster", { poll: true, every: 15000 })
   const [token, setToken] = useState("")
-  const [form, setForm] = useState({ primary: "", token: "", name: "" })
+  const [form, setForm] = useState(NO_JOIN)
   const [error, setError] = useState("")
   const join = async (body: typeof form) => {
     setError("")
-    try { await api("/api/cluster", { method: "PUT", body }); setForm({ primary: "", token: "", name: "" }); reload() } catch (e) { setError((e as Error).message) }
+    try { await api("/api/cluster", { method: "PUT", body }); setForm(NO_JOIN); reload() } catch (e) { setError((e as Error).message) }
   }
   const forget = async (name: string) => { await api(`/api/cluster/nodes/${encodeURIComponent(name)}`, { method: "DELETE" }); reload() }
-  const j = data?.join
+  const allow = async (yes: boolean) => { await api("/api/cluster/standins", { method: "PUT", body: { allow: yes } }); reload() }
+  const j = data?.join, s = j?.standin
   return (
     <>
       <Panel title={t("Nodes of this monitor")}>
@@ -254,13 +257,14 @@ function Cluster() {
             <ul className="divide-y divide-line rounded-box border border-line">
               {data.nodes.map((n: any) => (
                 <li key={n.name} className="flex items-center gap-3 px-4 py-2.5">
-                  <div className="min-w-0 flex-1"><p className="font-medium">{n.name}</p><p className="text-xs text-fg3">{t("{up} up, {down} down", { up: n.up, down: n.down })} · {fmt.ago(n.last_seen)}{n.version && ` · ${n.version}`}</p></div>
+                  <div className="min-w-0 flex-1"><p className="font-medium">{n.name}{n.address && <span className="ml-2 text-xs font-normal text-fg3">{t("Stand-in")} · {n.address}</span>}</p><p className="text-xs text-fg3">{t("{up} up, {down} down", { up: n.up, down: n.down })} · {fmt.ago(n.last_seen)}{n.version && ` · ${n.version}`}</p></div>
                   <Status level={n.online ? "ok" : "crit"} label={n.online ? "Calling" : "Silent"} />
                   <IconButton label={t("Forget {name}", { name: n.name })} icon={TrashIcon} onClick={() => forget(n.name)} />
                 </li>
               ))}
             </ul>
           )}
+          {!j && <Check label="Let nodes stand in for this monitor" hint="A node that joins as a stand-in then copies everything from here, passwords and agent keys included, and agents learn its address. Only for nodes you trust as much as this monitor." checked={!!data?.standins} onChange={(e) => allow(e.target.checked)} />}
           <div><Button onClick={async () => { setToken((await api("/api/cluster/token", { method: "POST" })).token); reload() }}>{t(data?.token ? "Replace node token" : "Create node token")}</Button></div>
           {token && <><p className="text-fg2">{t("Copy this token now, it will not be shown again. Enter it on the node with this address:")}</p><Copy text={window.location.origin} /><Copy text={token} /></>}
         </div>
@@ -271,7 +275,18 @@ function Cluster() {
             <div className="flex items-center justify-between gap-3"><p className="min-w-0 truncate">{t("{name}, node of", { name: j.name })} <Mono>{j.primary}</Mono></p><Status level={j.error ? "crit" : j.synced ? "ok" : "off"} label={j.error ? "Not reaching it" : j.synced ? "In touch" : "Waiting"} /></div>
             <p className="text-[13px] text-fg2">{j.synced ? t("Last answer {ago}, {n} probes to run.", { ago: fmt.ago(j.synced), n: j.probes }) : t("No answer yet.")}</p>
             {j.error && <ErrorNote>{j.error}</ErrorNote>}
-            <div><Button variant="ghost" onClick={() => join({ primary: "", token: "", name: "" })}>{t("Leave the cluster")}</Button></div>
+            {s && (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[13px] text-fg2">
+                  {s.active ? t("Agents report here until the primary answers again.") : s.copied ? t("Copied from the primary {ago}.", { ago: fmt.ago(s.copied) }) : t(s.copying ? "First copy under way." : "Nothing copied yet.")}
+                  {!s.active && s.to_hand_back && ` ${t("What was recorded meanwhile is still to be sent back.")}`}
+                </p>
+                <Status level={s.active ? "warn" : "ok"} label={s.active ? "Standing in" : "Standing by"} />
+              </div>
+            )}
+            {s?.error && <ErrorNote>{s.error}</ErrorNote>}
+            {error && <ErrorNote>{error}</ErrorNote>}
+            <div><Button variant="ghost" onClick={() => join(NO_JOIN)}>{t("Leave the cluster")}</Button></div>
           </div>
         ) : (
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); join(form) }}>
@@ -279,6 +294,8 @@ function Cluster() {
             <Input label="Primary address" value={form.primary} onChange={(e) => setForm({ ...form, primary: e.target.value })} placeholder="https://monitor.example.com" />
             <Input label="Node token" type="password" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
             <Input label="Node name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="home" hint="Tag the hosts of this site with it on the primary." />
+            <Check label="Stand in when the primary is out of reach" hint="Keeps a copy of the primary, and takes agents and alerts over after 90 seconds without it. Allow it on the primary too. For a monitor without hosts or probes of its own." checked={form.takeover} onChange={(e) => setForm({ ...form, takeover: e.target.checked, address: form.address || window.location.origin })} />
+            {form.takeover && <Input label="Address agents reach this monitor at" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="http://192.168.1.10:8081" />}
             {error && <ErrorNote>{error}</ErrorNote>}
             <div><Button type="submit" variant="primary">{t("Join")}</Button></div>
           </form>

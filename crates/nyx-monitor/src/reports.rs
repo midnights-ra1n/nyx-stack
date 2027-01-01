@@ -4,7 +4,7 @@
 //! gets merged by the hour and deleted in time. The period under way is worked out when
 //! someone asks, and compared with as many days of the one before.
 
-use crate::state::{epoch, App};
+use crate::state::{alert_start, epoch, App};
 use axum::{
     extract::{Path, State},
     routing::get,
@@ -132,7 +132,7 @@ struct Trouble {
 /// wait are chores, not incidents: open for weeks, they would hide everything else.
 fn trouble(r: &Value, from: i64, to: i64) -> Option<Trouble> {
     let text = |k: &str| r[k].as_str().unwrap_or_default().to_string();
-    let (start, open) = (epoch(&r["created"]), r["open"] == true);
+    let (start, open) = (alert_start(r), r["open"] == true);
     let end = if open { to } else { epoch(&r["resolved_at"]) };
     if r["type"] == "update" || start >= to || end < from {
         return None;
@@ -191,7 +191,8 @@ async fn measure(app: &App, from: NaiveDate, to: NaiveDate, samples: bool) -> an
             *kwh.get_or_insert(0.0) += r["watts"].as_f64().unwrap_or(0.0) * r["n"].as_f64().unwrap_or(0.0).max(1.0) * ROW_HOURS / 1000.0;
         }).await?;
     }
-    let filter = format!("created < {} && (open = true || resolved_at >= {})", pb_quote(&pb_date(b)), pb_quote(&pb_date(a)));
+    // Not by `created`: one a stand-in handed back is younger than what it tells of.
+    let filter = format!("open = true || resolved_at >= {}", pb_quote(&pb_date(a)));
     let (since, until) = (a.timestamp(), b.timestamp());
     let troubles: Vec<Trouble> = pb.list("alerts", &filter, "created").await?.iter().filter_map(|r| trouble(r, since, until)).collect();
 
@@ -262,9 +263,12 @@ fn told(r: &Value) -> (String, String) {
 
 /// Writes the reports that are due, once each, and tells about them.
 pub async fn tick(app: &App) -> anyhow::Result<()> {
-    // Availability comes from the history read at start.
-    if app.lock().history_day.is_none() {
-        return Ok(());
+    // Availability comes from the history read at start. A stand-in copies those of its primary.
+    {
+        let st = app.lock();
+        if st.history_day.is_none() || st.cluster.standin.is_some() {
+            return Ok(());
+        }
     }
     let (cfg, now) = (settings(app).await?, Local::now());
     let today = now.date_naive();

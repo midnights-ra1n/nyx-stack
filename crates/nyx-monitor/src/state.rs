@@ -425,7 +425,7 @@ impl Maintenance {
 }
 
 impl Maintenance {
-    fn retention(&self) -> i64 {
+    pub fn retention(&self) -> i64 {
         self.retention_days.clamp(MIN_RETENTION_DAYS, MAX_RETENTION_DAYS) as i64
     }
 }
@@ -1108,18 +1108,6 @@ impl App {
             st.by_token.insert(h.token.clone(), h.id.clone());
             st.hosts.insert(h.id.clone(), h);
         }
-        let since = pb_date(Utc::now() - Duration::days(INCIDENT_DAYS));
-        let at = |v: &Value| v.as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(&t.replacen(' ', "T", 1)).ok()).map(|d| d.timestamp());
-        for r in core.pb.list("alerts", &format!("open = true || resolved_at >= {}", nyx_srv::pb_quote(&since)), "created").await? {
-            let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
-            let open = r["open"].as_bool().unwrap_or(false);
-            if let Some(start) = at(&r["created"]) {
-                st.incidents.push(Incident { key: s("key"), severity: s("severity"), start, end: if open { None } else { at(&r["resolved_at"]).or(Some(start)) } });
-            }
-            if open {
-                st.alerts.insert(s("key"), OpenAlert { id: s("id"), severity: s("severity"), message: s("message"), opened: s("created"), calm_since: Default::default() });
-            }
-        }
         let pages = crate::pages::load(&core).await?;
         let app = Self {
             core,
@@ -1130,9 +1118,33 @@ impl App {
             pages: Mutex::new(pages),
             started: std::time::Instant::now(),
         };
+        app.read_alerts().await?;
         app.reload_settings().await?;
         crate::probes::reload(&app).await?;
         Ok(app)
+    }
+
+    /// The open alerts and the incidents, as the database has them: at start, and on a monitor
+    /// that copies another one.
+    pub async fn read_alerts(&self) -> anyhow::Result<()> {
+        let since = pb_date(Utc::now() - Duration::days(INCIDENT_DAYS));
+        let (mut alerts, mut incidents) = (HashMap::new(), vec![]);
+        for r in self.core.pb.list("alerts", &format!("open = true || resolved_at >= {}", nyx_srv::pb_quote(&since)), "created").await? {
+            let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
+            let (open, start) = (r["open"].as_bool().unwrap_or(false), alert_start(&r));
+            if start > 0 {
+                let end = Some(epoch(&r["resolved_at"])).filter(|e| *e > 0).unwrap_or(start);
+                incidents.push(Incident { key: s("key"), severity: s("severity"), start, end: (!open).then_some(end) });
+            }
+            if open {
+                let opened = Some(s("started_at")).filter(|t| !t.is_empty()).unwrap_or_else(|| s("created"));
+                alerts.insert(s("key"), OpenAlert { id: s("id"), severity: s("severity"), message: s("message"), opened, calm_since: Default::default() });
+            }
+        }
+        incidents.sort_by_key(|i: &Incident| i.start);
+        let mut st = self.lock();
+        (st.alerts, st.incidents) = (alerts, incidents);
+        Ok(())
     }
 
     /// After a restart `last_seen` is stale for everyone: nothing can be told about a
@@ -1293,6 +1305,11 @@ impl App {
         {
             let mut guard = self.lock();
             let st = &mut *guard;
+            if st.cluster.passive() {
+                // The primary writes this history, and the copy brings it.
+                st.probes.values_mut().for_each(|p| drop(p.take_rollup()));
+                return Ok(());
+            }
             st.uptime.add(crate::pages::MONITOR, today, 1, 1);
             let (mut cpu_sum, mut mem_sum, mut reporting) = (0.0, 0.0, 0.0);
             for h in st.hosts.values_mut() {
@@ -1338,6 +1355,10 @@ impl App {
         let now = Local::now();
         let day = now.timestamp().div_euclid(86400);
         let mut st = self.lock();
+        // Updates are the business of the primary, never of who stands in for it.
+        if st.cluster.standin.is_some() {
+            return Ok(());
+        }
         if now.hour() as u32 != st.maintenance.check_hour || st.last_check_day == day {
             return Ok(());
         }
@@ -1403,6 +1424,11 @@ impl App {
     }
 }
 
+/// When an alert opened: its own time when it came from another monitor, else that of its record.
+pub fn alert_start(r: &Value) -> i64 {
+    Some(epoch(&r["started_at"])).filter(|t| *t > 0).unwrap_or_else(|| epoch(&r["created"]))
+}
+
 /// The host or probe an alert is about, from its key: `("host", id)` or `("probe", id)`.
 pub fn alert_target(key: &str) -> Option<(&'static str, &str)> {
     if let Some(id) = key.strip_prefix("offline:") {
@@ -1415,6 +1441,12 @@ pub fn alert_target(key: &str) -> Option<(&'static str, &str)> {
 }
 
 impl State {
+    /// The hosts of the database in place of those in memory, on a monitor that copies another one.
+    pub fn adopt(&mut self, records: &[Value]) {
+        self.hosts = records.iter().map(Host::from_record).map(|h| (h.id.clone(), h)).collect();
+        self.by_token = self.hosts.values().map(|h| (h.token.clone(), h.id.clone())).collect();
+    }
+
     /// Whether a rule hides this log line.
     pub fn ignores(&self, host: &str, line: &str) -> bool {
         self.log_ignore.iter().any(|r| r.hides(host, line))
@@ -1425,7 +1457,8 @@ impl State {
         // A host that never reported is pending installation, not down.
         self.hosts
             .values()
-            .filter(|h| h.last_seen > 0)
+            // One that never reached this stand-in may report to the primary all the same.
+            .filter(|h| h.last_seen > 0 && self.cluster.vouches(h.last_seen))
             .map(|h| {
                 let key = format!("offline:{}", h.id);
                 // An alert already open stays, whatever its server does next: closing it would say the guest is back.

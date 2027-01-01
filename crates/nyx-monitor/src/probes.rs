@@ -151,6 +151,8 @@ pub struct ProbeLive {
     from: String,
     /// The check of its first place, when that is a node, already taken in.
     pub heard_at: i64,
+    /// When it was last seen up.
+    up_at: i64,
     /// Heartbeats: last time the job said it was done, 0 for never, and whether it failed since.
     pub last_push: i64,
     push_failed: bool,
@@ -176,7 +178,7 @@ impl ProbeLive {
         let last_push = def.last_push;
         Self {
             last_push, push_failed: false, saved_push: last_push, def, next: Instant::now() + Duration::from_secs(offset), running: false, up: None, latency_ms: 0.0, message: String::new(), cert_days: None,
-            fails: 0, checked_at: 0, from: String::new(), heard_at: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(),
+            fails: 0, checked_at: 0, from: String::new(), heard_at: 0, up_at: 0, history: VecDeque::new(), latencies: VecDeque::new(), readings: vec![], counters: HashMap::new(),
             window_up: 0, window_total: 0, window_latency: 0.0, window_timed: 0, window_values: HashMap::new(),
         }
     }
@@ -200,6 +202,9 @@ impl ProbeLive {
         let up = result.is_ok();
         self.up = Some(up);
         (self.checked_at, self.from) = (Utc::now().timestamp(), from.into());
+        if up {
+            self.up_at = self.checked_at;
+        }
         self.fails = if up { 0 } else { self.fails + 1 };
         if self.history.len() == HISTORY {
             self.history.pop_front();
@@ -330,16 +335,20 @@ fn quiet_alert(key: &str, live: &[String], muted: &[String]) -> bool {
 /// delays the others.
 pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
     let due: Vec<ProbeDef> = {
-        let mut st = app.lock();
+        let mut guard = app.lock();
+        let st = &mut *guard;
         let now = Instant::now();
+        let cluster = &st.cluster;
         st.probes
             .values_mut()
             .filter(|p| !p.running && p.next <= now)
             .filter_map(|p| {
                 let heartbeat = p.def.kind == "push";
                 p.next = now + Duration::from_secs(if heartbeat { HEARTBEAT_CHECK_S.min(p.def.interval_s) } else { p.def.interval_s });
-                // Not set up on its side yet: neither up nor down.
-                if heartbeat && p.last_push == 0 && !p.push_failed {
+                // Not set up on its side yet: neither up nor down. Nor is a job that calls the
+                // primary, as seen from its stand-in.
+                let called = p.last_push > 0 && (cluster.standin.is_none() || cluster.standing_in().is_some_and(|t| p.last_push >= t));
+                if heartbeat && !called && !p.push_failed {
                     p.message = "Waiting for the first call.".into();
                     return None;
                 }
@@ -383,9 +392,9 @@ async fn round(app: &App, def: &ProbeDef) -> Round {
     if def.run_from.is_empty() || def.lent() {
         return Round::Told(here(app, def).await, String::new(), true);
     }
-    let mut failed = None;
+    let (mut failed, me) = (None, app.lock().cluster.me().to_string());
     for (i, place) in def.run_from.iter().enumerate() {
-        let result = if place == crate::cluster::HERE {
+        let result = if *place == me {
             here(app, def).await
         } else {
             let mut guard = app.lock();
@@ -424,7 +433,12 @@ async fn conclude(app: &App, def: &ProbeDef, round: Round) -> anyhow::Result<()>
             }
         }
         // Run for a primary, which alerts on what this node sees.
-        if def.lent() {
+        if def.lent() || st.cluster.passive() {
+            return Ok(());
+        }
+        // Never up since this monitor took over: it may be out of reach from here only. An alert
+        // the primary had open stays open.
+        if p.up == Some(false) && !st.cluster.vouches(p.up_at) {
             return Ok(());
         }
         alerts_for(p, &st.cluster, Utc::now().timestamp())
@@ -723,7 +737,7 @@ mod tests {
         p.record(Err(anyhow::anyhow!("x")));
         let mut c = crate::cluster::Cluster::default();
         let seen = crate::cluster::Seen { up: true, ..Default::default() };
-        c.nodes.insert("home".into(), crate::cluster::Node { last_seen: 1000, version: String::new(), results: [(p.def.id.clone(), seen)].into() });
+        c.nodes.insert("home".into(), crate::cluster::Node { last_seen: 1000, results: [(p.def.id.clone(), seen)].into(), ..Default::default() });
         assert!(alerts_for(&p, &c, 1010).is_empty(), "up from home");
         assert!(alerts_for(&p, &c, 5000).is_empty(), "home went silent while it saw it up");
         c.nodes.get_mut("home").unwrap().results.clear();

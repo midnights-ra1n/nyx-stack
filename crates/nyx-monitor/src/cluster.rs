@@ -5,10 +5,13 @@
 //!
 //! The node calls the primary every [`SYNC_S`] seconds with its results, and the answer brings
 //! the probes to run: nothing listens on the node, which can sit behind NAT.
+//!
+//! A node can also stand in for the primary while that one is out of reach: see [`standin`].
 
 use crate::{
     probes::{self, Outcome, ProbeLive},
     snmp::Reading,
+    standin::{self, StandIn},
     state::{App, Wanted},
 };
 use axum::{
@@ -31,6 +34,10 @@ use std::{
 pub const SYNC_S: u64 = 30;
 /// Missing three calls in a row: its site is taken as cut off.
 const SILENT_S: i64 = 3 * SYNC_S as i64;
+/// The agents of a site that comes back need this long to find their way here again.
+const BACK_S: i64 = 180;
+/// The nodes this monitor knows, kept across restarts: `{name: address}`.
+const NODES: &str = "cluster_nodes";
 /// Probes of the primary run on a node under these ids, apart from its own.
 pub const PREFIX: &str = "cluster:";
 /// The primary among the places a probe runs from, next to the names of nodes.
@@ -84,18 +91,52 @@ pub struct Node {
     pub last_seen: i64,
     pub version: String,
     pub results: HashMap<String, Seen>,
+    /// Where agents reach it when it stands in for this monitor, empty when it does not.
+    pub address: String,
+    /// When it called again after a silence.
+    pub back_at: i64,
 }
 
 #[derive(Default)]
 pub struct Cluster {
     /// Primary side: the nodes that called since this monitor started, by name.
     pub nodes: BTreeMap<String, Node>,
+    /// Primary side: nodes may stand in for this monitor, and agents are told of them.
+    pub allowed: bool,
     /// Node side: when the primary last answered, and the last error.
     pub synced: i64,
     pub error: String,
+    /// Node side: set when this monitor stands in for its primary.
+    pub standin: Option<StandIn>,
 }
 
 impl Cluster {
+    /// Stands in for a primary that answers: nothing to do but follow it.
+    pub fn passive(&self) -> bool {
+        self.standin.as_ref().is_some_and(|s| s.active_since.is_none())
+    }
+
+    /// Since when this monitor works in place of its primary.
+    pub fn standing_in(&self) -> Option<i64> {
+        self.standin.as_ref()?.active_since
+    }
+
+    /// This monitor among the places of a probe.
+    pub fn me(&self) -> &str {
+        self.standin.as_ref().map_or(HERE, |s| &s.me)
+    }
+
+    /// Whether what last worked at `at` can be alerted on. A stand-in may be cut off from what
+    /// it never saw working: that is no proof that it is down.
+    pub fn vouches(&self, at: i64) -> bool {
+        self.standing_in().is_none_or(|since| at >= since)
+    }
+
+    /// What agents are told of the monitors that stand in for this one. Nothing from one of
+    /// those: its list would take the place of the primary's.
+    pub fn backups(&self) -> Option<Vec<String>> {
+        self.standin.is_none().then(|| self.nodes.values().filter(|n| self.allowed && !n.address.is_empty()).map(|n| n.address.clone()).collect())
+    }
     fn silent(n: &Node, now: i64) -> bool {
         now - n.last_seen > SILENT_S
     }
@@ -115,9 +156,10 @@ impl Cluster {
         self.nodes.iter().find(|(_, n)| Self::silent(n, now) && n.results.get(probe).is_some_and(|s| s.up)).map(|(name, _)| name.as_str())
     }
 
-    /// A host tagged with the name of a silent node: its site is cut off, not the host down.
+    /// A host tagged with the name of a silent node, or of one just back: its site is or was cut
+    /// off, not the host down.
     pub fn explains(&self, tags: &[String], now: i64) -> bool {
-        self.nodes.iter().any(|(name, n)| Self::silent(n, now) && tags.iter().any(|t| t.eq_ignore_ascii_case(name)))
+        self.nodes.iter().any(|(name, n)| (Self::silent(n, now) || now - n.back_at < BACK_S) && tags.iter().any(|t| t.eq_ignore_ascii_case(name)))
     }
 }
 
@@ -132,6 +174,29 @@ struct Call {
     version: String,
     #[serde(default)]
     results: HashMap<String, Seen>,
+    /// Set by a node that stands in for this monitor.
+    #[serde(default)]
+    address: String,
+}
+
+/// At start: the nodes known so far, which have until [`SILENT_S`] to call, and the role of this
+/// monitor. Without them, agents would be told that nobody stands in.
+pub async fn init(app: &App) -> anyhow::Result<()> {
+    let now = Utc::now().timestamp();
+    let known = app.core.pb.setting(NODES).await?.unwrap_or_default();
+    standin::refresh(app).await?;
+    {
+        let mut st = app.lock();
+        for (name, address) in known.as_object().into_iter().flatten() {
+            st.cluster.nodes.insert(name.clone(), Node { last_seen: now, address: address.as_str().unwrap_or_default().into(), ..Node::default() });
+        }
+    }
+    standin::init(app).await
+}
+
+async fn remember(app: &App) -> anyhow::Result<()> {
+    let nodes: BTreeMap<String, String> = app.lock().cluster.nodes.iter().map(|(name, n)| (name.clone(), n.address.clone())).collect();
+    app.core.pb.set_setting(NODES, &json!(nodes)).await
 }
 
 /// Primary side: a node's results in, the probes it is to run out. Heartbeats stay here,
@@ -141,6 +206,10 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Js
     if !name_ok(&c.name) {
         return Err(ApiError::bad_request("a node name is letters, digits, - and _"));
     }
+    if !c.address.is_empty() {
+        c.address = standin::address(&c.address)?; // agents will be told it
+    }
+    let allowed = standin::refresh(&app).await?;
     let mut rows = app.core.pb.list("probes", "enabled = true && type != 'push'", "").await?;
     rows.retain(|r| runs(r, &c.name));
     for r in &mut rows {
@@ -152,7 +221,7 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Js
             }
         }
     }
-    let back = {
+    let (back, new) = {
         let mut guard = app.lock();
         let st = &mut *guard;
         let now = Utc::now().timestamp();
@@ -164,28 +233,36 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Js
                 p.next = std::time::Instant::now();
             }
         }
+        let new = st.cluster.nodes.get(&c.name).is_none_or(|n| n.address != c.address);
         let n = st.cluster.nodes.entry(c.name.clone()).or_default();
         let back = Cluster::silent(n, now) && n.last_seen > 0;
-        (n.last_seen, n.version, n.results) = (now, c.version, c.results);
-        back
+        if back {
+            n.back_at = now;
+        }
+        (n.last_seen, n.version, n.results, n.address) = (now, c.version, c.results, c.address);
+        (back, new)
     };
+    if new {
+        remember(&app).await?;
+    }
     if back {
         tick(&app).await.ok(); // its alert closes now, not at the next round
     }
-    Ok(Json(json!({"probes": rows})))
+    Ok(Json(json!({"probes": rows, "standins": allowed})))
 }
 
-#[derive(Deserialize, Serialize, Default)]
-struct Join {
-    #[serde(default)]
-    primary: String,
-    #[serde(default)]
-    token: String,
-    #[serde(default)]
-    name: String,
+#[derive(Deserialize, Serialize, Clone, Default)]
+#[serde(default)]
+pub struct Join {
+    pub primary: String,
+    pub token: String,
+    pub name: String,
+    /// Stands in for the primary when it is out of reach, at the address agents reach it at.
+    pub takeover: bool,
+    pub address: String,
 }
 
-async fn joined(app: &App) -> Option<Join> {
+pub async fn joined(app: &App) -> Option<Join> {
     let v = app.core.pb.setting("cluster_join").await.ok()??;
     serde_json::from_value::<Join>(v).ok().filter(|j| !j.primary.is_empty())
 }
@@ -193,33 +270,61 @@ async fn joined(app: &App) -> Option<Join> {
 /// Both sides, every [`SYNC_S`]: a node calls its primary; a primary alerts on silent nodes.
 pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
     let now = Utc::now().timestamp();
-    let wanted: Vec<Wanted> = app.lock().cluster.nodes.iter().filter(|(_, n)| Cluster::silent(n, now)).map(|(name, n)| Wanted {
-        key: format!("cluster:{name}"),
-        kind: "state",
-        severity: "crit",
-        message: format!("Cluster node {name} is not calling"),
-        detail: format!("Silent since {}. Its site may have lost its internet connection: the probes it last saw up, and the hosts tagged {name}, wait for it instead of alerting.", crate::state::local_time(n.last_seen)),
-        host: name.clone(),
-    }).collect();
+    let wanted: Vec<Wanted> = {
+        let st = app.lock();
+        let silent = st.cluster.nodes.iter().filter(|(_, n)| Cluster::silent(n, now)).map(|(name, n)| Wanted {
+            key: format!("cluster:{name}"),
+            kind: "state",
+            severity: "crit",
+            message: format!("Cluster node {name} is not calling"),
+            detail: format!("Silent since {}. Its site may have lost its internet connection: the probes it last saw up, and the hosts tagged {name}, wait for it instead of alerting.", crate::state::local_time(n.last_seen)),
+            host: name.clone(),
+        });
+        let instead = st.cluster.standing_in().map(|since| Wanted {
+            key: format!("{PREFIX}{HERE}"),
+            kind: "state",
+            severity: "crit",
+            message: format!("The primary monitor is out of reach: {} stands in for it", st.cluster.me()),
+            detail: format!("Since {}. Agents that cannot reach the primary report here, and what is recorded goes back to it once it answers.", crate::state::local_time(since)),
+            host: st.cluster.me().to_string(),
+        });
+        silent.chain(instead).collect()
+    };
     app.reconcile("cluster:", wanted).await?;
 
     let Some(j) = joined(app).await else {
         app.lock().probes.retain(|id, _| !id.starts_with(PREFIX));
         return Ok(());
     };
+    // A stand-in has the probes of the primary as its own; any other node has them under a prefix.
     let results: HashMap<String, Seen> = app.lock().probes.iter().filter_map(|(id, p)| {
-        Some((id.strip_prefix(PREFIX)?.to_string(), Seen::of(p)?))
+        let id = if j.takeover { Some(id.as_str()).filter(|i| !i.starts_with(PREFIX) && p.def.kind != "push") } else { id.strip_prefix(PREFIX) };
+        Some((id?.to_string(), Seen::of(p)?))
     }).collect();
-    let body = json!({"name": j.name, "version": env!("CARGO_PKG_VERSION"), "results": results});
+    let body = json!({"name": j.name, "version": env!("CARGO_PKG_VERSION"), "results": results, "address": if j.takeover { j.address.as_str() } else { "" }});
     let url = format!("{}/api/cluster/report", j.primary.trim_end_matches('/'));
+    // Refused is not out of reach: a primary that says no is there.
+    let mut reached = false;
     let answer = async {
         let res = app.http.post(&url).bearer_auth(&j.token).json(&body).timeout(Duration::from_secs(15)).send().await?;
         let status = res.status();
+        reached = !status.is_server_error();
         if !status.is_success() {
             anyhow::bail!("{status}: {}", res.text().await.unwrap_or_default().chars().take(200).collect::<String>());
         }
         Ok::<Value, anyhow::Error>(res.json().await?)
     }.await;
+    if j.takeover {
+        {
+            let mut st = app.lock();
+            st.probes.retain(|id, _| !id.starts_with(PREFIX));
+            match &answer {
+                Ok(_) => (st.cluster.synced, st.cluster.error) = (now, String::new()),
+                Err(e) => st.cluster.error = format!("{e:#}"),
+            }
+        }
+        return standin::after_call(app, &j, reached).await;
+    }
     let mut st = app.lock();
     match answer {
         Ok(v) => {
@@ -249,13 +354,13 @@ async fn status(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     let st = app.lock();
     let now = Utc::now().timestamp();
     let nodes: Vec<Value> = st.cluster.nodes.iter().map(|(name, n)| json!({
-        "name": name, "last_seen": n.last_seen, "online": !Cluster::silent(n, now), "version": n.version,
+        "name": name, "last_seen": n.last_seen, "online": !Cluster::silent(n, now), "version": n.version, "address": n.address,
         "up": n.results.values().filter(|s| s.up).count(), "down": n.results.values().filter(|s| !s.up).count(),
     })).collect();
-    let probes = st.probes.keys().filter(|id| id.starts_with(PREFIX)).count();
+    let probes = st.probes.values().filter(|p| st.cluster.standin.as_ref().map_or(p.def.id.starts_with(PREFIX), |s| p.def.run_from.is_empty() || p.def.run_from.contains(&s.me))).count();
     Json(json!({
-        "token": token, "nodes": nodes,
-        "join": join.map(|j| json!({"primary": j.primary, "name": j.name, "synced": st.cluster.synced, "error": st.cluster.error, "probes": probes})),
+        "token": token, "nodes": nodes, "standins": st.cluster.allowed,
+        "join": join.map(|j| json!({"primary": j.primary, "name": j.name, "synced": st.cluster.synced, "error": st.cluster.error, "probes": probes, "takeover": j.takeover, "address": j.address, "standin": st.cluster.standin.as_ref().map(StandIn::status)})),
     }))
 }
 
@@ -280,6 +385,17 @@ async fn join(_: Person, State(app): State<Arc<App>>, Json(mut j): Json<Join>) -
             return Err(ApiError::bad_request("the token is required"));
         }
     }
+    if app.lock().cluster.standin.is_some() {
+        if !j.primary.is_empty() {
+            return Err(ApiError::bad_request("leave the cluster first"));
+        }
+        // First, so that the next call finds no primary to copy again.
+        app.core.pb.set_setting("cluster_join", &json!(j)).await?;
+        standin::leave(&app).await?;
+    }
+    if j.takeover && !j.primary.is_empty() {
+        standin::prepare(&app, &mut j).await?;
+    }
     app.core.pb.set_setting("cluster_join", &json!(j)).await?;
     app.lock().cluster.error.clear();
     Ok(Json(Value::Null))
@@ -288,6 +404,7 @@ async fn join(_: Person, State(app): State<Arc<App>>, Json(mut j): Json<Join>) -
 /// A node taken out of the cluster: its alert closes without a notice.
 async fn forget(_: Person, State(app): State<Arc<App>>, Path(name): Path<String>) -> ApiResult<Json<Value>> {
     app.lock().cluster.nodes.remove(&name);
+    remember(&app).await?;
     let key = format!("cluster:{name}");
     app.close_quietly(|k| k == key).await?;
     Ok(Json(Value::Null))
@@ -307,7 +424,36 @@ mod tests {
     use super::*;
 
     fn node(last_seen: i64, up: bool) -> Node {
-        Node { last_seen, version: String::new(), results: HashMap::from([("p1".into(), Seen { up, ..Seen::default() })]) }
+        Node { last_seen, results: HashMap::from([("p1".into(), Seen { up, ..Seen::default() })]), ..Node::default() }
+    }
+
+    #[test]
+    fn hosts_of_a_site_that_comes_back_get_time_to_report() {
+        let mut c = Cluster::default();
+        c.nodes.insert("home".into(), Node { back_at: 10_000, ..node(10_000, true) });
+        assert!(c.explains(&["home".into()], 10_000 + BACK_S - 1) && !c.explains(&["home".into()], 10_000 + BACK_S));
+    }
+
+    #[test]
+    fn a_stand_in_alerts_on_what_it_saw_working_and_any_other_monitor_on_all() {
+        let mut c = Cluster::default();
+        assert!(c.vouches(0) && !c.passive() && c.me() == HERE);
+        c.standin = Some(StandIn { me: "home".into(), ..StandIn::default() });
+        assert!(c.passive() && c.me() == "home" && c.standing_in().is_none());
+        c.standin = Some(StandIn { me: "home".into(), active_since: Some(1000), ..StandIn::default() });
+        assert!(!c.passive() && !c.vouches(999) && c.vouches(1000));
+    }
+
+    #[test]
+    fn agents_hear_of_stand_ins_from_the_primary_alone_once_allowed() {
+        let mut c = Cluster::default();
+        c.nodes.insert("home".into(), Node { address: "http://192.168.1.10:8081".into(), ..Node::default() });
+        c.nodes.insert("office".into(), Node::default());
+        assert_eq!(c.backups(), Some(vec![]), "not allowed: agents forget those they had");
+        c.allowed = true;
+        assert_eq!(c.backups(), Some(vec!["http://192.168.1.10:8081".to_string()]));
+        c.standin = Some(StandIn::default());
+        assert_eq!(c.backups(), None);
     }
 
     #[test]

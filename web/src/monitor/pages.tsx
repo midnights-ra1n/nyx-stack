@@ -585,7 +585,7 @@ export function Alerts() {
     <tr key={a.id}>
       <Td>{tn(a.message)}</Td>
       <Td className="text-fg2">{a.host || "—"}</Td>
-      <Td className="text-fg2">{fmt.ago(resolved ? a.resolved_at : a.created)}</Td>
+      <Td className="text-fg2">{fmt.ago(resolved ? a.resolved_at : a.started_at || a.created)}</Td>
       <StateCell level={resolved ? "ok" : a.severity} label={resolved ? "Resolved" : undefined} />
     </tr>
   )

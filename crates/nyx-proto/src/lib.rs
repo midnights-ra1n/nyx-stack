@@ -671,6 +671,10 @@ pub struct Reply {
     /// Someone is watching this host: send logs to `/agent/v1/logs` until told to stop.
     #[serde(default)]
     pub live_logs: bool,
+    /// Addresses of the monitors that stand in for this one, which the agent keeps for when it
+    /// is out of reach. Absent from the answers of a stand-in, which says nothing of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backups: Option<Vec<String>>,
 }
 
 /// Body of `/agent/v1/logs`. Same line format as [`Report::logs`].

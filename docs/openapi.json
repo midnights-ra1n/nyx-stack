@@ -3322,7 +3322,7 @@
           "Monitor"
         ],
         "summary": "Cluster",
-        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, up, down), and join, this monitor's own primary. PUT {\"primary\", \"token\", \"name\"} joins one, {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
+        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, address, up, down), whether they may stand in (standins), and join, this monitor's own primary, with the state of its copy in standin. PUT {\"primary\", \"token\", \"name\"} joins one, with \"takeover\": true and address as a stand-in; {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
         "security": [
           {
             "session": []
@@ -3348,7 +3348,7 @@
           "Monitor"
         ],
         "summary": "Cluster",
-        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, up, down), and join, this monitor's own primary. PUT {\"primary\", \"token\", \"name\"} joins one, {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
+        "description": "Cluster: whether a node token exists, the nodes that called (name, last_seen, online, version, address, up, down), whether they may stand in (standins), and join, this monitor's own primary, with the state of its copy in standin. PUT {\"primary\", \"token\", \"name\"} joins one, with \"takeover\": true and address as a stand-in; {\"primary\": \"\"} leaves\n\nAccess: Session, Browser to change.",
         "security": [
           {
             "session": []
@@ -3376,6 +3376,89 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/cluster/standins": {
+      "put": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "{\"allow\": true} lets nodes copy this monitor, secrets included, and tells agents their addresses",
+        "description": "{\"allow\": true} lets nodes copy this monitor, secrets included, and tells agents their addresses\n\nAccess: Browser.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/cluster/copy": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "For a stand-in",
+        "description": "For a stand-in: {} answers the configuration, with secrets in clear; {\"coll\", \"after\", \"page\"} the rows of a history collection after a date\n\nAccess: Node token.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/cluster/back": {
+      "post": {
+        "tags": [
+          "Monitor"
+        ],
+        "summary": "For a stand-in",
+        "description": "For a stand-in: {\"coll\", \"rows\"}, what it recorded in place of this monitor\n\nAccess: Node token.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }
@@ -3455,8 +3538,8 @@
         "tags": [
           "Monitor"
         ],
-        "summary": "A node's {\"name\", \"version\", \"results\": {probe id",
-        "description": "A node's {\"name\", \"version\", \"results\": {probe id: {\"up\", \"latency_ms\", \"message\"}}}; answers {\"probes\": [...]}, the probes it is to run\n\nAccess: Node token.",
+        "summary": "A node's {\"name\", \"version\", \"address\", \"results\": {probe id",
+        "description": "A node's {\"name\", \"version\", \"address\", \"results\": {probe id: {\"up\", \"latency_ms\", \"message\"}}}; answers {\"probes\": [...], \"standins\"}, the probes it is to run and whether it may stand in\n\nAccess: Node token.",
         "requestBody": {
           "required": false,
           "content": {
