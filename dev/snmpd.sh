@@ -25,7 +25,7 @@ trap 'kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true; rm -rf "$dir
 sleep 2
 kill -0 $pid 2>/dev/null || { cat "$dir/log"; exit 1; }
 code=0
-"$@" > "$dir/out" 2>&1 || code=$?
+CARGO_TERM_COLOR=never "$@" > "$dir/out" 2>&1 || code=$?
 cat "$dir/out"
 if [ $code != 0 ]; then
   cat "$dir/log"
