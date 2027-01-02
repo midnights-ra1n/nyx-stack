@@ -6,7 +6,7 @@
 import { type Bytes, seal } from "../ui/envelope"
 
 export interface Credentials { user: string; password: string }
-/** `key`: the one trusted for this host. `offered`: the one its agent gives, when it is another. */
+/** `key`: the one a person trusted for this host, empty before. `offered`: the one its agent gives, when it is another. */
 export interface Sudo { asks: string[]; key: string; offered: string | null }
 
 const INFO = "nyx sudo v1"

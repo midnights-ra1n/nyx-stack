@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Button, Check, Copy, ErrorNote, Input, Modal, Mono } from "../ui/components"
 import { t } from "../ui/i18n"
-import { api } from "../ui/lib"
+import { api, AUTH_LOST } from "../ui/lib"
 import { asksFor, type Body, type Credentials, fingerprint, sealFor, type Sudo, type SudoHost, wireAction } from "./sudo"
 
 type Target = SudoHost & { sudo: Sudo }
@@ -10,7 +10,12 @@ interface Asked { hosts: Target[]; action: string; done: (who: Credentials | nul
 
 /** Memory of this page only, so that one password serves for a few clicks in a row. */
 const KEEP_MS = 15 * 60_000
-const kept = new Map<string, Credentials>()
+const kept = new Map<string, Credentials & { until: number }>()
+/** Checked when used too: a computer that slept wakes up with its timers late. */
+const remembered = (host: string) => {
+  const k = kept.get(host)
+  return k && k.until > Date.now() ? { user: k.user, password: k.password } : undefined
+}
 let show: ((a: Asked) => void) | null = null
 
 const LABELS: Record<string, string> = {
@@ -20,7 +25,7 @@ const LABELS: Record<string, string> = {
 
 /** The boxes for the hosts that ask for one, by host. Throws when the person gives up. */
 async function boxes(hosts: Target[], action: object, name: string): Promise<Record<string, string>> {
-  const who = new Map(hosts.map((h) => [h, h.sudo.offered ? undefined : kept.get(h.id)]))
+  const who = new Map(hosts.map((h) => [h, h.sudo.offered ? undefined : remembered(h.id)]))
   const missing = hosts.filter((h) => !who.get(h))
   if (missing.length) {
     const typed = await new Promise<Credentials | null>((done) => show!({ hosts: missing, action: name, done }))
@@ -74,13 +79,16 @@ export function SudoFacts({ sudo }: { sudo: Sudo }) {
   return (
     <div className="flex flex-col gap-1 text-[13px]">
       <p className="text-fg2">{t("Runs without rights on this host. A sudo password is asked for:")} {sudo.asks.map((a) => t(LABELS[a] ?? a)).join(", ") || t("nothing")}</p>
-      <p className="text-fg3">{t("Key of this host:")} <Fingerprint of={sudo.key} /></p>
-      {sudo.offered && <p className="text-warn">{t("Its agent gives another key than the one trusted here. You can compare them when a password is asked.")}</p>}
+      <p className="text-fg3">{t("Key of this host:")} <Fingerprint of={sudo.key || sudo.offered!} />{!sudo.key && ` · ${t("not compared yet")}`}</p>
+      {sudo.key && sudo.offered && <p className="text-warn">{t("Its agent gives another key than the one trusted here. You can compare them when a password is asked.")}</p>}
     </div>
   )
 }
 
-/** Another key is a new install, or an agent someone broke into that wants the password. */
+/**
+ * A key to compare before any password is typed: the first one of a host, or another one. Either is
+ * a new install, or an agent someone broke into that wants the password.
+ */
 function NewKey({ h, onTrust }: { h: Target; onTrust: () => void }) {
   const [error, setError] = useState("")
   const trust = async () => {
@@ -88,12 +96,14 @@ function NewKey({ h, onTrust }: { h: Target; onTrust: () => void }) {
   }
   return (
     <div role="alert" className="flex flex-col gap-2 rounded-box bg-warn-soft px-4 py-3 text-[13px]">
-      <p className="text-warn">{t("The key of {name} changed. That is expected if its agent was installed again. If not, someone may be after your password: do not go on.", { name: h.name })}</p>
-      <p>{t("Trusted until now:")} <Fingerprint of={h.sudo.key} /></p>
+      {h.sudo.key ? <>
+        <p className="text-warn">{t("The key of {name} changed. That is expected if its agent was installed again. If not, someone may be after your password: do not go on.", { name: h.name })}</p>
+        <p>{t("Trusted until now:")} <Fingerprint of={h.sudo.key} /></p>
+      </> : <p className="text-warn">{t("First password for {name}. Compare its key once, so that only this host can read what you type. If you do not know this host, do not go on.", { name: h.name })}</p>}
       <p>{t("Given now:")} <Fingerprint of={h.sudo.offered!} /></p>
       <p className="text-fg2">{t("Compare with what this prints on the host:")} <Mono>sudo nyx-agent sudo-key</Mono></p>
       <ErrorNote>{error}</ErrorNote>
-      <div><Button variant="danger" onClick={trust}>{t("Trust the new key")}</Button></div>
+      <div><Button variant={h.sudo.key ? "danger" : "primary"} onClick={trust}>{t(h.sudo.key ? "Trust the new key" : "It is the same: trust it")}</Button></div>
     </div>
   )
 }
@@ -102,7 +112,13 @@ function NewKey({ h, onTrust }: { h: Target; onTrust: () => void }) {
 export function SudoDialog() {
   const [a, setA] = useState<Asked | null>(null)
   const [, redraw] = useState(0)
-  useEffect(() => { show = setA; return () => { show = null } }, [])
+  useEffect(() => {
+    // The next person to sign in on this page may be another one.
+    const forget = () => kept.clear()
+    show = setA
+    addEventListener(AUTH_LOST, forget)
+    return () => { show = null; removeEventListener(AUTH_LOST, forget) }
+  }, [])
   if (!a) return null
   const end = (who: Credentials | null) => { a.done(who); setA(null) }
   const names = a.hosts.map((h) => h.name).join(", ")
@@ -112,8 +128,9 @@ export function SudoDialog() {
     const f = new FormData(e.currentTarget)
     const who = { user: String(f.get("user")).trim(), password: String(f.get("password")) }
     for (const h of f.get("keep") ? a.hosts : []) {
-      kept.set(h.id, who)
-      setTimeout(() => { if (kept.get(h.id) === who) kept.delete(h.id) }, KEEP_MS)
+      const k = { ...who, until: Date.now() + KEEP_MS }
+      kept.set(h.id, k)
+      setTimeout(() => { if (kept.get(h.id) === k) kept.delete(h.id) }, KEEP_MS)
     }
     end(who)
   }

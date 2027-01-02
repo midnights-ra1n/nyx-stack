@@ -6,12 +6,13 @@ use crate::{
 };
 use axum::{
     extract::{Path, Query, State},
+    http::StatusCode,
     routing::{get, post},
     Extension, Json, Router,
 };
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use nyx_proto::{Action, Command, HostKind};
-use nyx_srv::{audit::Trail, auth::{Person, Session}, pb_date, pb_quote, ApiError, ApiResult};
+use nyx_srv::{audit::Trail, auth::{Person, Session, Via}, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -287,7 +288,7 @@ struct HostPatch {
 /// Renames a host, sets its tags and what it alerts on, keeps it out of alerts and
 /// notifications or out of the MCP server's answers. Muted, its open alerts close quietly;
 /// unmuted, it alerts again from its next report.
-async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Json(b): Json<HostPatch>) -> ApiResult<Json<Value>> {
+async fn patch_host(session: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Extension(trail): Extension<Trail>, Json(b): Json<HostPatch>) -> ApiResult<Json<Value>> {
     let tags = b.tags.as_ref().map(|t| crate::state::parse_tags(t.iter().map(String::as_str)));
     let alerting = b.alerting.map(|a| a.clean().map_err(ApiError::bad_request)).transpose()?;
     let name = b.name.as_deref().map(str::trim);
@@ -351,10 +352,15 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
             rec.insert("oci_digest".into(), "".into());
         }
         if let Some(k) = b.sudo_key {
+            // A person compares it, and a script that holds a token cannot.
+            if session.1 == Via::Token {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "an API token cannot trust a key: compare it in the web interface"));
+            }
             // It may have changed again since the person looked.
             if h.live.as_ref().and_then(|l| l.sudo.as_ref()).is_none_or(|s| s.key != k) {
                 return Err(ApiError::bad_request("the host gives another key now: compare it again"));
             }
+            trail.note(&h.name, "sudo key trusted");
             rec.insert("sudo_key".into(), k.clone().into());
             h.sudo_key = k;
         }

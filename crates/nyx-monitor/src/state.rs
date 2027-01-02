@@ -722,8 +722,9 @@ pub struct Host {
     /// OCI application container: the image it follows, and its digest when Nyx last made it from it.
     pub oci_image: String,
     pub oci_digest: String,
-    /// The key passwords are sealed with for this host: the first one it gave, until someone
-    /// trusts another. An agent someone broke into could otherwise give its own.
+    /// The key passwords are sealed with for this host, once a person trusted it: empty before. Not
+    /// the first one it gives, as an agent someone broke into can make the monitor add a host, as
+    /// for a container, and speak for it.
     pub sudo_key: String,
 }
 
@@ -1647,11 +1648,7 @@ impl State {
         if let Some(g) = r.gpus.take() { live.gpus = g; }
         if let Some(z) = r.zfs.take() { live.zfs = Some(z); }
         if let Some(t) = r.truenas.take() { live.truenas = Some(t); }
-        let met = r.sudo.is_some() && h.sudo_key.is_empty();
-        if let Some(s) = r.sudo.take() {
-            if met { h.sudo_key = s.key.clone(); }
-            live.sudo = Some(s);
-        }
+        if let Some(s) = r.sudo.take() { live.sudo = Some(s); }
         if let Some(mut g) = r.guests.take() {
             if !r.ct_autoinstall { g.retain(|g| g.kind != "lxc"); } // Older agents always list them.
             live.guests = g;
@@ -1690,7 +1687,7 @@ impl State {
         h.acc.add(&point);
 
         let kind = r.kind.as_str();
-        let dirty = met || h.hostname != r.hostname || h.ip != r.ip || h.os != r.os || h.kernel != r.kernel || h.arch != r.arch
+        let dirty = h.hostname != r.hostname || h.ip != r.ip || h.os != r.os || h.kernel != r.kernel || h.arch != r.arch
             || h.agent_version != r.agent_version || h.kind != kind || h.ct_autoinstall != r.ct_autoinstall;
         (h.hostname, h.ip, h.os, h.kernel, h.arch, h.agent_version) = (r.hostname.clone(), r.ip.clone(), r.os.clone(), r.kernel.clone(), r.arch.clone(), r.agent_version.clone());
         h.kind = kind.to_string();
@@ -1701,7 +1698,7 @@ impl State {
         live.remember(&h.alerting.thresholds(&self.thresholds), now);
         let patch = dirty.then(|| {
             json!({"hostname": h.hostname, "ip": h.ip, "os": h.os, "kernel": h.kernel, "arch": h.arch,
-                "agent_version": h.agent_version, "kind": h.kind, "ct_autoinstall": h.ct_autoinstall, "sudo_key": h.sudo_key})
+                "agent_version": h.agent_version, "kind": h.kind, "ct_autoinstall": h.ct_autoinstall})
         });
         Some(Applied { patch, first, new_updates })
     }
@@ -1978,10 +1975,11 @@ mod tests {
     }
 
     #[test]
-    fn the_first_key_of_a_host_stays_until_someone_trusts_another() {
+    fn a_report_never_makes_a_key_trusted() {
         let mut st = state();
         let first = st.apply("h1", asking("1.0.0"), 1000).unwrap();
-        assert_eq!((st.hosts["h1"].sudo_key.as_str(), &first.patch.unwrap()["sudo_key"]), ("04aa", &json!("04aa")));
+        assert!(st.hosts["h1"].sudo_key.is_empty() && first.patch.unwrap().get("sudo_key").is_none(), "nobody compared it yet");
+        st.hosts.get_mut("h1").unwrap().sudo_key = "04aa".into();
         let other = Report { sudo: Some(nyx_proto::Sudo { key: "04bb".into(), asks: vec![] }), ..asking("1.0.0") };
         st.apply("h1", other, 1001);
         assert_eq!(st.hosts["h1"].sudo_key, "04aa");

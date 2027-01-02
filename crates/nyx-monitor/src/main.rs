@@ -42,7 +42,7 @@ use std::{sync::Arc, time::Duration};
 struct Ui;
 
 const COLLECTIONS: &[crud::Spec] = &[
-    crud::Spec { name: "hosts", hidden: &["key", "token"], history: false },
+    crud::Spec { name: "hosts", hidden: &["key", "token", "sudo_key"], history: false },
     crud::Spec { name: "alerts", hidden: &[], history: false },
     crud::Spec { name: "probes", hidden: &[], history: false },
     crud::Spec { name: "probe_categories", hidden: &[], history: false },

@@ -589,7 +589,12 @@ final class NyxStore {
     func updateHost(_ host: Host) async {
         if isDemo { return }
         guard let api else { return }
-        _ = try? await api.send("/api/hosts/\(host.id)/command", method: "POST", json: ["action": "update_system"])
+        // A host may ask for a sudo password, which only the web interface seals: the server says so.
+        do {
+            _ = try await api.send("/api/hosts/\(host.id)/command", method: "POST", json: ["action": "update_system"])
+        } catch {
+            errorMessage = error.localizedDescription
+        }
         await fetchHost(host.id)
     }
 

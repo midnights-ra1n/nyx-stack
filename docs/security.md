@@ -34,24 +34,29 @@ What changes the system ([the list](agent.md#rights-on-the-host)) goes through a
 3. The monitor keeps the box in memory until the next report, and only for a host that is online. It
    is in no database, log or backup, and the audit log only tells the action.
 4. The helper opens it and runs the action found **inside**, so changing what comes along changes
-   nothing. A box serves once, within 15 minutes, and not after a restart of the helper.
+   nothing. A box serves once, within 15 minutes.
 5. `su`, started without rights, has the host's PAM check the password. Then sudo itself says whether
-   that person may run the agent as root. After five wrong passwords nobody passes for 15 minutes.
+   that person may run the agent as root. After five wrong passwords nobody passes for 15 minutes,
+   even if the helper starts again.
 
 | If someone takes over | They get | They do not get |
 | --- | --- | --- |
-| `nyx-agent` on a host | What the agent reads there, logs included. Docker containers started and stopped, the host shut down, false reports for that host | Root, the sudo passwords, the other hosts |
+| `nyx-agent` on a host | What the agent reads there, logs included. Docker containers started and stopped, the host shut down, false reports for that host and for containers it says it has, its LXC containers moved to agents it can speak for, the gate closed to everyone for 15 minutes | Root, the sudo passwords, the other hosts |
 | The monitor | The same on every host, and a page to lie with | Root, as long as nobody types a password in that page |
 | The network between them | Nothing with HTTPS | |
 
-**The key of a host is remembered.** The monitor keeps the first one, and passwords are sealed with
-it even if the agent then gives another: a broken agent cannot have them sent to itself. The
-interface shows both and asks. After a new install that is expected: compare with
-`sudo nyx-agent sudo-key` on the host, then **Trust the new key**.
+**You compare the key of a host once.** The first time a password is asked for it, the interface shows
+the key its agent gives. Compare it with `sudo nyx-agent sudo-key` on the host, then **It is the same:
+trust it**. No password can be typed before, and an API token cannot do it. If the agent gives another
+key later, the interface shows both and asks again, which is expected after a new install only.
+
+A host you do not know in that dialog is not one to trust: an agent someone broke into can say it has
+a container, which the monitor then adds.
 
 Limits to know:
 
-- The first key is taken on trust. To be sure, compare it once: it is in the **Agent** panel.
+- After someone broke into an agent, delete the host and add it again once the machine is clean: they
+  have the key it signs its reports with, and may have named a stand-in monitor of their own.
 - The Docker socket is only ever reached by the helper, which passes on a few requests. Someone in
   the `docker` group is root; `nyx-agent` is not in it.
 - `nyx-agent allow` removes the password for an action: whoever takes over the agent or the monitor
