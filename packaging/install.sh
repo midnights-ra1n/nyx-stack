@@ -75,67 +75,6 @@ install -m 0755 "$TMP" "$BIN_PATH"
 
 "$BIN_PATH" configure --url "$URL" --token "$TOKEN" --key "$KEY" --kind "$KIND" $CT ${DNS:+--dns "$DNS"} ${RELAY:+--relay-key "$RELAY"} ${CONFIG:+--config "$CONFIG"}
 
-if [ -n "$TRUENAS" ]; then
-  # Run at each boot by TrueNAS: an upgrade brings a new system without the service.
-  cat > "$DIR/start.sh" <<START
-#!/bin/sh
-mkdir -p /etc/nyx
-ln -sf "$CONFIG" /etc/nyx/agent.conf
-cat > /etc/systemd/system/nyx-agent.service <<'UNIT'
-[Unit]
-Description=Nyx host agent
-After=network-online.target middlewared.service
-Wants=network-online.target
-
-[Service]
-ExecStart=$BIN_PATH run --config $CONFIG
-Restart=always
-RestartSec=10
-RuntimeDirectory=nyx-agent
-Nice=10
-IOSchedulingClass=idle
-CPUWeight=20
-KillMode=process
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-systemctl daemon-reload
-systemctl enable nyx-agent
-systemctl restart nyx-agent
-START
-  chmod 0755 "$DIR/start.sh"
-  if [ "$(midclt call initshutdownscript.query '[["comment", "=", "Nyx agent"]]')" = "[]" ]; then
-    midclt call initshutdownscript.create "{\"type\": \"SCRIPT\", \"script\": \"$DIR/start.sh\", \"when\": \"POSTINIT\", \"enabled\": true, \"comment\": \"Nyx agent\"}" >/dev/null
-  fi
-  "$DIR/start.sh"
-  echo "nyx-agent installed on TrueNAS in $DIR ($KIND), reporting to $URL"
-  exit 0
-fi
-
-cat > /etc/systemd/system/nyx-agent.service <<'UNIT'
-[Unit]
-Description=Nyx host agent
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart=/usr/local/bin/nyx-agent run
-Restart=always
-RestartSec=10
-RuntimeDirectory=nyx-agent
-# Yield to real work on the host.
-Nice=10
-IOSchedulingClass=idle
-CPUWeight=20
-# A system upgrade started by the agent must survive the agent restarting.
-KillMode=process
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-
-systemctl daemon-reload
-systemctl enable --now nyx-agent
-systemctl restart nyx-agent
+# Its own user, its two services, and on TrueNAS the script that puts them back after an upgrade.
+"$BIN_PATH" setup ${CONFIG:+--config "$CONFIG"}
 echo "nyx-agent installed ($KIND), reporting to $URL"

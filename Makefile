@@ -12,7 +12,7 @@ LICENSE ?= GPL-3.0-or-later
 RPMARCH = $(if $(filter arm64,$(ARCH)),aarch64,x86_64)
 NFPM := go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 
-.PHONY: test web desktop-ui bins agent server notifier pocketbase packages clean
+.PHONY: test web desktop-ui bins agent agents server notifier pocketbase packages clean
 test:
 	cargo test --workspace
 	cd agent && go vet ./... && go test ./...
@@ -39,10 +39,19 @@ bins:
 	mkdir -p dist/linux-$(ARCH)
 	cp target/release/nyx-monitor target/release/nyx-manager target/release/nyx-db target/release/nyx-mcp dist/linux-$(ARCH)/
 
-# `agent/install.sh` is a copy, as Go embeds nothing from outside its module. A test compares them.
+# `agent/install.sh` and `agent/units` are copies, as Go embeds nothing from outside its module. A test compares them.
 agent:
 	cp packaging/install.sh agent/install.sh
+	cp packaging/systemd/nyx-agent.service packaging/systemd/nyx-agent-helper.service agent/units/
 	cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -ldflags '-s -w -X main.version=$(VERSION)' -o ../dist/linux-$(ARCH)/nyx-agent .
+
+# What the monitor hands out. The release workflow signs SHA256SUMS: without it, the agents of
+# hosts refuse the update unless root allowed it there (`nyx-agent allow unsigned_agent`).
+agents:
+	mkdir -p dist/agents
+	cp dist/linux-amd64/nyx-agent dist/agents/nyx-agent-linux-x86_64
+	cp dist/linux-arm64/nyx-agent dist/agents/nyx-agent-linux-aarch64
+	cd dist/agents && sha256sum nyx-agent-linux-* > SHA256SUMS
 
 # The server in Go, not shipped yet: docs/development.md. Go embeds nothing from outside its
 # module, hence the copies; a test compares the migrations. Run `make web` first.
@@ -62,7 +71,7 @@ pocketbase:
 	cd dist/pb && curl -fsSLO $(PB_DOWNLOAD)/pocketbase_$(PB_VERSION)_linux_$(ARCH).zip \
 	  && echo "$(PB_SHA256_$(ARCH))  pocketbase_$(PB_VERSION)_linux_$(ARCH).zip" | sha256sum -c - && unzip -o -q pocketbase_$(PB_VERSION)_linux_$(ARCH).zip pocketbase -d $(ARCH)
 
-packages:
+packages: agents
 	mkdir -p dist/packages
 	for p in server agent; do \
 	  sed 's/$${ARCH}/$(ARCH)/g; s/$${LICENSE}/$(LICENSE)/g' packaging/nfpm/$$p.yaml > dist/nfpm-$$p.yaml; \

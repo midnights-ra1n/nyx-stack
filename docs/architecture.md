@@ -21,7 +21,7 @@
 | Path | Language | Role |
 | --- | --- | --- |
 | `crates/nyx-proto` | Rust | Types and signatures of the agent protocol, the monitor's side |
-| `agent` | Go | Host agent, with the same types in `proto.go` |
+| `agent` | Go | Host agent, with the same types in `proto.go`. One program, two processes: `main.go` for the unprivileged one, `helper.go` and `gate.go` for the one that is root. See [Security](security.md#the-agent-on-its-host) |
 | `crates/nyx-srv` | Rust | Shared server code: auth, CRUD, notifications, MCP, updates, database choice |
 | `crates/nyx-db` | Rust | PocketBase embedding, and the optional shared database program |
 | `crates/nyx-monitor` | Rust | Monitoring server |

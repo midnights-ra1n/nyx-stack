@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"net"
 	"net/netip"
 	"os"
@@ -257,15 +258,18 @@ func mounts(text string) []mount {
 	return out
 }
 
-func disks() []Disk {
-	out := []Disk{}
+// disks also tells whether some were out of reach, mounted under a folder this user may not enter.
+func disks() (out []Disk, hidden bool) {
+	out = []Disk{}
 	for _, m := range mounts(readFile("/proc/mounts")) {
-		if d, ok := statfs(m.path); ok && d.Total > 0 {
+		d, err := statfs(m.path)
+		hidden = hidden || os.IsPermission(err)
+		if err == nil && d.Total > 0 {
 			d.Mount, d.Fs, d.Device = m.path, m.fs, m.device
 			out = append(out, d)
 		}
 	}
-	return out
+	return out, hidden
 }
 
 // dfSpace counts like `df`: the blocks reserved for root are neither used nor usable, so an
@@ -347,6 +351,35 @@ func temperatures(sys string) (hottest *float32, all []Sensor) {
 		read(zones, func(f string) string { return readFile(filepath.Dir(f) + "/type") })
 	}
 	return hottest, all
+}
+
+// --- fans ---
+
+// fans reads the speed of each, 0 for one that stands still. From Beszel's agent (agent/fans.go,
+// MIT, see THIRD-PARTY.md), which also found that some drivers, such as applesmc, keep them one
+// folder deeper.
+func fans(sys string) (out []Fan) {
+	chips, _ := filepath.Glob(sys + "/class/hwmon/hwmon*")
+	for _, chip := range chips {
+		// Reading the fan of a sleeping graphics card would wake it, and can hang until it has.
+		if readFile(chip+"/device/power/runtime_status") == "suspended" {
+			continue
+		}
+		dir := chip
+		files, _ := filepath.Glob(dir + "/fan*_input")
+		if len(files) == 0 {
+			dir = chip + "/device"
+			files, _ = filepath.Glob(dir + "/fan*_input")
+		}
+		name := cmp.Or(readFile(dir+"/name"), readFile(chip+"/name"), filepath.Base(chip))
+		for _, f := range files {
+			base := strings.TrimSuffix(f, "_input")
+			if rpm, ok := readNumber(f); ok && len(out) < maxSensors {
+				out = append(out, Fan{name + " " + cmp.Or(readFile(base+"_label"), filepath.Base(base)), uint32(min(rpm, 1<<20))})
+			}
+		}
+	}
+	return out
 }
 
 // --- processor and connections ---

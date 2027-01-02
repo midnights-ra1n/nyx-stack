@@ -25,12 +25,13 @@ const (
 )
 
 type collector struct {
+	root     *root
 	cpuModel string
 	results  []CommandResult
 	progress *Progress
 	logs     []string
 
-	slow, rare, smartEvery, guestsEvery, firewallEvery, reposEvery, servicesEvery, ctIPsEvery every
+	slow, rare, smartEvery, guestsEvery, firewallEvery, reposEvery, servicesEvery every
 
 	// What the machine is, empty where it cannot say.
 	detected string
@@ -46,11 +47,8 @@ type collector struct {
 	cpu    cpuTimes
 	cgroup uint64 // us, in a container
 
-	docker   docker
 	services services
-	guestsAt time.Time
-	// Addresses of containers on DHCP, asked for now and then.
-	ctIPs map[uint32]string
+	intel    intelCards
 
 	// Slow data as last sent; nil means "must be sent again".
 	sent         Report
@@ -58,11 +56,12 @@ type collector struct {
 	updatesDirty bool
 }
 
-func newCollector() *collector {
+func newCollector(root *root) *collector {
 	c := &collector{
+		root:     root,
 		cpuModel: cpuModel(readFile("/proc/cpuinfo"), readFile("/proc/device-tree/model")),
 		slow:     every{period: slowPeriod}, rare: every{period: rarePeriod}, smartEvery: every{period: smartPeriod}, guestsEvery: every{period: rarePeriod},
-		firewallEvery: every{period: rarePeriod}, reposEvery: every{period: rarePeriod}, servicesEvery: every{period: rarePeriod}, ctIPsEvery: every{period: rarePeriod},
+		firewallEvery: every{period: rarePeriod}, reposEvery: every{period: rarePeriod}, servicesEvery: every{period: rarePeriod},
 		detected: detectKind(), truenas: truenasVersion(), services: newServices(),
 	}
 	if onHaos() {
@@ -75,7 +74,27 @@ func (c *collector) containers(memTotal uint64) []Container {
 	if c.haos != nil {
 		return c.haos.containers()
 	}
-	return c.docker.containers(memTotal)
+	return scan[[]Container](c.root, "containers", memTotal)
+}
+
+// allDisks asks the helper only where some are out of this user's reach.
+func (c *collector) allDisks() []Disk {
+	l, hidden := disks()
+	if hidden {
+		if all := scan[[]Disk](c.root, "disks", 0); all != nil {
+			return all
+		}
+	}
+	return l
+}
+
+// readServices asks systemd, which answers anyone through D-Bus. A minimal system has no D-Bus:
+// only root can then reach systemd.
+func (c *collector) readServices() []Service {
+	if l := c.services.read(bootTime()); l != nil || !exists("/run/systemd/system") {
+		return l
+	}
+	return scan[[]Service](c.root, "services", 0)
 }
 
 func (c *collector) setUpdates(l []PackageUpdate) { c.updates, c.updatesDirty = l, true }
@@ -94,7 +113,7 @@ func (c *collector) restore(r *Report) {
 	c.logs = append(r.Logs, c.logs...)
 	c.logs = c.logs[max(len(c.logs)-maxLogBacklog, 0):]
 	c.results = append(r.Results, c.results...)
-	if r.Containers != nil || r.Services != nil || r.Guests != nil || r.Smart != nil || r.Updates != nil || r.Firewall != nil || r.Repos != nil || r.Pools != nil || r.Ups != nil || r.Gpus != nil || r.Zfs != nil || r.TrueNas != nil {
+	if r.Containers != nil || r.Services != nil || r.Guests != nil || r.Smart != nil || r.Updates != nil || r.Firewall != nil || r.Repos != nil || r.Pools != nil || r.Ups != nil || r.Gpus != nil || r.Zfs != nil || r.TrueNas != nil || r.Sudo != nil {
 		c.resync()
 	}
 }
@@ -122,7 +141,7 @@ func (c *collector) report(cfg *Config) *Report {
 		AgentVersion: version, Hostname: hostname(), OS: osName(readFile("/etc/os-release")), Kernel: readFile("/proc/sys/kernel/osrelease"), Arch: arch(),
 		IP: net.ip, Kind: kind, CtAutoinstall: cfg.ctAutoinstall, DNS: cfg.dnsNames(), UptimeS: uptime(),
 		MemUsed: sub(mem.used, arcShrinkable(readFile("/proc/spl/kstat/zfs/arcstats"))), MemTotal: mem.total, SwapUsed: mem.swapUsed, SwapTotal: mem.swapTotal,
-		NetRxBps: net.rx, NetTxBps: net.tx, Nics: net.nics, VPN: net.vpn, Disks: disks(), Load: loadAverage(), CPUs: uint32(max(cores(), 1)),
+		NetRxBps: net.rx, NetTxBps: net.tx, Nics: net.nics, VPN: net.vpn, Disks: c.allDisks(), Load: loadAverage(), CPUs: uint32(max(cores(), 1)),
 		Logs: c.logs, Results: c.results, Progress: c.progress,
 	}
 	r.CPUPct, r.IowaitPct, r.StealPct = c.cpuPct(inCt, secs)
@@ -141,6 +160,7 @@ func (c *collector) report(cfg *Config) *Report {
 	} else {
 		// A container sees the sensors and the disks of its host, which reports them itself.
 		r.TempC, r.Sensors = temperatures("/sys")
+		r.Fans = fans("/sys")
 		r.CPUModel = c.cpuModel
 		r.BatteryPct = battery("/sys/class/power_supply")
 		stats := diskstats(readFile("/proc/diskstats"))
@@ -152,13 +172,14 @@ func (c *collector) report(cfg *Config) *Report {
 
 	if c.slow.due() {
 		r.Containers = changed(&c.sent.Containers, c.containers(mem.total))
+		r.Sudo = changed(&c.sent.Sudo, scan[*SudoInfo](c.root, "sudo", 0))
 		// A state change goes out at once; CPU and memory alone every 5 minutes.
-		if l := c.services.read(bootTime()); l != nil && (c.servicesEvery.due() || !sameStates(c.sent.Services, l)) {
+		if l := c.readServices(); l != nil && (c.servicesEvery.due() || !sameStates(c.sent.Services, l)) {
 			c.sent.Services, r.Services = l, l
 		}
 		r.Ups = changed(&c.sent.Ups, upses())
 		if !inCt {
-			r.Gpus = changed(&c.sent.Gpus, gpus())
+			r.Gpus = changed(&c.sent.Gpus, c.intel.all())
 		}
 		if c.haos != nil {
 			r.Logs = append(r.Logs, c.haos.log.read(4)...)
@@ -174,25 +195,22 @@ func (c *collector) report(cfg *Config) *Report {
 		// An empty list tells the monitor when this host stopped being a Proxmox server.
 		l := []Guest{}
 		if kind == kindProxmox {
-			l = c.guests(r.Hostname)
+			l = scan[[]Guest](c.root, "guests", 0)
 		}
-		at := time.Now()
-		guestRates(l, c.sent.Guests, max(at.Sub(c.guestsAt).Seconds(), 1))
-		c.guestsAt = at
 		r.Guests = changed(&c.sent.Guests, l)
 	}
 	if hasPhysicalDisks(kind) && c.smartEvery.due() {
-		r.Smart = changed(&c.sent.Smart, scanSmart())
+		r.Smart = changed(&c.sent.Smart, scan[[]SmartDisk](c.root, "smart", 0))
 	}
 	if !inCt && c.rare.due() {
 		r.Pools = changed(&c.sent.Pools, pools())
 		r.Zfs = changed(&c.sent.Zfs, zfsStats())
 		if c.truenas != "" {
-			r.TrueNas = changed(&c.sent.TrueNas, scanTruenas(c.truenas))
+			r.TrueNas = changed(&c.sent.TrueNas, scan[*TrueNas](c.root, "truenas", 0))
 		}
 	}
 	if c.firewallEvery.due() {
-		r.Firewall = changed(&c.sent.Firewall, scanFirewall())
+		r.Firewall = changed(&c.sent.Firewall, scan[*Firewall](c.root, "firewall", 0))
 	}
 	if c.reposEvery.due() {
 		r.Repos = changed(&c.sent.Repos, scanRepos())

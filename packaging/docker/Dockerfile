@@ -25,8 +25,7 @@ FROM server AS monitor
 ARG TARGETARCH
 COPY dist/linux-${TARGETARCH}/nyx-monitor /usr/local/bin/
 COPY dist/linux-${TARGETARCH}/nyx-notify /usr/local/bin/
-COPY dist/linux-amd64/nyx-agent /usr/share/nyx/agents/nyx-agent-linux-x86_64
-COPY dist/linux-arm64/nyx-agent /usr/share/nyx/agents/nyx-agent-linux-aarch64
+COPY dist/agents/ /usr/share/nyx/agents/
 USER nyx
 EXPOSE 8081
 ENTRYPOINT ["nyx-monitor"]
@@ -51,7 +50,7 @@ ENTRYPOINT ["nyx-db"]
 FROM base AS agent-base
 RUN apk add --no-cache smartmontools
 
-# Runs as root with host namespaces: see docs/deployment.md.
+# Runs as root with host namespaces, without the split of the systemd one: see docs/deployment.md.
 FROM agent-base AS agent
 ARG TARGETARCH
 COPY dist/linux-${TARGETARCH}/nyx-agent /usr/local/bin/

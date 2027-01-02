@@ -198,6 +198,21 @@ jobs:
       - run: chmod +x dist/linux-*/* # artifacts lose the executable bit
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: stable, check-latest: true, cache: false }
+      # The root part of every agent checks this before it lets itself be replaced. It goes in the
+      # packages and the images, so it comes before the checksums of the release.
+      - name: Sign the agents
+        env:
+          KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::No RELEASE_SIGNING_KEY secret: see packaging/release-key.sh"; exit 1; }
+          make agents
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/agents.sig" dist/agents/SHA256SUMS
+          rm "$RUNNER_TEMP/key.pem"
+          sed -n 's/^var releaseKey = "\(.*\)"$/\1/p' agent/release.go | base64 -d > "$RUNNER_TEMP/pub.der"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.der" -keyform DER -signature "$RUNNER_TEMP/agents.sig" dist/agents/SHA256SUMS
+          install -m 644 "$RUNNER_TEMP/agents.sig" dist/agents/SHA256SUMS.sig
       - run: make packages ARCH=amd64 VERSION="$VERSION" && make packages ARCH=arm64 VERSION="$VERSION"
       # Monitors with beta agents on take these from the release.
       - run: |

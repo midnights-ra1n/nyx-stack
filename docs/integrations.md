@@ -229,7 +229,8 @@ Good to know:
   empty, start them by hand or with Wake-on-LAN.
 - The network between the monitor and the hosts has to be on the UPS too, and the monitor itself.
 - The agent must be version 1.5.0 or later, and run on the machine, not on Windows. It runs
-  `systemctl poweroff`, without waiting for a system update to end.
+  `systemctl poweroff`, without waiting for a system update to end, nor for a password, unless
+  someone ran `nyx-agent deny power_off` on it.
 - Leave time: Proxmox gives each guest up to 3 minutes to stop. Old batteries announce more than
   they hold, so prefer a limit that is too early.
 - Try it once for real, with a host that can stop: unplug the UPS with the charge set to 90 %.

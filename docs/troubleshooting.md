@@ -37,6 +37,23 @@ The panel and **Test the connection**, in **Settings, Integrations**, give RTE's
 - `clock skew` or 401 in the agent logs: signed requests allow five minutes of drift.
   Sync the clock with NTP.
 
+## A sudo password is refused
+
+- **"wrong user name or password, or an account that may not log in"**: try it on the host with
+  `su - NAME`. An account without a password, or whose shell is `nologin`, cannot be used.
+- **"may not use sudo for this"**: `sudo -l -U NAME` on the host tells what it may do. It must be able
+  to run `nyx-agent` as root.
+- **"the clocks of this host and of your browser differ"**: by more than 15 minutes. Check NTP on both.
+- **"not sealed for this host"** or a changed key: see [the key of a host](security.md#the-agent-on-its-host).
+- **No sudo on the host**, as on Proxmox: use `root` and its password.
+- **The dialog wants HTTPS**: open Nyx over HTTPS, or run `sudo nyx-agent allow` with the action it
+  names on the host.
+
+## The agent misses SMART, Docker or the firewall
+
+These come from its root part: `systemctl status nyx-agent-helper`. When it is missing,
+`sudo nyx-agent setup` puts both services back.
+
 ## A deleted host's agent keeps failing to report
 
 Deleting a host does not touch the machine. Remove the agent there, see

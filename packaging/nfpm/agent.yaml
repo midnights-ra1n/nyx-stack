@@ -13,7 +13,8 @@ contents:
   - { src: "THIRD-PARTY.md", dst: "/usr/share/doc/nyx-agent/THIRD-PARTY.md" }
   - { src: "licenses/UFL-1.0.txt", dst: "/usr/share/doc/nyx-agent/UFL-1.0.txt" }
   - { src: "dist/linux-${ARCH}/nyx-agent", dst: "/usr/bin/nyx-agent", file_info: { mode: 0o755 } }
-  - { src: "packaging/systemd/nyx-agent.service", dst: "/usr/lib/systemd/system/nyx-agent.service"}
+  - { src: "packaging/systemd/nyx-agent.service", dst: "/usr/lib/systemd/system/nyx-agent.service" }
+  - { src: "packaging/systemd/nyx-agent-helper.service", dst: "/usr/lib/systemd/system/nyx-agent-helper.service" }
 scripts:
   postinstall: packaging/nfpm/scripts/agent-post.sh
   preremove: packaging/nfpm/scripts/agent-pre-rm.sh

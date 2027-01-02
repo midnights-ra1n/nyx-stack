@@ -1,6 +1,6 @@
-// nyx-agent: one goroutine collects and reports, one runs slow commands. No listening socket
+// nyx-agent: one goroutine collects and reports, one runs slow commands. No listening port
 // unless metrics are asked for, and nothing written to disk in normal operation: the journald
-// cursors live in the `/run` tmpfs.
+// cursors live in the `/run` tmpfs. What needs root is asked of a second process, see helper.go.
 package main
 
 import (
@@ -17,7 +17,7 @@ import (
 var version = "dev"
 
 const (
-	usage    = "usage: nyx-agent [run] [--config PATH] | version | uninstall | set-kind vm|lxc|physical|proxmox|vps [--ct-autoinstall] | configure --url URL --token T --key K --kind vm|lxc|physical|proxmox|vps [--ct-autoinstall] [--dns IP,IP] [--relay-key HEX] [--config PATH]"
+	usage    = "usage: nyx-agent [run] [--config PATH] | version | setup | uninstall | sudo-key | allow ACTION | deny ACTION | set-kind vm|lxc|physical|proxmox|vps [--ct-autoinstall] | configure --url URL --token T --key K --kind vm|lxc|physical|proxmox|vps [--ct-autoinstall] [--dns IP,IP] [--relay-key HEX] [--config PATH]"
 	tailStep = 2 * time.Second
 )
 
@@ -54,6 +54,22 @@ func cli(args []string) error {
 		return err
 	case "uninstall":
 		return uninstall(path)
+	case "setup":
+		return setup(path, slices.Contains(args, "--moving"))
+	case "helper":
+		return serveHelper(path)
+	case "sudo-key":
+		k, err := newGate(path).describe()
+		if err == nil && k == nil {
+			err = errText("no password is ever asked here")
+		}
+		if err == nil {
+			fmt.Println(fingerprint(k.Key))
+		}
+		return err
+	case "allow", "deny":
+		// The helper reads the list for each command: nothing to restart.
+		return setFree(path, append(args, "")[1], command == "allow")
 	case "set-kind":
 		// The type from the host itself; the next report tells the monitor, which files the host there.
 		cfg, err := loadConfig(path)
@@ -87,6 +103,7 @@ func cli(args []string) error {
 
 type agent struct {
 	link *link
+	root *root
 	// Guards what follows, which the command goroutine changes between two reports.
 	mu        sync.Mutex
 	collector *collector
@@ -110,7 +127,9 @@ type job struct {
 }
 
 func run(cfg Config) error {
-	a := &agent{link: newLink(cfg.dns), collector: newCollector(), wake: make(chan struct{}, 1)}
+	setupOnce(cfg.path)
+	root := newRoot(cfg.path)
+	a := &agent{link: newLink(cfg.dns), root: root, collector: newCollector(root), wake: make(chan struct{}, 1)}
 	jobs := make(chan job, 1000)
 	go func() {
 		for j := range jobs {
@@ -199,31 +218,30 @@ func (a *agent) handle(reply Reply, cfg *Config, from Config, jobs chan<- job) {
 	// Only the monitor names its stand-ins: one that became a monitor of its own has none, and the
 	// agent would forget the way to it.
 	if reply.Backups != nil && !from.standIn {
-		cfg.learn(reply.Backups)
+		cfg.learn(reply.Backups, a.root.save)
 	}
 	for _, c := range reply.Commands {
 		act := c.Action
 		switch act.Type {
 		case "set_kind":
 			cfg.kind, cfg.ctAutoinstall = act.Kind, act.CtAutoinstall
-			err := cfg.save()
+			err := a.root.save(*cfg)
 			if err != nil {
 				err = wrap(err, "applied, not persisted")
 			}
 			a.tell((*collector).resync)
 			a.finish(c.ID, "kind set to "+act.Kind, err)
 		case "set_dns":
-			out, err := setDNS(cfg, act.Servers)
+			out, err := setDNS(cfg, act.Servers, a.root.save)
 			a.finish(c.ID, out, err)
 			if err == nil {
 				// The restart gives every connection the new servers.
 				a.tell(func(*collector) { a.restart = true })
 			}
 		case "power_off":
-			// Here too: the battery does not wait for an upgrade to end. `-i` because nothing that
-			// would hold the machine up survives the cut either.
-			_, err := sh("systemctl", "poweroff", "-i")
-			a.finish(c.ID, "shutting down", err)
+			// Here too: the battery does not wait for an upgrade to end.
+			out, err := a.root.call(request{Op: "command", Action: &act, Sudo: c.Sudo}, nil, caller{}, scanLimit, nil)
+			a.finish(c.ID, out, err)
 		default:
 			select {
 			case jobs <- job{from, c}:
@@ -235,7 +253,7 @@ func (a *agent) handle(reply Reply, cfg *Config, from Config, jobs chan<- job) {
 }
 
 // setDNS keeps the servers only if the monitor answers through them.
-func setDNS(cfg *Config, servers []string) (string, error) {
+func setDNS(cfg *Config, servers []string, save func(Config) error) (string, error) {
 	next := *cfg
 	var err error
 	if next.dns, err = parseDNS(strings.Join(servers, ",")); err != nil {
@@ -244,7 +262,7 @@ func setDNS(cfg *Config, servers []string) (string, error) {
 	if !monitorReachable(&next) {
 		return "", errText("the monitor was out of reach through these servers, nothing changed")
 	}
-	if err := next.save(); err != nil {
+	if err := save(next); err != nil {
 		return "", wrap(err, "not saved")
 	}
 	names := strings.Join(next.dnsNames(), ", ")

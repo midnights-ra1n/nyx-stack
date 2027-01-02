@@ -29,8 +29,7 @@ contents:
   - { src: "dist/linux-${ARCH}/nyx-db", dst: "/usr/bin/nyx-db", file_info: { mode: 0o755 } }
   - { src: "dist/linux-${ARCH}/nyx-notify", dst: "/usr/libexec/nyx/nyx-notify", file_info: { mode: 0o755 } }
   - { src: "packaging/update.sh", dst: "/usr/libexec/nyx/update.sh", file_info: { mode: 0o755 } }
-  - { src: "dist/linux-amd64/nyx-agent", dst: "/usr/share/nyx/agents/nyx-agent-linux-x86_64", file_info: { mode: 0o755 } }
-  - { src: "dist/linux-arm64/nyx-agent", dst: "/usr/share/nyx/agents/nyx-agent-linux-aarch64", file_info: { mode: 0o755 } }
+  - { src: "dist/agents", dst: "/usr/share/nyx/agents", type: tree }
   - { src: "packaging/systemd/nyx-monitor.service", dst: "/usr/lib/systemd/system/nyx-monitor.service" }
   - { src: "packaging/systemd/nyx-manager.service", dst: "/usr/lib/systemd/system/nyx-manager.service" }
   - { src: "packaging/systemd/nyx-db.service", dst: "/usr/lib/systemd/system/nyx-db.service" }

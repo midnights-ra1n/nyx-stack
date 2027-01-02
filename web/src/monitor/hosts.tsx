@@ -7,10 +7,11 @@ import { blinkOf, Button, Check, Copy, Empty, ErrorNote, Gauge, type Icon, Input
 import { api, fmt, type Level, type Measure, levelBg, levelOf, levelSoft, levelText, limits, useApi, useStored } from "../ui/lib"
 import { Link, navigate, PageHeader } from "../ui/shell"
 import { DiskCards, FileSystems } from "./disks"
-import { DiskIoPanel, GpuPanel, Pools, TrueNasPanel, UpsPanel, ZfsPanel } from "./hardware"
+import { DiskIoPanel, FansPanel, GpuPanel, Pools, TrueNasPanel, UpsPanel, ZfsPanel } from "./hardware"
 import { mutedText, MuteSelect } from "./mute"
 import { FirewallPanel } from "./firewall"
 import { ReposPanel } from "./repos"
+import { command, SudoFacts, updateHosts } from "./sudo-dialog"
 import { HostLogs } from "./logs"
 import { hostLevel, hostTrouble } from "./overview"
 import { VpnTable } from "./vpn"
@@ -630,7 +631,7 @@ export function Hosts() {
   const updateAll = async () => {
     if (!await ask(t("Upgrade the packages of {updatable} online hosts and bring their agents up to date? Services can restart while packages are replaced. Hosts are not rebooted.", { updatable }), { action: "Update all" })) return
     setUpdateError("")
-    try { await api("/api/hosts/update-all", { method: "POST" }); hosts.reload() } catch (e) { setUpdateError((e as Error).message) }
+    try { await updateHosts(list.filter((h) => h.status !== "off" && h.agent_version)); hosts.reload() } catch (e) { setUpdateError((e as Error).message) }
   }
   const kpi = (label: string, value: React.ReactNode, level?: Level, sub?: string) => <div className="px-5 py-3"><Stat label={label} value={value} level={level} sub={sub} /></div>
   const panels = [
@@ -830,7 +831,7 @@ function OciImage({ h, edit, reload, send }: { h: any; edit?: any; reload: () =>
 }
 
 const HOST_TABS = [
-  { id: "overview", label: "Overview", cols: [["details", "truenas", "usage", "cpu", "loadavg", "disk", "temperature", "gpuload"], ["disks", "pools", "smart", "ups", "gpus", "memory", "bandwidth", "diskio", "cpuwait", "batterycharge"]] },
+  { id: "overview", label: "Overview", cols: [["details", "truenas", "usage", "cpu", "loadavg", "disk", "temperature", "gpuload"], ["disks", "pools", "smart", "ups", "gpus", "fans", "memory", "bandwidth", "diskio", "cpuwait", "batterycharge"]] },
   { id: "storage", label: "Storage", cols: [["zfs"], ["io"]] },
   { id: "services", label: "Services", cols: [["ctcpu", "services"], ["ctmem", "containers"]] },
   { id: "logs", label: "Logs", cols: [["logs"]] },
@@ -859,7 +860,7 @@ export function HostDetail({ id }: { id: string }) {
 
   const send = async (body: any, msg: string) => {
     try {
-      const { id: queued } = await api<{ id: string }>(`/api/hosts/${id}/command`, { body })
+      const { id: queued } = await command(id, body)
       setNote(t("{msg} Queued, it reaches the agent with its next report.", { msg: t(msg) }))
       reload()
       return queued
@@ -952,6 +953,7 @@ export function HostDetail({ id }: { id: string }) {
       </Panel>
     ) },
     { id: "gpus", title: "Graphics cards", absent: !h.gpus?.length, render: (edit: any) => <GpuPanel gpus={h.gpus} edit={edit} /> },
+    { id: "fans", title: "Fans", absent: !h.fans?.length, render: (edit: any) => <FansPanel fans={h.fans} edit={edit} /> },
     { id: "containers", title: "Containers", absent: !h.containers?.length, render: (edit: any) => (
       <Panel title={t("Containers")} flush edit={edit}>
         <Table head={["Name", "Status", "State"]}>
@@ -1001,6 +1003,7 @@ export function HostDetail({ id }: { id: string }) {
             <Input label="DNS servers" name="dns" key={h.dns?.join()} defaultValue={h.dns?.join(", ") ?? ""} placeholder={t("The system's resolver")} hint="Only used to reach the monitor, for example 1.1.1.1, 1.0.0.1 to bypass a local NextDNS. Kept only if the monitor answers through them. Empty to go back to the system's." />
             <div><Button type="submit">{t("Apply DNS")}</Button></div>
           </form>
+          {h.sudo && <SudoFacts sudo={h.sudo} />}
           {note && <p className="text-[13px] text-fg2" role="status">{note}</p>}
           {h.results?.slice(-3).reverse().map((r: any) => <p key={r.id} className={`font-mono text-[13px] whitespace-pre-wrap ${r.ok ? "text-fg2" : "text-crit"}`}>{r.output}</p>)}
           <div className="flex flex-wrap gap-3">

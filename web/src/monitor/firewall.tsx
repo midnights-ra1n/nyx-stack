@@ -1,7 +1,8 @@
 import { TrashIcon } from "../ui/icons"
 import { useState } from "react"
 import { Button, Empty, ErrorNote, IconButton, Input, Mono, Select, StateCell, Status, Table, Td, ask } from "../ui/components"
-import { api, type Level } from "../ui/lib"
+import type { Level } from "../ui/lib"
+import { command } from "./sudo-dialog"
 import { t } from "../ui/i18n"
 
 const DOCKER = "DOCKER-USER"
@@ -87,7 +88,7 @@ export function FirewallPanel({ id, fw, name, onSent }: { id: string; fw: any; n
   const send = async (op: string, rule: any, what: string) => {
     setError("")
     try {
-      await api(`/api/hosts/${id}/command`, { body: { action: "firewall", op, rule } })
+      await command(id, { action: "firewall", op, rule })
       setNote(`${t(what)} ${t(op === "add" || op === "delete" ? "Queued: the agent applies it with its next report, and undoes it if it then cannot reach Nyx." : "Queued: the agent applies it with its next report.")}`)
       onSent()
     } catch (e) { setError((e as Error).message) }

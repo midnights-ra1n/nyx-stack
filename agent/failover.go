@@ -96,7 +96,7 @@ func checkBackups(l []string) ([]string, error) {
 }
 
 // learn keeps the stand-ins the monitor named. Not saved, they still serve until a restart.
-func (c *Config) learn(backups []string) {
+func (c *Config) learn(backups []string, save func(Config) error) {
 	l, err := checkBackups(backups)
 	if err != nil {
 		logf("stand-ins refused: %v", err)
@@ -107,7 +107,7 @@ func (c *Config) learn(backups []string) {
 	}
 	c.backups = l
 	logf("stand-ins of %s: %s", c.url, strings.Join(l, ", "))
-	if err := c.save(); err != nil {
+	if err := save(*c); err != nil {
 		logf("stand-ins not saved: %v", err)
 	}
 }

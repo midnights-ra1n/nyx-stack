@@ -32,7 +32,10 @@ type Config struct {
 }
 
 func loadConfig(path string) (Config, error) {
-	file, _ := os.ReadFile(path) // the environment may hold everything
+	file, err := os.ReadFile(path) // the environment may hold everything
+	if os.IsPermission(err) {
+		return Config{}, wrap(err, "the agent may not read its settings, `sudo nyx-agent setup` solves it")
+	}
 	if onHaos() {
 		return parseConfig(path, string(file), haEnv(readFile(haOptions), os.Getenv))
 	}
@@ -107,7 +110,8 @@ func configFromFlags(path string, flag func(string) string, ctAutoinstall bool) 
 	return c, c.check()
 }
 
-// save replaces the file atomically, mode 0600: it holds the agent key.
+// save replaces the file atomically. It holds the agent's key: for root, and for the agent to
+// read once it has a user of its own.
 func (c Config) save() error {
 	if onHaos() {
 		return haSave(c)
@@ -130,11 +134,15 @@ func (c Config) save() error {
 	if c.metricsListen.IsValid() {
 		body += fmt.Sprintf("NYX_METRICS_LISTEN=%s\nNYX_METRICS_TOKEN=%s\n", c.metricsListen, c.metricsToken)
 	}
-	return replaceFile(c.path, []byte(body), 0o600)
+	if _, gid, err := agentUser(); err == nil && os.Geteuid() == 0 {
+		return replaceFile(c.path, []byte(body), 0o640, gid)
+	}
+	return replaceFile(c.path, []byte(body), 0o600, -1)
 }
 
 // replaceFile writes next to path, then renames: a crash leaves the old file or the new one.
-func replaceFile(path string, data []byte, mode os.FileMode) error {
+// A `gid` of -1 leaves the group as it comes.
+func replaceFile(path string, data []byte, mode os.FileMode, gid int) error {
 	tmp := path + ".new"
 	os.Remove(tmp) // a leftover would keep its own mode
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -142,7 +150,7 @@ func replaceFile(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	_, err = f.Write(data)
-	err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close())
+	err = errors.Join(err, f.Chown(-1, gid), f.Chmod(mode), f.Sync(), f.Close())
 	if err == nil {
 		err = os.Rename(tmp, path)
 	}

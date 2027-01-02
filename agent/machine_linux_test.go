@@ -10,7 +10,7 @@ import (
 // On a real Linux, as in CI: the collector against the kernel and systemd themselves.
 
 func TestTheRealMachine(t *testing.T) {
-	c := newCollector()
+	c := newCollector(newRoot(""))
 	cfg := &Config{kind: kindVM}
 	c.report(cfg)
 	time.Sleep(1100 * time.Millisecond)

@@ -7,6 +7,15 @@ What users notice in each stable release. Files and betas are on the
 
 ### Security
 
+- **The agent no longer runs as root.** What talks to the network now has a user of its own without any
+  right; a small second service does what needs root, and never touches the network. Agents move by
+  themselves with their update. See [Rights on the host](docs/agent.md#rights-on-the-host).
+- **A sudo password for what matters**: system updates, clean-up, firewall, package sources and
+  services ask for an account of the host that may use sudo. It is encrypted in your browser for that
+  host alone; Nyx cannot read it and stores it nowhere. It takes HTTPS. Without it, or for
+  **Install system updates automatically**, run `sudo nyx-agent allow update_system` on the host.
+- **Agent updates** must be signed by a Nyx release, and never go back to an older version. If you build
+  Nyx yourself, run `sudo nyx-agent allow unsigned_agent` on your hosts.
 - **Shared database**: anyone who could reach the port of `nyx-db` could make an account there,
   an administrator of Nyx. Only the servers can now. If you use a shared database, update, then check
   **Settings, Security, Accounts** for accounts you do not know. The database inside each server was
@@ -37,6 +46,8 @@ What users notice in each stable release. Files and betas are on the
 
 ### Added
 
+- **Fans**, the wear of soldered flash (eMMC) and Intel's discrete graphics cards on the page of a
+  host, from Beszel's agent.
 - **Agent for Home Assistant OS**, as an app (add-on): the machine, its apps with what they
   use, the updates on offer, and the warnings and errors of Home Assistant. **Add host** has
   a tab with the repository and the settings to paste.

@@ -174,7 +174,7 @@ func (h *haos) describe(r *Report) {
 func haDisks(text string) []Disk {
 	for l := range strings.Lines(text) {
 		if f := strings.Fields(l); len(f) > 2 && f[1] == "/data" {
-			if d, ok := statfs("/data"); ok && d.Total > 0 {
+			if d, err := statfs("/data"); err == nil && d.Total > 0 {
 				d.Mount, d.Fs, d.Device = "/mnt/data", f[2], f[0]
 				return []Disk{d}
 			}

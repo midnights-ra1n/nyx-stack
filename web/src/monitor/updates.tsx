@@ -7,6 +7,7 @@ import { api, type Level, levelSoft, levelText, useApi } from "../ui/lib"
 import { Link, PageHeader } from "../ui/shell"
 import { allTags, hasTag, TagList, tagOptions } from "../ui/tags"
 import { FleetUpdates, HostIcon, hostType, noAgent, useUpdatePolling } from "./hosts"
+import { updateHosts } from "./sudo-dialog"
 import { byCve, CveCard, CveChip, CveList, CveScores, readsCves, SEVERITY, severityLabel, urgencyOf, useCveSeverity } from "./cve"
 
 /** Hosts an update can reach: online, with an agent of their own. */
@@ -196,7 +197,7 @@ export function Updates() {
       ? t("Upgrade the packages of {name} and bring its agent up to date? Services can restart while packages are replaced. The host is not rebooted.", { name: targets[0].name })
       : t("Upgrade the packages of {n} hosts and bring their agents up to date? Services can restart while packages are replaced. Hosts are not rebooted.", { n: targets.length })
     if (!await ask(question, { action: "Update" })) return
-    try { await api("/api/hosts/update-all", { method: "POST", body: { ids: targets.map((h) => h.id) } }); setPicked(new Set()); setNote(""); hosts.reload() } catch (e) { setNote((e as Error).message) }
+    try { await updateHosts(targets); setPicked(new Set()); setNote(""); hosts.reload() } catch (e) { setNote((e as Error).message) }
   }
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 

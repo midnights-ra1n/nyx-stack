@@ -8,12 +8,13 @@ import { Link, PageHeader, Section } from "../ui/shell"
 import { uptimeBar } from "./display/model"
 import { PRESETS } from "./snmp-presets"
 import { MuteSelect } from "./mute"
+import { command } from "./sudo-dialog"
 import { VpnTable } from "./vpn"
 import { t, tn } from "../ui/i18n"
 
 /** Sends a command to a host's agent and waits for its answer, which comes with the next report. */
-export async function onHost(hostId: string, body: object) {
-  const { id } = await api(`/api/hosts/${hostId}/command`, { body })
+export async function onHost(hostId: string, body: { action: string; op?: string; name?: string }) {
+  const { id } = await command(hostId, body)
   for (let i = 0; i < 45; i++) {
     await new Promise((r) => setTimeout(r, 2000))
     const r = (await api(`/api/hosts/${hostId}`)).results?.find((x: any) => x.id === id)

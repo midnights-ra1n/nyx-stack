@@ -492,6 +492,7 @@ pub struct Live {
     pub gpus: Vec<nyx_proto::Gpu>,
     pub zfs: Option<nyx_proto::Zfs>,
     pub truenas: Option<nyx_proto::TrueNas>,
+    pub sudo: Option<nyx_proto::Sudo>,
     pub logs: VecDeque<String>,
     pub series: VecDeque<Point>,
     pub details: Details,
@@ -721,9 +722,24 @@ pub struct Host {
     /// OCI application container: the image it follows, and its digest when Nyx last made it from it.
     pub oci_image: String,
     pub oci_digest: String,
+    /// The key passwords are sealed with for this host: the first one it gave, until someone
+    /// trusts another. An agent someone broke into could otherwise give its own.
+    pub sudo_key: String,
 }
 
 impl Host {
+    /// Whether this host takes a sudo password for an action, by its type.
+    pub fn asks(&self, action: &str) -> bool {
+        self.live.as_ref().and_then(|l| l.sudo.as_ref()).is_some_and(|s| s.asks.iter().any(|a| a == action))
+    }
+
+    /// Whether the wanted version is one this agent should move to. Those with a root part of
+    /// their own refuse an older one: theirs then stays until the next release.
+    pub fn agent_behind(&self, target: &str) -> bool {
+        let keeps = self.live.as_ref().is_some_and(|l| l.sudo.is_some()) && nyx_srv::system::is_newer(&format!("v{}", self.agent_version), target);
+        !self.agent_version.is_empty() && self.agent_version != target && !keeps
+    }
+
     /// Still reporting at the pace it was given.
     pub fn online(&self, now: i64) -> bool {
         let pace = if self.interval_s == 0 { IDLE_INTERVAL_S } else { self.interval_s.max(REPORT_INTERVAL_S) };
@@ -804,12 +820,19 @@ impl Host {
         if self.updating(now) {
             return None;
         }
-        let commands: Vec<Command> = actions.into_iter().map(|action| Command { id: nyx_srv::random_hex(8), action }).collect();
+        let commands: Vec<Command> = actions.into_iter().map(|action| Command::new(nyx_srv::random_hex(8), action)).collect();
         let waiting: Vec<String> = commands.iter().map(|c| c.id.clone()).collect();
         let first = waiting.first().cloned();
         self.update = Some(Update { started: now, total: waiting.len(), waiting, errors: vec![] });
         self.queue.extend(commands);
         first
+    }
+
+    /// Joins the box a browser sealed to a command still in the queue.
+    pub fn seal(&mut self, id: &str, sudo: Option<String>) {
+        if let Some(c) = self.queue.iter_mut().find(|c| c.id == id) {
+            c.sudo = sudo;
+        }
     }
 
     pub fn from_record(r: &Value) -> Self {
@@ -852,6 +875,7 @@ impl Host {
             full_days: None,
             oci_image: s("oci_image"),
             oci_digest: s("oci_digest"),
+            sudo_key: s("sudo_key"),
         }
     }
 }
@@ -1202,7 +1226,7 @@ impl App {
 
     pub fn enqueue(&self, host: &str, action: Action) -> Option<String> {
         let id = nyx_srv::random_hex(8);
-        self.lock().hosts.get_mut(host)?.queue.push(Command { id: id.clone(), action });
+        self.lock().hosts.get_mut(host)?.queue.push(Command::new(id.clone(), action));
         Some(id)
     }
 
@@ -1423,22 +1447,17 @@ impl App {
         let now_ts = now.timestamp().as_second();
         // A queue for a dead host would only grow, so it waits for the next day.
         let hosts: Vec<String> = st.hosts.values().filter(|h| h.online(now_ts) && !h.agent_version.is_empty()).map(|h| h.id.clone()).collect();
-        if auto_install {
-            for id in &hosts {
-                let stale = st.hosts.get(id).map(|h| h.agent_version != target).unwrap_or(false);
-                let actions = if auto && stale { vec![Action::UpdateSystem, Action::UpdateAgent] } else { vec![Action::UpdateSystem] };
-                if let Some(h) = st.hosts.get_mut(id) {
-                    h.start_update(actions, now_ts);
-                }
+        for id in &hosts {
+            let Some(h) = st.hosts.get_mut(id) else { continue };
+            let stale = auto && h.agent_behind(&target);
+            // Nobody is there to type a password: such a host is only checked.
+            if auto_install && !h.asks("update_system") {
+                h.start_update(if stale { vec![Action::UpdateSystem, Action::UpdateAgent] } else { vec![Action::UpdateSystem] }, now_ts);
+                continue;
             }
-        } else {
-            for id in &hosts {
-                if let Some(h) = st.hosts.get_mut(id) {
-                    h.queue.push(Command { id: nyx_srv::random_hex(8), action: Action::CheckUpdates });
-                    if auto && h.agent_version != target {
-                        h.queue.push(Command { id: nyx_srv::random_hex(8), action: Action::UpdateAgent });
-                    }
-                }
+            h.queue.push(Command::new(nyx_srv::random_hex(8), Action::CheckUpdates));
+            if stale {
+                h.queue.push(Command::new(nyx_srv::random_hex(8), Action::UpdateAgent));
             }
         }
         Ok(())
@@ -1559,14 +1578,20 @@ impl State {
 
     /// Upgrade every host in contact, then bring its agent to the wanted version: in
     /// that order, as replacing the agent restarts it and drops what it has queued.
-    /// `only` limits it to these hosts; empty, it is every host.
-    pub fn update_all(&mut self, now: i64, only: &[String]) -> usize {
+    /// `only` limits it to these hosts; empty, it is every host. `sudo` holds the box of each
+    /// host that takes a password: without its own, one is left alone.
+    pub fn update_all(&mut self, now: i64, only: &[String], mut sudo: HashMap<String, String>) -> usize {
         let target = self.agent_target();
         let online = self.hosts.values_mut().filter(|h| h.online(now) && !h.agent_version.is_empty() && (only.is_empty() || only.contains(&h.id)));
         online
             .filter_map(|h| {
-                let stale = h.agent_version != target;
-                h.start_update(if stale { vec![Action::UpdateSystem, Action::UpdateAgent] } else { vec![Action::UpdateSystem] }, now)
+                let sealed = sudo.remove(&h.id);
+                if h.asks("update_system") && sealed.is_none() {
+                    return None;
+                }
+                let first = h.start_update(if h.agent_behind(&target) { vec![Action::UpdateSystem, Action::UpdateAgent] } else { vec![Action::UpdateSystem] }, now)?;
+                h.seal(&first, sealed);
+                Some(())
             })
             .count()
     }
@@ -1622,6 +1647,11 @@ impl State {
         if let Some(g) = r.gpus.take() { live.gpus = g; }
         if let Some(z) = r.zfs.take() { live.zfs = Some(z); }
         if let Some(t) = r.truenas.take() { live.truenas = Some(t); }
+        let met = r.sudo.is_some() && h.sudo_key.is_empty();
+        if let Some(s) = r.sudo.take() {
+            if met { h.sudo_key = s.key.clone(); }
+            live.sudo = Some(s);
+        }
         if let Some(mut g) = r.guests.take() {
             if !r.ct_autoinstall { g.retain(|g| g.kind != "lxc"); } // Older agents always list them.
             live.guests = g;
@@ -1660,7 +1690,7 @@ impl State {
         h.acc.add(&point);
 
         let kind = r.kind.as_str();
-        let dirty = h.hostname != r.hostname || h.ip != r.ip || h.os != r.os || h.kernel != r.kernel || h.arch != r.arch
+        let dirty = met || h.hostname != r.hostname || h.ip != r.ip || h.os != r.os || h.kernel != r.kernel || h.arch != r.arch
             || h.agent_version != r.agent_version || h.kind != kind || h.ct_autoinstall != r.ct_autoinstall;
         (h.hostname, h.ip, h.os, h.kernel, h.arch, h.agent_version) = (r.hostname.clone(), r.ip.clone(), r.os.clone(), r.kernel.clone(), r.arch.clone(), r.agent_version.clone());
         h.kind = kind.to_string();
@@ -1671,7 +1701,7 @@ impl State {
         live.remember(&h.alerting.thresholds(&self.thresholds), now);
         let patch = dirty.then(|| {
             json!({"hostname": h.hostname, "ip": h.ip, "os": h.os, "kernel": h.kernel, "arch": h.arch,
-                "agent_version": h.agent_version, "kind": h.kind, "ct_autoinstall": h.ct_autoinstall})
+                "agent_version": h.agent_version, "kind": h.kind, "ct_autoinstall": h.ct_autoinstall, "sudo_key": h.sudo_key})
         });
         Some(Applied { patch, first, new_updates })
     }
@@ -1926,16 +1956,53 @@ mod tests {
         add(&mut st, "old", 1000, "0.0.1");
         add(&mut st, "current", 1000, env!("CARGO_PKG_VERSION"));
         add(&mut st, "silent", 0, "0.0.1");
-        assert_eq!(st.update_all(1000, &[]), 2);
+        assert_eq!(st.update_all(1000, &[], HashMap::new()), 2);
         assert_eq!((st.hosts["old"].queue.len(), st.hosts["current"].queue.len(), st.hosts["silent"].queue.len()), (2, 1, 0));
-        assert_eq!(st.update_all(1000, &[]), 0, "pressing twice changes nothing");
+        assert_eq!(st.update_all(1000, &[], HashMap::new()), 0, "pressing twice changes nothing");
+    }
+
+    fn asking(version: &str) -> Report {
+        let sudo = Some(nyx_proto::Sudo { key: "04aa".into(), asks: vec!["update_system".into()] });
+        Report { sudo, agent_version: version.into(), ..report(1.0, 1, 1) }
+    }
+
+    #[test]
+    fn a_host_that_asks_for_a_password_waits_for_its_box() {
+        let mut st = state();
+        st.apply("h1", asking("0.0.1"), 1000);
+        assert_eq!(st.update_all(1000, &[], HashMap::from([("other".into(), "box".into())])), 0);
+        assert!(st.hosts["h1"].queue.is_empty());
+        assert_eq!(st.update_all(1000, &[], HashMap::from([("h1".into(), "box".into())])), 1);
+        let q = &st.hosts["h1"].queue;
+        assert_eq!((q[0].sudo.as_deref(), q[1].sudo.as_deref()), (Some("box"), None), "the agent's own update takes none");
+    }
+
+    #[test]
+    fn the_first_key_of_a_host_stays_until_someone_trusts_another() {
+        let mut st = state();
+        let first = st.apply("h1", asking("1.0.0"), 1000).unwrap();
+        assert_eq!((st.hosts["h1"].sudo_key.as_str(), &first.patch.unwrap()["sudo_key"]), ("04aa", &json!("04aa")));
+        let other = Report { sudo: Some(nyx_proto::Sudo { key: "04bb".into(), asks: vec![] }), ..asking("1.0.0") };
+        st.apply("h1", other, 1001);
+        assert_eq!(st.hosts["h1"].sudo_key, "04aa");
+        assert_eq!(st.hosts["h1"].live.as_ref().unwrap().sudo.as_ref().unwrap().key, "04bb");
+    }
+
+    #[test]
+    fn an_agent_that_refuses_to_go_back_is_not_asked_to() {
+        let mut st = state();
+        st.apply("h1", asking("1.6.0"), 1000);
+        let h = st.hosts.get_mut("h1").unwrap();
+        assert!(h.agent_behind("1.6.1") && !h.agent_behind("1.6.0") && !h.agent_behind("1.6.0-beta.2"));
+        h.live.as_mut().unwrap().sudo = None;
+        assert!(h.agent_behind("1.6.0-beta.2"), "one that runs as root takes any version");
     }
 
     #[test]
     fn hosts_measured_by_their_node_have_no_agent_to_update() {
         let mut st = State::default();
         st.hosts.insert("ct".into(), Host { last_seen: 1000, ..Host::from_record(&json!({"id": "ct", "kind": "lxc"})) });
-        assert_eq!(st.update_all(1000, &[]), 0);
+        assert_eq!(st.update_all(1000, &[], HashMap::new()), 0);
         assert!(st.hosts["ct"].queue.is_empty());
     }
 
@@ -1947,7 +2014,7 @@ mod tests {
         st.maintenance.agent_beta = true;
         assert_eq!(st.agent_target(), "9.9.9-beta.1");
         st.hosts.insert("h".into(), Host { last_seen: 1000, agent_version: env!("CARGO_PKG_VERSION").into(), ..Host::from_record(&json!({"id": "h"})) });
-        st.update_all(1000, &[]);
+        st.update_all(1000, &[], HashMap::new());
         assert_eq!(st.hosts["h"].queue.len(), 2, "an agent on the bundled version is behind");
     }
 

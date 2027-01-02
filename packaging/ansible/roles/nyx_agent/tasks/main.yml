@@ -18,6 +18,13 @@
     creates: /etc/nyx/agent.conf
   no_log: true
 
+# Absent from a host whose agent still runs as root, as before 1.6.0.
+- name: Look for the user of the agent
+  ansible.builtin.command: id -u nyx-agent
+  register: nyx_agent_user
+  changed_when: false
+  failed_when: false
+
 # Changing nyx_agent_kind here changes the host type without reinstalling.
 - name: Write the agent configuration
   ansible.builtin.template:
@@ -26,7 +33,7 @@
     # On TrueNAS a link to the data pool, which outlives upgrades: write there, not over the link.
     follow: true
     owner: root
-    group: root
-    mode: "0600"
+    group: "{{ 'nyx-agent' if nyx_agent_user.rc == 0 else 'root' }}"
+    mode: "0640"
   no_log: true
   notify: Restart nyx-agent

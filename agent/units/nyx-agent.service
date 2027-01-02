@@ -1,0 +1,52 @@
+# The part of the agent that talks to the network: a user of its own, no right at all. What
+# needs root is asked of nyx-agent-helper. See docs/security.md, "The agent on its host".
+[Unit]
+Description=Nyx host agent
+After=network-online.target nyx-agent-helper.service
+Wants=network-online.target nyx-agent-helper.service
+ConditionPathExists=/etc/nyx/agent.conf
+
+[Service]
+ExecStart=/usr/bin/nyx-agent run
+User=nyx-agent
+Group=nyx-agent
+Restart=always
+RestartSec=10
+RuntimeDirectory=nyx-agent
+# Yield to real work on the host.
+Nice=10
+IOSchedulingClass=idle
+CPUWeight=20
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+UMask=0077
+ProtectSystem=strict
+# Not "yes": the size of a file system under /home could not be read.
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+KeyringMode=private
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @keyring
+SystemCallErrorNumber=EPERM
+# `zpool status` and `nvidia-smi`, which any user may run.
+DevicePolicy=closed
+DeviceAllow=/dev/zfs rw
+DeviceAllow=char-nvidia* rw
+
+[Install]
+WantedBy=multi-user.target

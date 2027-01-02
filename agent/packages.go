@@ -27,6 +27,27 @@ var dnfRestart struct {
 	names []string
 }
 
+// checkPackages is what "check for updates" learns, whatever the system updates with.
+func checkPackages() (*checked, error) {
+	c := &checked{}
+	switch {
+	case truenasVersion() != "":
+		c.Updates = truenasUpdate()
+	case onHaos():
+		if c.Updates = haUpdates(); c.Updates == nil {
+			return nil, errText("the Supervisor of Home Assistant did not answer")
+		}
+	default:
+		if c.Updates = checkUpdates(); c.Updates == nil {
+			return nil, errText("no supported package manager")
+		}
+		if installed("dnf") && !installed("apt-get") {
+			c.Restart = dnfNeedsRestarting()
+		}
+	}
+	return c, nil
+}
+
 // checkUpdates refreshes the index, then lists pending updates; nil without apt or dnf.
 func checkUpdates() []PackageUpdate {
 	if installed("apt-get") {
@@ -47,10 +68,6 @@ func checkUpdates() []PackageUpdate {
 		l := parseDnf(text)
 		info, _ := output(nil, "dnf", "-q", "updateinfo", "list", "--with-cve")
 		addDnfCves(l, info)
-		names := dnfNeedsRestarting()
-		dnfRestart.Lock()
-		dnfRestart.names = names
-		dnfRestart.Unlock()
 		return list(l)
 	}
 	return nil
@@ -230,9 +247,10 @@ func dnfNeedsRestarting() (names []string) {
 	return names
 }
 
-// upgrade updates every package, then checks again so that the monitor shows what is left.
-func (a *agent) upgrade() (string, error) {
-	a.tell(func(c *collector) { c.progress = &Progress{Step: "Refreshing the package list"} })
+// upgrade updates every package, then checks again so that the monitor shows what is left: also
+// after a failure, as part of it may have gone through.
+func upgrade(tell func(*Progress)) (*checked, string, error) {
+	tell(&Progress{Step: "Refreshing the package list"})
 	checkUpdates() // the daily check can be a day old
 	var out string
 	var err error
@@ -243,33 +261,31 @@ func (a *agent) upgrade() (string, error) {
 		if exists("/usr/bin/pveversion") {
 			how = []string{"dist-upgrade"}
 		}
-		out, err = a.stream([]string{"DEBIAN_FRONTEND=noninteractive"}, aptProgress, "apt-get", append([]string{"-y", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1"}, how...)...)
+		out, err = stream(tell, []string{"DEBIAN_FRONTEND=noninteractive"}, aptProgress, "apt-get", append([]string{"-y", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1"}, how...)...)
 	case installed("dnf"):
-		out, err = a.stream(nil, dnfProgress, "dnf", "-y", "upgrade")
+		out, err = stream(tell, nil, dnfProgress, "dnf", "-y", "upgrade")
 	default:
-		return "", errText("no supported package manager")
+		return nil, "", errText("no supported package manager")
 	}
-	if l := checkUpdates(); l != nil {
-		a.tell(func(c *collector) { c.setUpdates(l) }) // also after a failure: part of it may have gone through
-	}
-	return out, err
+	left, _ := checkPackages()
+	return left, out, err
 }
 
 // clean removes unneeded packages, which frees `/boot` of old kernels, then the download cache.
 // apt never removes the running kernel; dnf caps kernels with `installonly_limit`.
-func (a *agent) clean() (string, error) {
-	a.tell(func(c *collector) { c.progress = &Progress{Step: "Removing unneeded packages"} })
+func clean(tell func(*Progress)) (string, error) {
+	tell(&Progress{Step: "Removing unneeded packages"})
 	switch {
 	case installed("apt-get"):
 		env := []string{"DEBIAN_FRONTEND=noninteractive"}
-		out, err := a.stream(env, aptProgress, "apt-get", "-y", "-o", "APT::Status-Fd=1", "autoremove", "--purge")
+		out, err := stream(tell, env, aptProgress, "apt-get", "-y", "-o", "APT::Status-Fd=1", "autoremove", "--purge")
 		if err != nil {
 			return "", err
 		}
 		more, err := shEnv(env, "apt-get", "clean")
 		return out + more, err
 	case installed("dnf"):
-		out, err := a.stream(nil, dnfProgress, "dnf", "-y", "autoremove")
+		out, err := stream(tell, nil, dnfProgress, "dnf", "-y", "autoremove")
 		if err != nil {
 			return "", err
 		}

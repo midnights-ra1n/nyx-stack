@@ -47,6 +47,7 @@ func full() *Report {
 		Pools: []Pool{{Name: "tank", Kind: "zfs", State: "DEGRADED", Health: Crit, FragPct: ptr(uint8(7))}}, Ups: []Ups{{Name: "u", Status: "OL", ChargePct: ptr(float32(97)), RuntimeS: ptr(uint64(60))}}, Gpus: []Gpu{{Name: "g", PowerW: ptr(float32(30))}},
 		Load: [3]float32{1, 0.5, 0.25}, CPUs: 4, IowaitPct: 1.5, StealPct: 2.5, BatteryPct: ptr(float32(80)), CPUModel: "N100", Sensors: []Sensor{{"nvme Composite", 41.5}}, TCP: [2]uint64{12, 3}, Nics: []Nic{{"eth0", 1, 2}}, DiskIO: []DiskIO{{"sda", 1, 2, 3}},
 		Zfs: &Zfs{1, 2, 3, 4, []Dataset{{"tank", "filesystem", 1, 2, 3, 1.5, 0, "/mnt/tank"}}}, TrueNas: &TrueNas{"25.04", []NasAlert{{"WARNING", "k", "t"}}, []NasTask{{"replication", "r", true, "ERROR", 5, "e"}}},
+		Fans: []Fan{{"nct6775 CPU", 900}}, Sudo: &SudoInfo{"04ab", []string{"update_system"}},
 	}
 }
 
@@ -402,7 +403,7 @@ func TestOnlyWhatChangedIsSent(t *testing.T) {
 }
 
 func TestAFailedReportKeepsItsLogsAndResults(t *testing.T) {
-	c := newCollector()
+	c := newCollector(newRoot(""))
 	c.logs, c.results = []string{"new"}, []CommandResult{{ID: "2"}}
 	c.slow.due()
 	c.restore(&Report{Logs: slices.Repeat([]string{"old"}, maxLogBacklog), Results: []CommandResult{{ID: "1"}}, Ups: []Ups{}})
@@ -529,7 +530,8 @@ func TestMetricsText(t *testing.T) {
 // --- commands ---
 
 func TestStreamKeepsTheOutputAndShowsEachStepOnce(t *testing.T) {
-	a := &agent{collector: newCollector()}
+	a := &agent{collector: newCollector(newRoot(""))}
+	tell := func(p *Progress) { a.collector.progress = p }
 	var pcts []uint8
 	parse := func(l string) *Progress {
 		p := aptProgress(l)
@@ -538,11 +540,11 @@ func TestStreamKeepsTheOutputAndShowsEachStepOnce(t *testing.T) {
 		}
 		return p
 	}
-	out, err := a.stream(nil, parse, "sh", "-c", "echo hello; echo pmstatus:a:0:One; echo pmstatus:b:100:Two; echo oops >&2")
+	out, err := stream(tell, nil, parse, "sh", "-c", "echo hello; echo pmstatus:a:0:One; echo pmstatus:b:100:Two; echo oops >&2")
 	eq(t, out, "hello\noops\n", err)
 	eq(t, pcts, []uint8{25, 100})
 	eq(t, a.collector.progress, &Progress{100, "Two"})
-	if _, err := a.stream(nil, parse, "sh", "-c", "echo broken >&2; exit 3"); err == nil || !strings.Contains(err.Error(), "broken") {
+	if _, err := stream(tell, nil, parse, "sh", "-c", "echo broken >&2; exit 3"); err == nil || !strings.Contains(err.Error(), "broken") {
 		t.Error(err)
 	}
 	a.finish("1", "ok", nil)
@@ -561,12 +563,19 @@ func TestTheInstallerIsTheOneTheMonitorServes(t *testing.T) {
 	if err != nil || string(b) != string(installSh) {
 		t.Error("agent/install.sh differs: run `make agent`", err)
 	}
+	for _, name := range []string{agentName, helperName} {
+		want, err := os.ReadFile("../packaging/systemd/" + name + ".service")
+		got, _ := units.ReadFile("units/" + name + ".service")
+		if err != nil || string(got) != string(want) {
+			t.Error("agent/units differs: run `make agent`", name, err)
+		}
+	}
 }
 
 func TestAReplacedFileIsWholeAndKeepsNoLeftover(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "f")
 	os.WriteFile(p+".new", []byte("leftover"), 0o666)
-	if err := replaceFile(p, []byte("x"), 0o600); err != nil {
+	if err := replaceFile(p, []byte("x"), 0o600, -1); err != nil {
 		t.Fatal(err)
 	}
 	fi, _ := os.Stat(p)
@@ -630,7 +639,7 @@ func TestAStandInSignsOrIsNotHeard(t *testing.T) {
 	r, err = ask(primary.monitor(1))
 	eq(t, []int{len(r.Commands), len(r.Backups)}, []int{1, 1}, err)
 
-	a := &agent{collector: newCollector()}
+	a := &agent{root: newRoot(""), collector: newCollector(newRoot(""))}
 	a.handle(Reply{Backups: []string{}}, &primary, *primary.monitor(1), nil)
 	eq(t, primary.backups, []string{srv.URL}, "a stand-in does not make the agent forget it")
 }
@@ -647,11 +656,11 @@ func TestAnOldAgentIsNotTakenAgain(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg.url = srv.URL
-	if b, err := newLink(nil).agentBinary(&cfg); err != nil || string(b) != "agent" {
+	if b, err := newLink(nil).agentBinary(&cfg, agentFile()); err != nil || string(b) != "agent" {
 		t.Fatal(string(b), err)
 	}
 	age = 3600
-	if _, err := newLink(nil).agentBinary(&cfg); err == nil {
+	if _, err := newLink(nil).agentBinary(&cfg, agentFile()); err == nil {
 		t.Fatal("a signature of an hour ago was accepted")
 	}
 }

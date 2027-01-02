@@ -49,6 +49,16 @@ export function ZfsPanel({ zfs, edit }: { zfs: any; edit?: any }) {
   )
 }
 
+export function FansPanel({ fans, edit }: { fans: { name: string; rpm: number }[]; edit?: any }) {
+  return (
+    <Panel title={t("Fans")} flush edit={edit}>
+      <Table head={["Fan", "Speed"]}>
+        {fans.map((f) => <tr key={f.name}><Td mono>{f.name}</Td><Td>{f.rpm ? t("{n} rpm", { n: f.rpm }) : <span className="text-fg3">{t("Stopped")}</span>}</Td></tr>)}
+      </Table>
+    </Panel>
+  )
+}
+
 /** What each whole disk reads and writes now, and how busy it is. */
 export function DiskIoPanel({ rows, edit }: { rows: any[]; edit?: any }) {
   return (

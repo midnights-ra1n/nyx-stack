@@ -51,13 +51,13 @@ func TestStandInsAreKeptInTheFile(t *testing.T) {
 	none := func(string) string { return "" }
 	c, err := parseConfig(path, "NYX_URL=https://vps\nNYX_TOKEN=t\nNYX_KEY=k\nNYX_RELAY_KEY="+strings.Repeat("ab", 32)+"\n", none)
 	eq(t, len(c.backups), 0, err)
-	c.learn([]string{"http://192.168.1.10:8081/", "http://192.168.1.10:8081"})
+	c.learn([]string{"http://192.168.1.10:8081/", "http://192.168.1.10:8081"}, Config.save)
 	again, err := parseConfig(path, readFile(path), none)
 	eq(t, again.backups, []string{"http://192.168.1.10:8081"}, err)
 	eq(t, []string{again.monitor(1).url, again.monitor(1).relayKey, again.monitor(0).url}, []string{"http://192.168.1.10:8081", "", "https://vps"})
 	eq(t, again.url, "https://vps", "only a copy points at the stand-in")
-	c.learn([]string{"http://x\nNYX_KEY=stolen"})
+	c.learn([]string{"http://x\nNYX_KEY=stolen"}, Config.save)
 	eq(t, c.backups, again.backups, "a bad list changes nothing")
-	c.learn([]string{})
+	c.learn([]string{}, Config.save)
 	eq(t, strings.Contains(readFile(path), "BACKUP"), false)
 }

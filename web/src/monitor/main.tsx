@@ -18,6 +18,7 @@ import { Reports } from "./reports"
 import { Maintenance } from "./windows"
 import { Charts } from "./charts"
 import { Updates } from "./updates"
+import { SudoDialog } from "./sudo-dialog"
 import { ServiceDetail, ServicesPage } from "./services"
 import { Settings } from "./settings"
 import { lazy, Suspense } from "react"
@@ -100,4 +101,4 @@ function useNav(): NavConfig {
 
 // Status pages and wall displays are anonymous: they skip the sign-in gate entirely.
 const display = location.pathname.match(/^\/(?:status|wall)\/([a-z0-9-]+)$/)
-mount(display ? <DisplayPage slug={display[1]} /> : <App name="Nyx Monitor" useNav={useNav} route={route} customizable />)
+mount(display ? <DisplayPage slug={display[1]} /> : <><App name="Nyx Monitor" useNav={useNav} route={route} customizable /><SudoDialog /></>)

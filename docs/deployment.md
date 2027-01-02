@@ -96,7 +96,8 @@ services:
       - /var/log/journal:/var/log/journal:ro
 ```
 
-Treat this container as root on its host. It cannot apply system updates, and its
+Treat this container as root on its host: it lacks the [two processes](security.md#the-agent-on-its-host)
+of the systemd agent, and asks for no password. It cannot apply system updates, and its
 self-update is lost when it is recreated: where you can, prefer the
 [install line or the package](agent.md#installing).
 
@@ -564,7 +565,7 @@ sudo firewall-cmd --permanent --add-port=8081/tcp && sudo firewall-cmd --reload 
 | `/etc/nyx/monitor.env`, `manager.env` | Your settings. Upgrades leave them alone |
 | `/etc/nyx/db.env` | Generated credentials of `nyx-db` |
 | `/var/lib/nyx/monitor`, `manager`, `db` | Data. This is what you back up |
-| `/usr/share/nyx/agents` | Agent binaries the monitor hands out |
+| `/usr/share/nyx/agents` | Agent binaries the monitor hands out, with their signature |
 | `/usr/libexec/nyx` | `nyx-notify` and the updater |
 | `/var/backups/nyx` | Databases saved by the updater, the last three per server, root only |
 | `/var/log/nyx/update.log` | Steps of the last update |
@@ -573,7 +574,8 @@ sudo firewall-cmd --permanent --add-port=8081/tcp && sudo firewall-cmd --reload 
 | --- | --- |
 | `nyx-monitor`, `nyx-manager`, `nyx-db` | The servers, as the `nyx` user |
 | `nyx-update.path`, `nyx-update.service` | Root helper that installs updates |
-| `nyx-agent` | The agent, as root |
+| `nyx-agent` | The agent, as the `nyx-agent` user |
+| `nyx-agent-helper` | What the agent needs root for, see [Rights on the host](agent.md#rights-on-the-host) |
 
 ### Updating
 

@@ -288,7 +288,7 @@ fn shut_down(st: &mut crate::state::State, policies: &[Policy], now: i64) -> Vec
                 }
                 for (t, _) in up.iter().filter(|(t, _)| t.last == last) {
                     if let Some(h) = st.hosts.get_mut(&t.id) {
-                        h.queue.push(Command { id: nyx_srv::random_hex(8), action: Action::PowerOff });
+                        h.queue.push(Command::new(nyx_srv::random_hex(8), Action::PowerOff));
                     }
                 }
             }

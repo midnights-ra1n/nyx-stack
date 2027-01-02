@@ -1,6 +1,5 @@
 #!/bin/sh
 set -eu
 systemctl daemon-reload
-# Without a config there is nothing to run yet: see `nyx-agent configure`.
-systemctl enable nyx-agent
-systemctl try-restart nyx-agent
+# The user it runs as, and its two services. Without settings they wait for `nyx-agent configure`.
+nyx-agent setup

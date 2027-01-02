@@ -147,6 +147,29 @@ pub struct Report {
     /// What the TrueNAS middleware alone knows, sent when it changed.
     #[serde(default)]
     pub truenas: Option<TrueNas>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fans: Vec<Fan>,
+    /// What this host asks a sudo password for, sent when it changed. Absent from agents that
+    /// run as root, and where there is no systemd.
+    #[serde(default)]
+    pub sudo: Option<Sudo>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Fan {
+    pub name: String,
+    /// 0 for one that stands still.
+    pub rpm: u32,
+}
+
+/// How a browser gets an important action past the root part of an agent: it seals a name, a
+/// password and the action for `key`, and the monitor carries the box without being able to open it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Sudo {
+    /// Public P-256 key of the host, an uncompressed point in hex.
+    pub key: String,
+    /// The types of [`Action`] that take a password.
+    pub asks: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -694,6 +717,15 @@ pub struct LiveReply {
 pub struct Command {
     pub id: String,
     pub action: Action,
+    /// A box sealed for the host, see [`Sudo`]. In memory until the next report, never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sudo: Option<String>,
+}
+
+impl Command {
+    pub fn new(id: String, action: Action) -> Self {
+        Self { id, action, sudo: None }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -735,7 +767,7 @@ fn lenient_commands<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Comman
     Ok(raw
         .into_iter()
         .map(|v| {
-            serde_json::from_value(v.clone()).unwrap_or_else(|_| Command { id: v["id"].as_str().unwrap_or_default().into(), action: Action::Unsupported })
+            serde_json::from_value(v.clone()).unwrap_or_else(|_| Command::new(v["id"].as_str().unwrap_or_default().into(), Action::Unsupported))
         })
         .collect())
 }
@@ -824,7 +856,8 @@ mod tests {
     #[test]
     fn a_change_of_repositories_survives_the_wire() {
         let files = vec![RepoFile { path: "/etc/apt/sources.list".into(), content: "deb http://x y main\n".into() }];
-        let sent = serde_json::to_string(&Command { id: "1".into(), action: Action::Repos { files: files.clone() } }).unwrap();
+        let sent = serde_json::to_string(&Command::new("1".into(), Action::Repos { files: files.clone() })).unwrap();
+        assert!(!sent.contains("sudo"), "older agents see no change");
         assert!(matches!(serde_json::from_str::<Command>(&sent).unwrap().action, Action::Repos { files: f } if f == files));
     }
 
@@ -898,6 +931,7 @@ mod tests {
         }
         assert_eq!((r.kind, r.smart.unwrap()[0].health, r.pools.unwrap()[0].health), (HostKind::Proxmox, Health::Warn, Health::Crit));
         assert_eq!(r.services.unwrap()[0].cpu_pct, 0.5);
+        assert_eq!((r.sudo.unwrap().asks, r.fans[0].rpm), (vec!["update_system".to_string()], 900));
         let empty: Report = serde_json::from_str(include_str!("../../../agent/testdata/report-empty.json")).unwrap();
         assert_eq!((empty.containers.map(|c| c.len()), empty.services.is_none()), (Some(0), true));
     }

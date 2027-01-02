@@ -19,6 +19,9 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 const INSTALL_SH: &str = include_str!("../../../packaging/install.sh");
 const CLOCK_SKEW_S: i64 = 300;
 const AGENT_BINARIES: [&str; 2] = ["nyx-agent-linux-x86_64", "nyx-agent-linux-aarch64"];
+/// What proves to the root part of an agent that they come from a release. Absent from a
+/// monitor built by hand.
+const AGENT_PROOF: [&str; 2] = ["SHA256SUMS", "SHA256SUMS.sig"];
 const RELEASE_FILES: &str = "https://github.com/midnights-ra1n/nyx-stack/releases/download";
 /// Public half of the key that signs every release's `SHA256SUMS`, see docs/security.md.
 const RELEASE_KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENC7LZSlEK6hw+P4YV0+TEgu4VNTZ+PWKCIEQhEpZDPi8aEByZ9uiv8xxeeJQcRvAgoYh3k8fsY5BXbrldrI0yQ==";
@@ -371,7 +374,7 @@ async fn install_script() -> impl IntoResponse {
 /// Public so `install.sh` can fetch it. When the request is signed by an agent the
 /// response is signed back, which is what `UpdateAgent` requires.
 async fn binary(State(app): State<Arc<App>>, Path(name): Path<String>, headers: HeaderMap) -> Result<Response, ApiError> {
-    if !AGENT_BINARIES.contains(&name.as_str()) {
+    if !AGENT_BINARIES.contains(&name.as_str()) && !AGENT_PROOF.contains(&name.as_str()) {
         return Err(ApiError::not_found());
     }
     let path = format!("/agent/v1/binary/{name}");
@@ -428,7 +431,7 @@ pub async fn refresh_beta_agents(app: &App) -> anyhow::Result<()> {
     }
     let version = tag.trim_start_matches('v');
     let dir = beta_dir(app).join(version);
-    if !dir.join(AGENT_BINARIES[1]).exists() {
+    if !dir.join(AGENT_PROOF[1]).exists() {
         let get = |file: &str| app.http.get(format!("{RELEASE_FILES}/{tag}/{file}")).timeout(DOWNLOAD_TIMEOUT).send();
         let sums = get("SHA256SUMS").await?.error_for_status()?.text().await?;
         let signature = get("SHA256SUMS.sig").await?.error_for_status()?.bytes().await?;
@@ -441,6 +444,8 @@ pub async fn refresh_beta_agents(app: &App) -> anyhow::Result<()> {
             anyhow::ensure!(checksum(&sums, name) == Some(sha256_hex(&bytes).as_str()), "{name} does not match its checksum");
             tokio::fs::write(dir.join(name), &bytes).await?;
         }
+        tokio::fs::write(dir.join(AGENT_PROOF[0]), &sums).await?;
+        tokio::fs::write(dir.join(AGENT_PROOF[1]), &signature).await?;
     }
     app.lock().beta_agent = Some(version.to_string());
     Ok(())

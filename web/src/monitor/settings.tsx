@@ -350,7 +350,7 @@ export function Settings() {
           { key: "check_frequency", label: "Check frequency", type: "select", options: [{ value: "daily", label: "Every day" }, { value: "weekdays", label: "Selected days of the week" }, { value: "monthly", label: "Selected days of the month" }] },
           { key: "check_days", label: "Days", hint: "Comma-separated. Weekdays: 0=Monday..6=Sunday. Month: 1..31. Empty means every day." },
           { key: "check_hour", label: "Update check hour", type: "number", hint: "Local hour of the server (0-23)." },
-          { key: "auto_install", label: "Install system updates automatically", type: "checkbox", hint: "When on, the scheduled check installs pending updates instead of only reporting them." },
+          { key: "auto_install", label: "Install system updates automatically", type: "checkbox", hint: "When on, the scheduled check installs pending updates instead of only reporting them. Hosts that ask for a sudo password are only checked." },
           { key: "agent_auto_update", label: "Update agents automatically", type: "checkbox" },
           { key: "agent_beta", label: "Use beta agents", type: "checkbox", hint: "Agents take the newest release from GitHub rather than the version this server ships." },
           { key: "eco_pace", label: "Slow agents down while nobody looks", type: "checkbox", hint: "Off, agents report every 15 seconds, so Grafana and the pages stay live. On, they report every minute until someone opens the monitor: four times fewer requests, but graphs scraped meanwhile move in steps." },

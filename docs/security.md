@@ -2,15 +2,60 @@
 
 ## Trust model
 
-**The monitor can run commands as root on every enrolled host.** Agents run as root,
-because SMART and system updates need it, and they accept update and deploy commands
-from the monitor. Whoever controls the monitor, or its database, controls the fleet.
-Protect it accordingly: keep it off the public internet where you can, or behind a
+**The monitor does not hold root on your hosts.** It can ask their agents for a fixed list of
+actions, never for a command of its own, and those that change the system take a sudo password the
+monitor never sees. Without one, whoever controls the monitor can read what agents report, logs
+included, stop and start Docker containers, and shut a host down.
+
+It still deserves care: it serves the page you type those passwords in. Someone who controls it
+could change that page and wait for you. Keep it off the public internet where you can, or behind a
 VPN or an authenticating proxy.
 
-Limits on that: the agent runs only a fixed list of actions, not arbitrary commands.
-Deploy steps are the exception by design, since they run the commands set for a site,
-as that site's user.
+Agents in Docker, on Home Assistant OS, or older than 1.6.0 run as root and ask for no password: for
+those hosts, the monitor can do all that is on the list.
+
+## The agent on its host
+
+Two processes, so that a flaw in the one the network reaches gives nothing of the host:
+
+- **`nyx-agent`** belongs to a user of its own, without a password, a shell, a capability or a way
+  to gain any (`NoNewPrivileges`). systemd shows it a read-only system, hides the processes of
+  others, and refuses it the system calls and the devices it has no use for.
+- **`nyx-agent-helper`** is root. It opens no connection and listens on no port: its only door is a
+  Unix socket for the user above. It knows a fixed list of requests, and checks each value as if it
+  came from an attacker. The agent cannot change where it reports, nor its keys.
+
+What changes the system ([the list](agent.md#rights-on-the-host)) goes through a gate in the helper:
+
+1. At its first start, the helper makes a key pair (P-256) in `/etc/nyx/agent-sudo.key`. The private
+   half never leaves the host.
+2. The browser seals the user name, the password, the time and **the action itself** for that key:
+   ECDH with a key drawn for this box alone, HKDF-SHA256, AES-256-GCM.
+3. The monitor keeps the box in memory until the next report, and only for a host that is online. It
+   is in no database, log or backup, and the audit log only tells the action.
+4. The helper opens it and runs the action found **inside**, so changing what comes along changes
+   nothing. A box serves once, within 15 minutes, and not after a restart of the helper.
+5. `su`, started without rights, has the host's PAM check the password. Then sudo itself says whether
+   that person may run the agent as root. After five wrong passwords nobody passes for 15 minutes.
+
+| If someone takes over | They get | They do not get |
+| --- | --- | --- |
+| `nyx-agent` on a host | What the agent reads there, logs included. Docker containers started and stopped, the host shut down, false reports for that host | Root, the sudo passwords, the other hosts |
+| The monitor | The same on every host, and a page to lie with | Root, as long as nobody types a password in that page |
+| The network between them | Nothing with HTTPS | |
+
+**The key of a host is remembered.** The monitor keeps the first one, and passwords are sealed with
+it even if the agent then gives another: a broken agent cannot have them sent to itself. The
+interface shows both and asks. After a new install that is expected: compare with
+`sudo nyx-agent sudo-key` on the host, then **Trust the new key**.
+
+Limits to know:
+
+- The first key is taken on trust. To be sure, compare it once: it is in the **Agent** panel.
+- The Docker socket is only ever reached by the helper, which passes on a few requests. Someone in
+  the `docker` group is root; `nyx-agent` is not in it.
+- `nyx-agent allow` removes the password for an action: whoever takes over the agent or the monitor
+  then has that action.
 
 ## Agent traffic
 
@@ -24,6 +69,8 @@ as that site's user.
   text can be faked by someone on the network, so prefer an encrypted UPS for that.
 - Agent updates are signed the same way, and verified before replacing the binary. A signature
   made more than five minutes from the request is refused, so an old agent cannot be sent again.
+  The helper also wants the signature of a [Nyx release](#checking-a-release), and refuses to go back
+  to an older version.
 - **Use HTTPS.** Signing protects integrity both ways, but over plain HTTP metrics and the
   install line's token and key can be read on the network.
 

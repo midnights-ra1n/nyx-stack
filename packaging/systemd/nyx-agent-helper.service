@@ -1,0 +1,18 @@
+# The part of the agent that is root. It opens no network connection: it answers nyx-agent on
+# a Unix socket, for a fixed list of things, and asks a sudo password for those that matter.
+[Unit]
+Description=Nyx host agent, privileged helper
+ConditionPathExists=/etc/nyx/agent.conf
+
+[Service]
+ExecStart=/usr/bin/nyx-agent helper
+Restart=always
+RestartSec=1
+Nice=10
+IOSchedulingClass=idle
+CPUWeight=20
+# A system upgrade it started must survive its restart.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

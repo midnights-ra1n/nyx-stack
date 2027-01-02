@@ -15,6 +15,11 @@ playbook, or set `roles_path`, and start from `playbook.example.yml`.
 | `nyx_agent_metrics_token` | With a non-loopback address | Bearer token for that endpoint, 16 characters or more. Keep it in Ansible Vault |
 | `nyx_agent_relay_key` | With the [Cloudflare relay](../../docs/cloudflare.md) | Relay key, 64 hex characters. `nyx_agent_url` is then the Worker's address. Keep it in Ansible Vault |
 
+`become` is for the role alone: the agent itself runs as the user `nyx-agent`, and asks for a sudo
+password in the interface for what changes the system. To let an action through without one, add a
+task such as `command: nyx-agent allow update_system`. See
+[Rights on the host](../../docs/agent.md#rights-on-the-host).
+
 Run the role on the Proxmox host only: nothing goes in its containers, which then appear
 in the monitor by themselves. See [Proxmox containers](../../docs/agent.md#proxmox-containers).
 

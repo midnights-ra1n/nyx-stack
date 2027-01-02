@@ -30,9 +30,30 @@ type pveGuest struct {
 	Uptime, Mem, MaxMem, Disk, MaxDisk, NetIn, NetOut uint64
 }
 
+// proxmox is what is kept of the guests from one reading to the next.
+type proxmox struct {
+	// Addresses of containers on DHCP, asked for now and then.
+	ipsEvery every
+	ips      map[uint32]string
+	before   []Guest
+	at       time.Time
+}
+
+// read gives the guests of this node with their traffic since the last reading.
+func (p *proxmox) read(hostname string) []Guest {
+	l := p.guests(hostname)
+	if l == nil {
+		return nil
+	}
+	now := time.Now()
+	guestRates(l, p.before, max(now.Sub(p.at).Seconds(), 1))
+	p.before, p.at = l, now
+	return l
+}
+
 // guests of this node only: in a cluster, each node's agent reports its own and `pct exec` can
 // only reach local containers. nil when Proxmox does not answer.
-func (c *collector) guests(hostname string) []Guest {
+func (p *proxmox) guests(hostname string) []Guest {
 	vms, err := os.ReadFile("/etc/pve/.vmlist")
 	stats, err2 := os.ReadFile("/etc/pve/.rrd")
 	var all []pveGuest
@@ -46,20 +67,20 @@ func (c *collector) guests(hostname string) []Guest {
 		}
 	}
 	l := localGuests(all, node(hostname), func(vmid uint32) string { return readFile(ctConf(vmid)) })
-	if !c.ctIPsEvery.due() {
+	if !p.ipsEvery.due() {
 		for i := range l {
-			l[i].IP = cmp.Or(l[i].IP, c.ctIPs[l[i].Vmid])
+			l[i].IP = cmp.Or(l[i].IP, p.ips[l[i].Vmid])
 		}
 		return l
 	}
-	c.ctIPs = map[uint32]string{}
+	p.ips = map[uint32]string{}
 	for i := range l {
 		if g := &l[i]; g.Kind == "lxc" && g.Status == "running" && g.IP == "" {
 			// The configuration only knows a static address.
 			ips, _ := within(10, "lxc-info", "-n", fmt.Sprint(g.Vmid), "-iH")
 			ip, _, _ := strings.Cut(ips, "\n")
 			g.IP = strings.TrimSpace(ip)
-			c.ctIPs[g.Vmid] = g.IP
+			p.ips[g.Vmid] = g.IP
 		}
 	}
 	return l

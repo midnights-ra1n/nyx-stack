@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -246,8 +245,7 @@ func btrfsPool(name string, devices int, missing bool, errors uint64) Pool {
 
 // --- graphics cards ---
 
-// shortcut: NVIDIA and AMD only, Intel needs intel_gpu_top as root: add it if asked for.
-func gpus() []Gpu {
+func (c *intelCards) all() []Gpu {
 	out := []Gpu{}
 	if exists("/proc/driver/nvidia/gpus") {
 		text, _ := within(15, "nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw", "--format=csv,noheader,nounits")
@@ -261,7 +259,7 @@ func gpus() []Gpu {
 	var cards []string
 	for _, f := range files {
 		// `card0` and its `renderD128` are two names of one device.
-		if real, err := filepath.EvalSymlinks(filepath.Dir(f)); err == nil {
+		if real, err := filepath.EvalSymlinks(filepath.Dir(f)); err == nil && readFile(real+"/vendor") != intelVendor {
 			cards = append(cards, real)
 		}
 	}
@@ -269,6 +267,65 @@ func gpus() []Gpu {
 	for _, dir := range slices.Compact(cards) {
 		out = append(out, amd(dir))
 	}
+	return append(out, c.read("/sys/class/drm", time.Now())...)
+}
+
+const intelVendor = "0x8086"
+
+// energy is a counter in microjoules, which the power comes from.
+type energy struct {
+	uj uint64
+	at time.Time
+}
+
+// intelCards reads Intel's cards from sysfs, which needs neither root nor intel_gpu_top: the i915
+// and xe drivers count the energy of the discrete ones. From Beszel's agent
+// (agent/gpu_intel_sysfs_linux.go, MIT, see THIRD-PARTY.md).
+type intelCards struct{ before map[string]energy }
+
+func (c *intelCards) read(drm string, now time.Time) (out []Gpu) {
+	dirs, _ := filepath.Glob(drm + "/card[0-9]*")
+	seen := map[string]energy{}
+	for _, dir := range dirs {
+		dev := dir + "/device"
+		// `card0-HDMI-A-1` is an output of the card.
+		if strings.Contains(filepath.Base(dir), "-") || readFile(dev+"/vendor") != intelVendor {
+			continue
+		}
+		g := Gpu{Name: cmp.Or(readFile(dev+"/product_name"), "Intel GPU")}
+		if readFile(dev+"/power/runtime_status") == "suspended" {
+			out = append(out, g)
+			continue
+		}
+		sensors, _ := filepath.Glob(dev + "/hwmon/hwmon*/energy1_input")
+		if len(sensors) == 0 {
+			continue // built into the processor: nothing to read
+		}
+		if uj, ok := readNumber(sensors[0]); ok {
+			b, known := c.before[dir]
+			if secs := now.Sub(b.at).Seconds(); known && uj >= b.uj && secs > 0 {
+				g.PowerW = ptr(float32(float64(uj-b.uj) / 1e6 / secs))
+			}
+			seen[dir] = energy{uj, now}
+		}
+		temps, _ := filepath.Glob(filepath.Dir(sensors[0]) + "/temp*_input")
+		for _, f := range temps {
+			if t := float(readFile(f), 1e-3); t != nil && *t > 0 {
+				g.TempC = t
+				break
+			}
+		}
+		g.LoadPct = float(readFile(dev+"/gpu_busy_percent"), 1)
+		for _, m := range []string{"vram", "lmem", "local_mem"} {
+			if total, ok := readNumber(dev + "/mem_info_" + m + "_total"); ok {
+				g.MemTotal = total
+				g.MemUsed, _ = readNumber(dev + "/mem_info_" + m + "_used")
+				break
+			}
+		}
+		out = append(out, g)
+	}
+	c.before = seen
 	return out
 }
 
@@ -465,99 +522,4 @@ func apcUps(text string) Ups {
 		u.Status = strings.Join(s, " ")
 	}
 	return u
-}
-
-// --- removal ---
-
-const unitFile = "/etc/systemd/system/nyx-agent.service"
-
-// Run in each container, where the binary is in one of two places.
-const removeInCt = `for b in /usr/local/bin/nyx-agent /usr/bin/nyx-agent; do [ -x "$b" ] && exec "$b" uninstall; done; true`
-
-// uninstall removes everything the installer or the package put on the host. The service is
-// stopped last: if this ever runs from the service itself, stopping it first would end the
-// process with the removal half done.
-func uninstall(config string) error {
-	if os.Geteuid() != 0 {
-		return errText("run this as root")
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	// Earlier versions installed the agent in containers. A stopped one keeps its agent, as
-	// `pct exec` cannot reach it.
-	list, _ := output(nil, "pct", "list")
-	for _, vmid := range runningCts(list) {
-		sh("pct", "exec", vmid, "--", "sh", "-c", removeInCt)
-	}
-	sh("systemctl", "disable", "nyx-agent")
-	if err := removeConfig(config); err != nil {
-		return err
-	}
-	// On TrueNAS the agent, its settings and its start script share one folder of a data pool.
-	dir := filepath.Dir(exe)
-	switch {
-	case truenasVersion() != "" && exists(dir+"/start.sh"):
-		removeTruenasHook()
-		if err := removeFile(unitFile); err != nil {
-			return err
-		}
-		if err := os.RemoveAll(dir); err != nil {
-			return err
-		}
-	case dir == "/usr/bin":
-		tool := []string{"dpkg", "--purge", "nyx-agent"}
-		if !installed("dpkg") {
-			tool = []string{"rpm", "-e", "nyx-agent"}
-		}
-		if _, err := sh(tool[0], tool[1:]...); err != nil {
-			return err
-		}
-	default:
-		if err := cmp.Or(removeFile(unitFile), removeFile(exe)); err != nil {
-			return err
-		}
-	}
-	sh("systemctl", "daemon-reload")
-	fmt.Println("nyx-agent removed. To also forget the host, delete it in the monitor.")
-	sh("systemctl", "stop", "nyx-agent")
-	return nil
-}
-
-func removeFile(path string) error {
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
-
-// removeConfig: `/etc/nyx` is shared with the servers on a host that runs both, so it only goes
-// if empty.
-func removeConfig(path string) error {
-	if err := removeFile(path); err != nil {
-		return err
-	}
-	os.Remove(filepath.Dir(path))
-	return nil
-}
-
-// runningCts are the IDs of the running containers in the output of `pct list`.
-func runningCts(list string) (ids []string) {
-	for l := range strings.Lines(list) {
-		if f := strings.Fields(l); len(f) > 1 && f[1] == "running" {
-			ids = append(ids, f[0])
-		}
-	}
-	return ids
-}
-
-// removeTruenasHook deletes the Post Init script that puts the service back after each upgrade.
-func removeTruenasHook() {
-	out, _ := within(30, "midclt", "call", "initshutdownscript.query", `[["comment", "=", "Nyx agent"]]`)
-	var l []struct{ ID int64 }
-	decode(out, &l)
-	for _, s := range l {
-		sh("midclt", "call", "initshutdownscript.delete", fmt.Sprint(s.ID))
-	}
 }

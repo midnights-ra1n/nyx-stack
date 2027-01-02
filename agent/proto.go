@@ -97,6 +97,13 @@ type Report struct {
 	DiskIO         []DiskIO        `json:"disk_io,omitempty"`
 	Zfs            *Zfs            `json:"zfs,omitempty"`
 	TrueNas        *TrueNas        `json:"truenas,omitempty"`
+	Fans           []Fan           `json:"fans,omitempty"`
+	Sudo           *SudoInfo       `json:"sudo,omitempty"`
+}
+
+type Fan struct {
+	Name string `json:"name"`
+	RPM  uint32 `json:"rpm"`
 }
 
 type Nic struct {
@@ -340,6 +347,8 @@ type Reply struct {
 type Command struct {
 	ID     string `json:"id"`
 	Action Action `json:"action"`
+	// A name and password sealed by the browser for the helper of this host, see gate.go.
+	Sudo string `json:"sudo"`
 }
 
 // Action holds the fields of every command; Type says which ones count. A type this agent

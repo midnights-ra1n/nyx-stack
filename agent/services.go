@@ -255,29 +255,36 @@ func (s systemd) get(path dbus.ObjectPath, iface, property string) any {
 
 var serviceOp = regexp.MustCompile(`^(start|stop|restart)$`)
 
-// runService starts, stops or restarts a service, or reads its logs, status or unit file.
-func runService(op, name string) (string, error) {
+// changeService starts, stops or restarts a service.
+func changeService(op, name string) (string, error) {
+	if !unitName.MatchString(name) || !serviceOp.MatchString(op) {
+		return "", errText("invalid service name or operation")
+	}
+	// Stopping the agent from the monitor would leave nothing to start it again.
+	if (name == agentName || name == helperName) && op == "stop" {
+		return "", errText("the agent cannot stop itself from here")
+	}
+	if _, err := sh("systemctl", op, "--", name+".service"); err != nil {
+		return "", err
+	}
+	return op + " done", nil
+}
+
+// readService gives the logs, the status or the unit file of a service, as any user who may
+// read the journal can.
+func readService(op, name string) (string, error) {
 	unit := name + ".service"
 	if !unitName.MatchString(name) {
 		return "", errText("invalid service name")
 	}
-	// Stopping the agent from the monitor would leave nothing to start it again.
-	if name == "nyx-agent" && op == "stop" {
-		return "", errText("the agent cannot stop itself from here")
-	}
-	switch {
-	case serviceOp.MatchString(op):
-		if _, err := sh("systemctl", op, "--", unit); err != nil {
-			return "", err
-		}
-		return op + " done", nil
-	case op == "logs":
+	switch op {
+	case "logs":
 		return sh("journalctl", "-u", unit, "-n", "300", "--no-pager", "-o", "short-iso")
-	case op == "status":
+	case "status":
 		// Exits 3 for a stopped unit: still an answer worth showing.
 		out, _ := output(nil, "systemctl", "status", "--no-pager", "--full", "-n", "0", "--", unit)
 		return out, nil
-	case op == "cat":
+	case "cat":
 		return sh("systemctl", "cat", "--no-pager", "--", unit)
 	}
 	return "", errText("unknown operation")

@@ -37,8 +37,14 @@ would conflict with the GPL.
 
 ## Beszel
 
-The way `agent/services.go` follows systemd services comes from the agent of
-[Beszel](https://github.com/henrygd/beszel), under the MIT licence:
+These parts of the agent come from the one of [Beszel](https://github.com/henrygd/beszel), under the
+MIT licence:
+
+- the way `agent/services.go` follows systemd services
+- the wear of eMMC flash, in `agent/smart.go`
+- Intel's graphics cards, in `agent/hardware.go`
+- the fans, in `agent/proc.go`
+- part of the sandbox of `packaging/systemd/nyx-agent.service`
 
 > MIT License
 >

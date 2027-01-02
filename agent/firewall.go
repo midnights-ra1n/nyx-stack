@@ -131,7 +131,7 @@ func pickFirewall(tables []chains) Firewall {
 
 // changeFirewall applies a change, then checks the monitor can still be reached; if not, puts
 // the rules back as they were.
-func changeFirewall(cfg *Config, c FirewallChange) (string, error) {
+func changeFirewall(reachable func() bool, c FirewallChange) (string, error) {
 	if err := c.check(); err != nil {
 		return "", err
 	}
@@ -147,17 +147,17 @@ func changeFirewall(cfg *Config, c FirewallChange) (string, error) {
 		saved, err := saveIptables(readFirewall())
 		return out + saved, err
 	case c.Rule.Chain == dockerChain:
-		return iptablesChange(cfg, c, fw)
+		return iptablesChange(reachable, c, fw)
 	case fw.Backend == "ufw" && fw.Active:
-		return ufwChange(cfg, c, fw)
+		return ufwChange(reachable, c, fw)
 	case fw.Backend == "ufw":
 		return "", errText("ufw is installed but off: run `ufw enable` on the host first")
 	case fw.Backend == "firewalld" && fw.Active:
-		return firewalldChange(cfg, c)
+		return firewalldChange(reachable, c)
 	case fw.Backend == "firewalld":
 		return "", errText("firewalld is installed but stopped: run `systemctl enable --now firewalld` first")
 	case fw.Backend == "iptables":
-		return iptablesChange(cfg, c, fw)
+		return iptablesChange(reachable, c, fw)
 	case fw.Backend == "nftables":
 		return "", errText("Nyx shows nftables rules but does not edit them: change /etc/nftables.conf and run `nft -f` on it")
 	}
@@ -334,7 +334,7 @@ func ufwArgs(r FwRule) []string {
 	return append(a, "comment", cmp.Or(r.Comment, "nyx"))
 }
 
-func ufwChange(cfg *Config, c FirewallChange, fw Firewall) (string, error) {
+func ufwChange(reachable func() bool, c FirewallChange, fw Firewall) (string, error) {
 	saved := map[string][]byte{}
 	for _, f := range []string{"/etc/ufw/user.rules", "/etc/ufw/user6.rules"} {
 		if b, err := os.ReadFile(f); err == nil {
@@ -381,7 +381,7 @@ func ufwChange(cfg *Config, c FirewallChange, fw Firewall) (string, error) {
 		_, err := sh("ufw", "reload")
 		return err
 	}
-	return guarded(func() bool { return monitorReachable(cfg) }, apply, undo)
+	return guarded(reachable, apply, undo)
 }
 
 // --- firewalld ---
@@ -495,7 +495,7 @@ func invert(op string) string {
 
 // firewalldChange goes to the runtime first, so that a bad change can be taken back; saved only
 // once it held.
-func firewalldChange(cfg *Config, c FirewallChange) (string, error) {
+func firewalldChange(reachable func() bool, c FirewallChange) (string, error) {
 	zone := firewalldZone()
 	ops, err := firewalldOps(c)
 	if err != nil {
@@ -505,7 +505,7 @@ func firewalldChange(cfg *Config, c FirewallChange) (string, error) {
 	for _, o := range ops {
 		back = append(back, invert(o))
 	}
-	out, err := guarded(func() bool { return monitorReachable(cfg) },
+	out, err := guarded(reachable,
 		func() (string, error) { return sh("firewall-cmd", append([]string{zone}, ops...)...) },
 		func() error { _, err := sh("firewall-cmd", append([]string{zone}, back...)...); return err })
 	if err != nil {
@@ -628,7 +628,7 @@ func chainRules(bin, chain string) (lines []string, exists bool) {
 	return lines, exists
 }
 
-func iptablesChange(cfg *Config, c FirewallChange, fw Firewall) (string, error) {
+func iptablesChange(reachable func() bool, c FirewallChange, fw Firewall) (string, error) {
 	saved := map[string]string{}
 	for _, f := range families {
 		if text, ok := ask(f[1] + "-save"); ok {
@@ -699,7 +699,7 @@ func iptablesChange(cfg *Config, c FirewallChange, fw Firewall) (string, error) 
 		}
 		return nil
 	}
-	out, err := guarded(func() bool { return monitorReachable(cfg) }, apply, undo)
+	out, err := guarded(reachable, apply, undo)
 	if err != nil {
 		return "", err
 	}
@@ -755,7 +755,7 @@ func writeSnapshot(rules string) error {
 	if err := os.MkdirAll(filepath.Dir(fwSnapshot), 0o755); err != nil {
 		return err
 	}
-	return replaceFile(fwSnapshot, []byte(rules), 0o600)
+	return replaceFile(fwSnapshot, []byte(rules), 0o600, -1)
 }
 
 // keepChains puts back the rules of a chain found empty, as after a restart: Docker recreates
@@ -907,11 +907,11 @@ func saveIptables(fw Firewall) (string, error) {
 		}
 		// The previous file, written by hand or by a playbook.
 		if old, err := os.ReadFile(file); err == nil {
-			if err := replaceFile(file+".nyx-bak", old, 0o600); err != nil {
+			if err := replaceFile(file+".nyx-bak", old, 0o600, -1); err != nil {
 				return "", err
 			}
 		}
-		if err := replaceFile(file, []byte(keepOwn(live)), 0o600); err != nil {
+		if err := replaceFile(file, []byte(keepOwn(live)), 0o600, -1); err != nil {
 			return "", err
 		}
 		done = append(done, file)

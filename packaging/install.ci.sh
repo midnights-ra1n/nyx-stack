@@ -52,14 +52,33 @@ grep NYX_PB_EMAIL /etc/nyx/monitor.env
 apt-get install -y -qq "$PWD/dist/packages/nyx-agent_$V-1_$(dpkg --print-architecture).deb"
 [ "$(nyx-agent version)" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" ]
 nyx-agent configure --url http://127.0.0.1:8081 --token ci-token --key ci-key --kind vm
-[ "$(stat -c %a /etc/nyx/agent.conf)" = 600 ]
-systemctl enable --now nyx-agent
+[ "$(stat -c '%a %U %G' /etc/nyx/agent.conf)" = "640 root nyx-agent" ]
+systemctl start nyx-agent
+
+# The part that talks to the network has a user without any right; the other one is root.
+confined() {
+  pid="$(systemctl show -P MainPID nyx-agent)"
+  [ "$(ps -o user:32= -p "$pid" | tr -d ' ')" = nyx-agent ]
+  grep -Eq '^CapEff:\s+0+$' "/proc/$pid/status"
+  grep -Eq '^CapBnd:\s+0+$' "/proc/$pid/status"
+  grep -Eq '^NoNewPrivs:\s+1$' "/proc/$pid/status"
+  grep -Eq '^Seccomp:\s+2$' "/proc/$pid/status"
+  systemctl is-active nyx-agent-helper
+  [ "$(stat -c '%a %U %G' /run/nyx-agent-helper/sock)" = "660 root nyx-agent" ]
+  [ ! -e /etc/systemd/system/nyx-agent.service.d/50-nyx-sandbox.conf ]
+}
+confined
+no setpriv --reuid nyx-agent --regid nyx-agent --clear-groups cat /etc/nyx/agent-sudo.key
+no setpriv --reuid nobody --regid nogroup --clear-groups sh -c 'echo x | nc -U -w 1 /run/nyx-agent-helper/sock'
+# The helper, which is root, holds no network connection.
+no sh -c 'ss -Htunap | grep "pid=$(systemctl show -P MainPID nyx-agent-helper),"'
 
 # Memory, for docs/architecture.md.
 sleep 60
 systemctl is-active nyx-agent
 journalctl -u nyx-agent --no-pager | grep -q '401'
-[ "$(systemctl show -P NRestarts nyx-agent)" = 0 ]
+no sh -c "journalctl -u nyx-agent --no-pager | grep -E 'root part|denied|not permitted'"
+[ "$(systemctl show -P NRestarts nyx-agent)" = 0 ] && [ "$(systemctl show -P NRestarts nyx-agent-helper)" = 0 ]
 for s in nyx-monitor nyx-manager; do
   for pid in $(systemctl show -P MainPID "$s") $(pgrep -P "$(systemctl show -P MainPID "$s")"); do
     awk -v s="$s" '/^Name|^VmRSS|^RssAnon/ { l = l " " $2 } END { print s ":" l " kB (resident, private)" }' "/proc/$pid/status"
@@ -67,24 +86,44 @@ for s in nyx-monitor nyx-manager; do
 done | tee "$SITE/memory"
 # The CPU of systemd itself counts too: what the agent asks it is work for PID 1.
 cost() {
-  systemctl stop nyx-agent; sleep 5
+  systemctl stop nyx-agent nyx-agent-helper; sleep 5
   ticks() { awk '{ print $14 + $15 }' /proc/1/stat; }
   idle="$(ticks)"; sleep 60; idle=$(($(ticks) - idle))
   systemctl start nyx-agent; sleep 10
   used="$(systemctl show -P CPUUsageNSec nyx-agent)"; one="$(ticks)"; sleep 60
-  echo "nyx-agent $1: $((($(systemctl show -P CPUUsageNSec nyx-agent) - used) / 1000000)) ms of CPU and $((($(ticks) - one - idle) * 10)) ms more for systemd over a minute, $(($(systemctl show -P MemoryCurrent nyx-agent) / 1024)) kB, $(systemctl list-units --type=service --all --no-legend | wc -l) services"
+  echo "nyx-agent $1: $((($(systemctl show -P CPUUsageNSec nyx-agent) - used) / 1000000)) ms of CPU and $((($(ticks) - one - idle) * 10)) ms more for systemd over a minute, $(($(systemctl show -P MemoryCurrent nyx-agent) / 1024)) kB and $(($(systemctl show -P MemoryCurrent nyx-agent-helper) / 1024)) kB for its helper, $(systemctl list-units --type=service --all --no-legend | wc -l) services"
 }
 cost "$(nyx-agent version)" | tee -a "$SITE/memory"
 
-# An agent in Rust, the last one released, moves to the one in Go by the monitor's order: same
-# unit, same settings. Every host installed up to 1.5.2 goes through this once.
+# An agent in Rust, the last one released, moves to the one in Go by the monitor's order, then by
+# itself from root to its own user. Every host installed up to 1.5.3 goes through this once.
 jar="$SITE/jar"
 api() { curl -fsS -b "$jar" -c "$jar" -H 'content-type: application/json' "$@"; }
 api -d '{"email":"ci@example.com","password":"install-test-1234"}' http://127.0.0.1:8081/api/auth/setup >/dev/null
 host="$(api -d '{"name":"from-rust","kind":"vm"}' http://127.0.0.1:8081/api/hosts)"
 of() { printf '%s' "$host" | python3 -c "import json, sys; print(json.load(sys.stdin)['$1'])"; }
 curl -fsSL https://github.com/midnights-ra1n/nyx-stack/releases/download/v1.5.2/nyx-agent-linux-x86_64 -o "$SITE/rust-agent"
-systemctl stop nyx-agent
+systemctl stop nyx-agent nyx-agent-helper
+rm /usr/lib/systemd/system/nyx-agent-helper.service
+cat >/usr/lib/systemd/system/nyx-agent.service <<'UNIT'
+[Unit]
+Description=Nyx host agent
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/nyx/agent.conf
+
+[Service]
+ExecStart=/usr/bin/nyx-agent run
+Restart=always
+RestartSec=10
+RuntimeDirectory=nyx-agent
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+userdel nyx-agent
 install -m 755 "$SITE/rust-agent" /usr/bin/nyx-agent
 nyx-agent configure --url http://127.0.0.1:8081 --token "$(of token)" --key "$(of key)" --kind vm
 conf="$(sha256sum /etc/nyx/agent.conf)"
@@ -99,9 +138,64 @@ systemctl is-active nyx-agent
 [ "$(sha256sum /etc/nyx/agent.conf)" = "$conf" ]
 seen
 api http://127.0.0.1:8081/api/results | grep 'agent binary replaced'
+i=0; until [ "$(systemctl show -P User nyx-agent)" = nyx-agent ] && [ "$(systemctl show -P SubState nyx-agent)" = running ]; do i=$((i + 1)); [ "$i" -lt 30 ]; sleep 2; done
+sleep 5
+confined
+journalctl -u nyx-agent-setup --no-pager
+
+# What matters takes a sudo password, sealed for this host: with the system's own PAM and sudo.
+apt-get install -y -qq python3-cryptography
+useradd -m -s /bin/bash -G sudo nyx-ci-admin
+useradd -m -s /bin/bash nyx-ci-user
+printf 'nyx-ci-admin:right-pass\nnyx-ci-user:right-pass\n' | chpasswd
+id="$(of id)"
+i=0; until api "http://127.0.0.1:8081/api/hosts/$id" | python3 -c "import json, sys; sys.exit(not json.load(sys.stdin)['sudo'])"; do i=$((i + 1)); [ "$i" -lt 60 ]; sleep 2; done
+cat >"$SITE/seal.py" <<'PY'
+import base64, json, os, sys, time
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+host = bytes.fromhex(json.load(sys.stdin)["sudo"]["key"])
+mine = ec.generate_private_key(ec.SECP256R1())
+point = mine.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+secret = mine.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), host))
+key = HKDF(hashes.SHA256(), 32, None, b"nyx sudo v1" + point + host).derive(secret)
+text = json.dumps({"user": sys.argv[1], "password": sys.argv[2], "at": int(time.time()), "action": {"type": "service", "op": "restart", "name": "cron"}}).encode()
+nonce = os.urandom(12)
+box = base64.b64encode(point + nonce + AESGCM(key).encrypt(nonce, text, None)).decode()
+print(json.dumps({"action": "service", "op": "restart", "name": "cron", "sudo": box}))
+PY
+# The answer of the agent to a command sent with this body.
+result() {
+  cmd="$(api -d "$1" "http://127.0.0.1:8081/api/hosts/$id/command" | python3 -c "import json, sys; print(json.load(sys.stdin)['id'])")"
+  i=0
+  until api http://127.0.0.1:8081/api/results | python3 -c "import json, sys; r = [r for r in json.load(sys.stdin) if r['id'] == '$cmd']; r and print(r[0]['output']); sys.exit(not r)"; do i=$((i + 1)); [ "$i" -lt 60 ]; sleep 2; done
+}
+as() { result "$(api "http://127.0.0.1:8081/api/hosts/$id" | python3 "$SITE/seal.py" "$1" "$2")"; }
+no api -d '{"action":"service","op":"restart","name":"cron"}' "http://127.0.0.1:8081/api/hosts/$id/command"
+cron="$(systemctl show -P MainPID cron)"
+as nyx-ci-admin wrong-pass | grep 'sudo: wrong'
+as nyx-ci-user right-pass | grep 'may not use sudo'
+[ "$(systemctl show -P MainPID cron)" = "$cron" ]
+as nyx-ci-admin right-pass | grep 'restart done'
+[ "$(systemctl show -P MainPID cron)" != "$cron" ]
+nyx-agent allow service
+result '{"action":"service","op":"restart","name":"cron"}' 2>/dev/null | grep 'restart done' || {
+  # The monitor hears of it with a later report.
+  sleep 90; result '{"action":"service","op":"restart","name":"cron"}' | grep 'restart done'; }
+# No release key signed the agents of this build.
+result '{"action":"update_agent"}' | grep 'not signed'
+nyx-agent allow unsigned_agent
+result '{"action":"update_agent"}' | grep 'agent binary replaced'
+sleep 20
+confined
 
 nyx-agent uninstall
 no systemctl is-active nyx-agent
+no systemctl is-active nyx-agent-helper
+no id nyx-agent
+[ ! -e /etc/nyx/agent-sudo.key ]
 [ ! -e /etc/nyx/agent.conf ] && [ -e /etc/nyx/monitor.env ]
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || { echo '```'; cat "$SITE/memory"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
 

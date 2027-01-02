@@ -10,7 +10,7 @@ use axum::{
     Extension, Json, Router,
 };
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
-use nyx_proto::{Action, HostKind};
+use nyx_proto::{Action, Command, HostKind};
 use nyx_srv::{audit::Trail, auth::{Person, Session}, pb_date, pb_quote, ApiError, ApiResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -40,7 +40,9 @@ fn summary(h: &Host, now: i64, st: &crate::state::State) -> Value {
         "updates": live.map_or(0, |l| l.updates.len()),
         "security": live.map_or(0, |l| l.updates.iter().filter(|u| u.security).count()),
         "disk": r.and_then(|r| r.disks.iter().map(|d| pct(d.used, d.total)).reduce(f32::max)),
-        "agent_outdated": !h.agent_version.is_empty() && h.agent_version != st.agent_target(),
+        "agent_outdated": h.agent_behind(&st.agent_target()),
+        // What takes a sudo password, the key to seal it with, and the one the host gives when it is another.
+        "sudo": live.and_then(|l| l.sudo.as_ref()).map(|s| json!({"asks": s.asks, "key": h.sudo_key, "offered": Some(&s.key).filter(|k| **k != h.sudo_key)})),
         "reboot_required": r.is_some_and(|r| r.reboot_required),
         // How soon, and why: empty from agents that do not say what waits for the restart.
         "restart": r.filter(|r| r.reboot_required).map(|r| {
@@ -147,6 +149,7 @@ pub fn host_json(app: &App, id: &str) -> Option<Value> {
         v["cpus"] = json!(l.report.cpus);
         v["cpu_model"] = json!(l.report.cpu_model);
         v["sensors"] = json!(l.report.sensors);
+        v["fans"] = json!(l.report.fans);
         v["nics"] = json!(l.report.nics);
         v["disk_io"] = json!(l.report.disk_io);
         v["containers"] = l.containers.iter().map(|c| { let mut j = json!(c); j["outdated"] = json!(st.images.outdated(c)); j }).collect();
@@ -277,6 +280,8 @@ struct HostPatch {
     parent: Option<String>,
     /// Proxmox OCI container: the image it follows, empty for none.
     oci_image: Option<String>,
+    /// Seal passwords with this key from now on: the one the host gives, compared by a person.
+    sudo_key: Option<String>,
 }
 
 /// Renames a host, sets its tags and what it alerts on, keeps it out of alerts and
@@ -345,6 +350,14 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
             rec.insert("oci_image".into(), i.into());
             rec.insert("oci_digest".into(), "".into());
         }
+        if let Some(k) = b.sudo_key {
+            // It may have changed again since the person looked.
+            if h.live.as_ref().and_then(|l| l.sudo.as_ref()).is_none_or(|s| s.key != k) {
+                return Err(ApiError::bad_request("the host gives another key now: compare it again"));
+            }
+            rec.insert("sudo_key".into(), k.clone().into());
+            h.sudo_key = k;
+        }
     }
     if let Some(n) = name {
         rec.insert("name".into(), n.into());
@@ -372,6 +385,9 @@ async fn patch_host(_: Session, State(app): State<Arc<App>>, Path(id): Path<Stri
     Ok(Json(json!({"tags": tags})))
 }
 
+/// Package sources are the largest action sealed with a password.
+const MAX_BOX: usize = 2 << 20;
+
 #[derive(Deserialize)]
 struct CommandReq {
     action: String,
@@ -386,12 +402,29 @@ struct CommandReq {
     files: Option<Vec<nyx_proto::RepoFile>>,
     /// For `container`: its name.
     name: Option<String>,
+    /// The name and password of someone with sudo rights, sealed for the host that runs this.
+    sudo: Option<String>,
 }
 
-async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Extension(trail): Extension<Trail>, Json(b): Json<CommandReq>) -> ApiResult<Json<Value>> {
+/// A box waits in memory for the next report: not for a host that is away, nor for one that
+/// would refuse the action without it.
+fn sealed(h: &Host, action: &str, sudo: Option<String>) -> ApiResult<Option<String>> {
+    match sudo {
+        None if h.asks(action) => Err(ApiError::bad_request("this host asks for a sudo password, sealed in the browser: use the web interface, or run `sudo nyx-agent allow` on the host")),
+        Some(b) if b.len() > MAX_BOX => Err(ApiError::bad_request("the sealed password is too long")),
+        Some(_) if !h.online(Timestamp::now().as_second()) => Err(ApiError::bad_request("the host does not report: no password is kept for later")),
+        s => Ok(s.filter(|_| h.asks(action))),
+    }
+}
+
+async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>, Extension(trail): Extension<Trail>, Json(mut b): Json<CommandReq>) -> ApiResult<Json<Value>> {
     let host = app.lock().hosts.get(&id).map(|h| h.name.clone()).unwrap_or_default();
     trail.note(&host, [Some(&b.action), b.op.as_ref(), b.name.as_ref()].into_iter().flatten().map(String::as_str).collect::<Vec<_>>().join(" "));
-    let action = match b.action.as_str() {
+    let sudo = b.sudo.take();
+    let name = b.action.clone();
+    // Reading a service changes nothing.
+    let asked = if name == "service" && !matches!(b.op.as_deref(), Some("start" | "stop" | "restart")) { "" } else { name.as_str() };
+    let action = match name.as_str() {
         "check_updates" => Action::CheckUpdates,
         "update_system" => Action::UpdateSystem,
         "clean_system" => Action::CleanSystem,
@@ -443,18 +476,27 @@ async fn command(_: Session, State(app): State<Arc<App>>, Path(id): Path<String>
             if image.is_empty() {
                 return Err(ApiError::bad_request("set the image it follows first"));
             }
-            let cmd = app.enqueue(&parent, Action::UpdateOci { vmid, image }).ok_or_else(ApiError::not_found)?;
-            app.lock().oci_pending.insert(cmd.clone(), id);
+            let mut st = app.lock();
+            let h = st.hosts.get_mut(&parent).ok_or_else(ApiError::not_found)?;
+            let sudo = sealed(h, asked, sudo)?;
+            let cmd = nyx_srv::random_hex(8);
+            h.queue.push(Command { sudo, ..Command::new(cmd.clone(), Action::UpdateOci { vmid, image }) });
+            st.oci_pending.insert(cmd.clone(), id);
             return Ok(Json(json!({"id": cmd})));
         }
         _ => return Err(ApiError::bad_request("unknown action")),
     };
+    let mut st = app.lock();
+    let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
+    let sudo = sealed(h, asked, sudo)?;
     let cmd = if matches!(action, Action::UpdateSystem | Action::CleanSystem | Action::UpdateAgent) {
-        let mut st = app.lock();
-        let h = st.hosts.get_mut(&id).ok_or_else(ApiError::not_found)?;
-        h.start_update(vec![action], Timestamp::now().as_second()).ok_or_else(|| ApiError::bad_request("an update is already running on this host"))?
+        let cmd = h.start_update(vec![action], Timestamp::now().as_second()).ok_or_else(|| ApiError::bad_request("an update is already running on this host"))?;
+        h.seal(&cmd, sudo);
+        cmd
     } else {
-        app.enqueue(&id, action).ok_or_else(ApiError::not_found)?
+        let cmd = nyx_srv::random_hex(8);
+        h.queue.push(Command { sudo, ..Command::new(cmd.clone(), action) });
+        cmd
     };
     Ok(Json(json!({"id": cmd})))
 }
@@ -469,11 +511,15 @@ struct UpdateAll {
     /// Only these hosts; none, every host.
     #[serde(default)]
     ids: Vec<String>,
+    /// The sealed password of each host that asks for one, by host.
+    #[serde(default)]
+    sudo: std::collections::HashMap<String, String>,
 }
 
 async fn update_all(_: Session, State(app): State<Arc<App>>, body: Option<Json<UpdateAll>>) -> Json<Value> {
-    let only = body.map(|b| b.0).unwrap_or_default().ids;
-    Json(json!({"started": app.lock().update_all(Timestamp::now().as_second(), &only)}))
+    let UpdateAll { ids, mut sudo } = body.map(|b| b.0).unwrap_or_default();
+    sudo.retain(|_, b| b.len() <= MAX_BOX);
+    Json(json!({"started": app.lock().update_all(Timestamp::now().as_second(), &ids, sudo)}))
 }
 
 #[derive(Deserialize)]

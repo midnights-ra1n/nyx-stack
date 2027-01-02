@@ -102,7 +102,7 @@ pub fn render(st: &Fleet, now: i64, monitor_uptime_s: u64) -> String {
     for h in st.hosts.values() {
         let base = [("host", h.name.as_str()), ("host_id", h.id.as_str())];
         if !h.agent_version.is_empty() {
-            o.gauge("nyx_host_agent_outdated", "1 when the agent runs another version than the one wanted.", &base, b(h.agent_version != target));
+            o.gauge("nyx_host_agent_outdated", "1 when the agent runs another version than the one wanted.", &base, b(h.agent_behind(&target)));
         }
         if let Some(a) = st.uptime.host_availability(&h.id, today, 7) {
             o.gauge("nyx_host_availability_7d_percent", "Share of the last 7 days the host reported.", &base, a);

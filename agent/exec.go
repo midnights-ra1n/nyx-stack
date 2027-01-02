@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -82,8 +82,8 @@ func shInput(data, program string, args ...string) error {
 	return nil
 }
 
-// stream is sh for long commands: it tells the monitor how far they have come.
-func (a *agent) stream(env []string, parse func(string) *Progress, program string, args ...string) (string, error) {
+// stream is sh for long commands: it tells how far they have come.
+func stream(tell func(*Progress), env []string, parse func(string) *Progress, program string, args ...string) (string, error) {
 	c := exec.Command(program, args...)
 	c.Env = append(os.Environ(), env...)
 	c.WaitDelay = 10 * time.Second
@@ -104,7 +104,7 @@ func (a *agent) stream(env []string, parse func(string) *Progress, program strin
 		if l := strings.TrimRight(line, "\r\n"); line != "" {
 			if p := parse(l); p != nil && int(p.Pct) != shown {
 				shown = int(p.Pct)
-				a.tell(func(c *collector) { c.progress = p })
+				tell(p)
 			}
 			if !isAptStatus(l) {
 				text.WriteString(l + "\n")
@@ -118,65 +118,41 @@ func (a *agent) stream(env []string, parse func(string) *Progress, program strin
 	return done(program, text.String()+errs.String(), err)
 }
 
-// run carries out one command and leaves its result for the next report.
+// run carries out one command, most of them through the helper, and leaves its result for the
+// next report.
 func (a *agent) run(cfg Config, cmd Command) {
 	restart := false
 	act := cmd.Action
 	var out string
 	var err error
-	nas := truenasVersion() != ""
-	switch act.Type {
-	case "check_updates":
-		if nas {
-			l := truenasUpdate()
-			a.tell(func(c *collector) { c.setUpdates(l) })
-			out = fmt.Sprintf("%d TrueNAS update available", len(l))
-		} else if onHaos() {
-			if l := haUpdates(); l != nil {
-				a.tell(func(c *collector) { c.setUpdates(l) })
-				out = fmt.Sprintf("%d updates available", len(l))
-			} else {
-				err = errText("the Supervisor of Home Assistant did not answer")
-			}
-		} else if l := checkUpdates(); l != nil {
-			a.tell(func(c *collector) { c.setUpdates(l) })
-			out = fmt.Sprintf("%d updates available", len(l))
-		} else {
-			err = errText("no supported package manager")
-		}
-	case "update_system", "clean_system":
-		if nas {
-			err = errText("TrueNAS updates itself as a whole, from its web interface under System, Update: Nyx does not change its packages.")
-		} else if onHaos() {
-			err = errText("Home Assistant updates from its own interface, under Settings, where it can take a backup first.")
-		} else if act.Type == "update_system" {
-			out, err = a.upgrade()
-		} else {
-			out, err = a.clean()
-		}
-	case "update_agent":
+	switch {
+	case act.Type == "update_agent":
 		out, err = a.updateAgent(&cfg)
 		restart = err == nil
-	case "container":
-		if onHaos() {
-			out, err = haContainer(act.Op, act.Name)
-		} else {
-			out, err = runContainer(act.Op, act.Name)
-		}
-	case "service":
-		out, err = runService(act.Op, act.Name)
-	case "firewall":
-		out, err = changeFirewall(&cfg, FirewallChange{act.Op, act.Rule})
-		a.tell(func(c *collector) { c.firewallEvery.reset() }) // also after a failure: it may have been undone
-	case "repos":
-		out, err = writeRepos(act.Files)
-		a.tell(func(c *collector) { c.reposEvery.reset() })
-	case "update_oci":
-		out, err = updateOci(node(hostname()), act.Vmid, act.Image)
-	case "install_in_ct":
-		out, err = a.installInCt(&cfg, act.Vmid, act.Token, act.Key)
+	case act.Type == "service" && !serviceOp.MatchString(act.Op):
+		out, err = readService(act.Op, act.Name)
 	default:
-		err = errText("this agent (%s) is older than the monitor and cannot do this: update the agent", version)
+		var found *checked
+		by := caller{
+			progress:  func(p *Progress) { a.tell(func(c *collector) { c.progress = p }) },
+			reachable: func() bool { return monitorReachable(&cfg) },
+		}
+		out, err = a.root.call(request{Op: "command", Action: &act, Sudo: cmd.Sudo}, nil, by, 0, &found)
+		a.tell(func(c *collector) {
+			if found != nil {
+				c.setUpdates(list(found.Updates))
+				dnfRestart.Lock()
+				dnfRestart.names = found.Restart
+				dnfRestart.Unlock()
+			}
+			// Also after a failure: it may have been undone.
+			switch act.Type {
+			case "firewall":
+				c.firewallEvery.reset()
+			case "repos":
+				c.reposEvery.reset()
+			}
+		})
 	}
 	a.finish(cmd.ID, out, err)
 	if restart {
@@ -195,32 +171,17 @@ func (a *agent) finish(id, out string, err error) {
 	})
 }
 
+// updateAgent fetches the agent of the monitor and what proves where it comes from. The helper
+// checks it and puts it in place.
 func (a *agent) updateAgent(cfg *Config) (string, error) {
-	data, err := a.link.agentBinary(cfg)
+	program, err := a.link.agentBinary(cfg, agentFile())
 	if err != nil {
 		return "", err
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	if exe, err = filepath.EvalSymlinks(exe); err != nil {
-		return "", err
-	}
-	// Run once before it takes over: a binary for another processor, or cut short, would leave
-	// the host without an agent.
-	trial := exe + ".trial"
-	defer os.Remove(trial)
-	if err := replaceFile(trial, data, 0o755); err != nil {
-		return "", err
-	}
-	if _, err := within(20, trial, "version"); err != nil {
-		return "", wrap(err, "the new agent does not start on this host, the current one stays")
-	}
-	if err := os.Rename(trial, exe); err != nil { // atomic, a running binary can be replaced on Linux
-		return "", err
-	}
-	return "agent binary replaced, restarting", nil
+	// A monitor built by hand has neither: the helper says what to do then.
+	sums, _ := a.link.agentBinary(cfg, "SHA256SUMS")
+	signature, _ := a.link.agentBinary(cfg, "SHA256SUMS.sig")
+	return a.root.call(request{Op: "replace", Parts: [3]int{len(program), len(sums), len(signature)}}, slices.Concat(program, sums, signature), caller{}, binaryTimeout, nil)
 }
 
 // The installer the monitor serves, built into the agent so that both match. A test keeps it
@@ -233,22 +194,33 @@ var installSh []byte
 // that name first, then change what root is about to run.
 const ctInstall, ctBinary = "/root/.nyx-install.sh", "/root/.nyx-agent.bin"
 
-// installInCt puts the agent in a container from the host: the binary and the installer are
-// pushed first, as the container may have no curl. Arguments go straight to `pct`, never
-// through a shell.
-func (a *agent) installInCt(cfg *Config, vmid uint32, token, key string) (string, error) {
+// installInCt puts this very agent in a container from the host, with the installer, as the
+// container may have no curl. It reports where this host does, by its own settings. Arguments
+// go straight to `pct`, never through a shell.
+func (h *helper) installInCt(vmid uint32, token, key string) (string, error) {
 	if !word.MatchString(token) || !word.MatchString(key) {
 		return "", errText("invalid token or key")
 	}
-	data, err := a.link.agentBinary(cfg)
+	cfg, err := loadConfig(h.config)
+	if err != nil {
+		return "", err
+	}
+	bin, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
 	id := fmt.Sprint(vmid)
-	script, bin := runDir+"/ct"+id+"-install.sh", runDir+"/ct"+id+"-agent"
+	tmp, err := os.CreateTemp("", "nyx-install-*.sh") // in /tmp, under a name nobody can guess
+	if err != nil {
+		return "", err
+	}
+	script := tmp.Name()
 	defer os.Remove(script)
-	defer os.Remove(bin)
-	if err := errors.Join(os.WriteFile(script, installSh, 0o600), os.WriteFile(bin, data, 0o600)); err != nil {
+	if _, err := tmp.Write(installSh); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
 		return "", err
 	}
 	defer sh("pct", "exec", id, "--", "rm", "-f", ctInstall, ctBinary)

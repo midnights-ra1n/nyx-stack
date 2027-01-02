@@ -472,11 +472,11 @@ func (l *link) overHTTPS(cfg *Config, method, path string, headers [][2]string, 
 	return res.Header, data, nil
 }
 
-// agentBinary downloads the agent and checks the monitor's HMAC over its SHA-256, so that a
-// plain-HTTP LAN deployment cannot be fed a tampered binary. Over HTTPS, not the socket: it is
-// large and rare.
-func (l *link) agentBinary(cfg *Config) ([]byte, error) {
-	path := "/agent/v1/binary/nyx-agent-linux-" + arch()
+// agentBinary downloads the agent, or what comes with it, and checks the monitor's HMAC over its
+// SHA-256, so that a plain-HTTP LAN deployment cannot be fed a tampered binary. Over HTTPS, not
+// the socket: it is large and rare.
+func (l *link) agentBinary(cfg *Config, name string) ([]byte, error) {
+	path := "/agent/v1/binary/" + name
 	ts := uint64(time.Now().Unix())
 	headers, data, err := l.overHTTPS(cfg, "GET", path, [][2]string{{"x-nyx-token", cfg.token}, {"x-nyx-ts", strconv.FormatUint(ts, 10)}, {"x-nyx-sig", sign(cfg.key, ts, []byte(path))}}, nil, binaryLimit)
 	if err != nil {

@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 // Disk health from `smartctl -j`, reduced to ok, warn or crit plus remaining life.
@@ -59,10 +62,11 @@ func decode(text string, into any) bool {
 	return err == nil || errors.As(err, &odd)
 }
 
-// scanSmart gives nil when smartctl is missing, so the monitor keeps showing the last state.
+// scanSmart gives nil when nothing can be read, so the monitor keeps showing the last state.
 func scanSmart() []SmartDisk {
+	flash := emmc("/sys")
 	if !installed("smartctl") {
-		return nil
+		return flash
 	}
 	var found struct {
 		Devices []struct {
@@ -81,6 +85,55 @@ func scanSmart() []SmartDisk {
 		if decode(text, &s) && s.Status != nil {
 			out = append(out, parseSmart(d.Name, s))
 		}
+	}
+	return append(out, flash...)
+}
+
+// emmc is the wear of soldered flash, as in a Raspberry Pi CM or a mini PC, which smartctl does not
+// know: the kernel gives it in sysfs. From Beszel's agent (agent/emmc_linux.go, MIT, see
+// THIRD-PARTY.md). An SD card tells none of it.
+func emmc(sys string) (out []SmartDisk) {
+	dirs, _ := filepath.Glob(sys + "/class/block/mmcblk*")
+	for _, dir := range dirs {
+		name := filepath.Base(dir)
+		if !wholeDisk.MatchString(name) { // partitions, and the boot areas of the chip
+			continue
+		}
+		file := func(n string) string { return readFile(dir + "/device/" + n) }
+		// Newer kernels put both estimates in one file.
+		lives := strings.Fields(file("life_time"))
+		if len(lives) == 0 {
+			lives = []string{file("device_life_time_est_typ_a"), file("device_life_time_est_typ_b")}
+		}
+		used := uint64(0)
+		for _, l := range lives {
+			n, _ := strconv.ParseUint(l, 0, 8)
+			used = max(used, n)
+		}
+		end, _ := strconv.ParseUint(file("pre_eol_info"), 0, 8)
+		if used == 0 && end == 0 {
+			continue
+		}
+		d := SmartDisk{Device: "/dev/" + name, Model: file("name"), Serial: file("serial"), Kind: "eMMC"}
+		if sectors, ok := readNumber(dir + "/size"); ok {
+			d.Capacity = ptr(sectors * 512)
+		}
+		life := 101
+		if used > 0 { // JEDEC: 1 is up to 10 % used, 10 up to 100 %, 11 beyond
+			life = int(sub(100, (used-1)*10))
+			d.LifeLeftPct = ptr(uint8(life))
+		}
+		switch {
+		case end == 3:
+			d.Health, d.Reason = Crit, "its spare blocks are used up"
+		case life <= lifeCrit:
+			d.Health, d.Reason = Crit, fmt.Sprintf("%d%% life left", life)
+		case end == 2:
+			d.Health, d.Reason = Warn, "most of its spare blocks are used"
+		case life <= lifeWarn:
+			d.Health, d.Reason = Warn, fmt.Sprintf("%d%% life left", life)
+		}
+		out = append(out, d)
 	}
 	return out
 }

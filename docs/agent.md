@@ -1,9 +1,64 @@
 # Agent
 
-A single static binary written in Go, run by systemd as root. It opens no port: it calls the
+A single static binary written in Go, run by systemd as two services: `nyx-agent`, which talks to
+the monitor as a user without any right, and `nyx-agent-helper`, which is root and never touches the
+network. See [Rights on the host](#rights-on-the-host). It opens no port: it calls the
 monitor every 15 seconds (every 60 while nobody uses the monitor, with the eco pace on). It is
-about 8 MB on disk and 7 MB in memory, and takes about 0.3 s of CPU a minute on a server with
-195 services. The `install` job of the CI measures it on Linux for each commit.
+about 9 MB on disk. The `install` job of the CI measures its memory and CPU on Linux for each commit.
+
+## Rights on the host
+
+| Service | Runs as | Does |
+| --- | --- | --- |
+| `nyx-agent` | `nyx-agent`, a user of its own, in the `systemd-journal` group to read logs. No capability, no way to gain one, a read-only system | Talks to the monitor, reads `/proc`, `/sys`, the journal and systemd |
+| `nyx-agent-helper` | root | Answers `nyx-agent` on a Unix socket only that user can open, for a fixed list of things: SMART, Docker, the firewall, Proxmox, the package index, and the changes below |
+
+Most things ask for nothing. What changes the system asks for the **user name and password of
+someone who may use sudo on that host**, or of root where there is no sudo, as on Proxmox:
+
+| Asks for a password | Does not |
+| --- | --- |
+| Update system, Clean up | Every reading, logs included |
+| Firewall rules, package sources | Looking for updates |
+| Starting, stopping and restarting a service | Starting, stopping and restarting a Docker container |
+| Updating the image of an OCI container | Updating the agent, when a Nyx release signed it |
+| | Installing the agent in a new LXC container |
+| | The shutdown when a UPS runs out, as nobody may be there to type |
+
+- The browser encrypts the password for that host alone. The monitor carries it to the host without
+  being able to read it, and stores it nowhere. How, and against what:
+  [Security](security.md#the-agent-on-its-host).
+- **Do not ask again for 15 minutes** keeps it in the memory of the page. Reloading forgets it.
+- It takes HTTPS, like passkeys: over plain HTTP, someone on the network could change the page.
+- The account needs a password: one that only signs in with an SSH key has none to type. The host's
+  own PAM checks it, so its delays and lockouts apply. Five wrong ones close the gate for 15 minutes.
+
+### Choosing what asks
+
+Only root decides, on the host itself. Takes effect at once; the interface follows within a minute:
+
+```sh
+sudo nyx-agent allow update_system   # no password any more for system updates
+sudo nyx-agent deny container        # ask for Docker containers too
+sudo nyx-agent sudo-key              # the key of this host, to compare with the interface
+```
+
+The names are `update_system`, `clean_system`, `firewall`, `repos`, `service`, `update_oci`,
+`container`, `power_off` and `install_in_ct`. They are kept in `/etc/nyx/agent-allow`.
+
+**Install system updates automatically** only works on hosts with `update_system` allowed, as
+nobody is there to type a password. The others are checked, and wait for you.
+
+### Agents from before 1.6.0
+
+They ran as root. The update moves them by itself: the new agent makes its user, writes the two
+services and starts again under them, see `journalctl -u nyx-agent-setup`. Should that fail, it
+goes on as root and says so in its log; `sudo nyx-agent setup` tries again. An LXC container without
+the **nesting** option cannot mount what the read-only system needs: that part is then left out
+(`/etc/systemd/system/nyx-agent.service.d/50-nyx-sandbox.conf`), the user without rights stays.
+
+In Docker and on Home Assistant OS there is no systemd to run two services: the agent does it all
+in its container, with the rights you gave that container, and asks for no password.
 
 ## Installing
 
@@ -126,8 +181,9 @@ sudo systemctl start nyx-agent
 
 Copy the [minimal agent compose file](deployment.md#minimal-compose-files), or use the
 `agent` profile of the full `compose.yaml`. It needs the host's PID namespace and
-network, and privileges for SMART. It cannot apply system updates, and the
-self-update is lost when the container is recreated, so prefer systemd where you can.
+network, and privileges for SMART. It cannot apply system updates, the
+self-update is lost when the container is recreated, and it has all the
+[rights](#rights-on-the-host) of root, so prefer systemd where you can.
 
 ### TrueNAS SCALE
 
@@ -140,6 +196,8 @@ adapts, as its system is read-only and replaced by each upgrade:
 - A **Post Init** script, *Nyx agent*, appears under **System, Advanced, Init/Shutdown
   Scripts**: it puts the service back at each boot, so the agent survives upgrades.
 - smartmontools is already there; nothing is installed with apt, which TrueNAS turns off.
+- The user `nyx-agent` must be able to reach the folder: each folder above it needs the execute
+  right for everyone. Otherwise the agent runs as root at the next boot, and its log says so.
 
 With Ansible, set `nyx_agent_dir` for the same choice.
 
@@ -367,8 +425,9 @@ Caddy and Traefik pass WebSockets on as they are. Agent binary downloads still u
 | ZFS cache and datasets | Every 5 min, when changed | ARC size, its limit, hits and misses from `/proc/spl/kstat/zfs/arcstats`; each file system and volume with `zfs list`: used, available, data alone, compression ratio, quota. The 300 biggest at most |
 | TrueNAS | Every 5 min, when changed | Alerts and tasks from its middleware. See [TrueNAS SCALE](#truenas-scale) |
 | UPS | Once a minute, when changed | From the NUT server of the host, `127.0.0.1:3493`, and its apcupsd daemon, `127.0.0.1:3551`. Nothing is started where there is none |
-| Graphics cards | Once a minute, when changed | NVIDIA through `nvidia-smi`, AMD through sysfs: load, memory, temperature, power |
-| SMART health and remaining life | Periodically | Physical hosts. Summarised as a simple state |
+| Graphics cards | Once a minute, when changed | NVIDIA through `nvidia-smi`, AMD and Intel's discrete cards through sysfs: load, memory, temperature, power, as far as the driver tells |
+| Fans | Each report | The speed of each, from the kernel's hardware sensors. None in an LXC container |
+| SMART health and remaining life | Periodically | Physical hosts. Summarised as a simple state. Soldered flash (eMMC) too, whose wear the kernel gives without smartctl |
 | Logs | Once a minute, when there are new lines | Warnings and above, through journald |
 | Live logs | Every 2 s, only while someone watches this host | Info and above, nothing stored. See [live logs](monitoring.md#live-logs) |
 
@@ -530,8 +589,12 @@ first.
 | Path | Purpose |
 | --- | --- |
 | `/usr/local/bin/nyx-agent` | Binary (`/usr/bin` when installed from a package) |
-| `/etc/nyx/agent.conf` | Configuration, mode 0600. On TrueNAS, a link to `agent.conf` in the agent's folder on the data pool |
+| `/etc/nyx/agent.conf` | Configuration, written by root and read by the agent (mode 0640, group `nyx-agent`). On TrueNAS, a link to `agent.conf` in the agent's folder on the data pool, where the two files below are too |
+| `/etc/nyx/agent-sudo.key` | The private key passwords are encrypted for, root only. Made on the host, it never leaves it |
+| `/etc/nyx/agent-allow` | What asks for no password, once `nyx-agent allow` or `deny` changed it |
+| `/etc/systemd/system/nyx-agent.service`, `nyx-agent-helper.service` | The services (`/usr/lib/systemd/system` from a package). Put your changes in `systemctl edit` |
 | `/run/nyx-agent/` | tmpfs: journal cursors |
+| `/run/nyx-agent-helper/sock` | The socket between the two |
 
 ## Removing
 
@@ -541,7 +604,7 @@ On the host, as root:
 sudo "$(command -v nyx-agent)" uninstall
 ```
 
-This stops and disables the service, and removes the binary, the unit and
+This stops and disables the two services, and removes the binary, the units, the user, the key and
 `/etc/nyx/agent.conf`, or the package if it came from one. `/etc/nyx` goes too, unless a
 server on the same host still uses it. It works without the monitor. The dialog behind
 **Delete host** shows this line.
@@ -600,7 +663,9 @@ containers of that host, including Nyx if it runs there. The run then disappears
 the page, while the updates themselves go on.
 
 The agent never contacts GitHub. It takes the binary its monitor ships, which keeps its
-version in step with the server.
+version in step with the server. As part of it is root, the helper only takes one signed by the
+Nyx release key, and never an older one than itself: the word of the monitor is not enough. To hand
+out agents you built yourself, run `sudo nyx-agent allow unsigned_agent` on each host.
 
 Agents up to 1.5.2 were written in Rust. They move to the one in Go by themselves, with the
 same daily update or **Update agent**: same service, same settings, nothing to reinstall. The CI
@@ -616,6 +681,7 @@ and hands them out, still signed by itself, with the daily update or **Update ag
 Releases carry these binaries from the version that added the option. A new install takes
 the shipped agent first, then moves to beta with its first update.
 
-Unticking brings agents back to the version the monitor ships, with their next update. A
+Unticking keeps the agents at their beta until the monitor ships a newer version, as they refuse
+an older one. To go back at once, run the install line on the host. A
 beta agent can need a newer monitor than yours, so try it on a monitor that is not far
 behind. To move the servers too, see [Release channels](deployment.md#release-channels).
