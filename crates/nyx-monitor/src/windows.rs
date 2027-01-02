@@ -5,7 +5,7 @@
 use crate::state::{App, Host, State as Monitor};
 use axum::{extract::State, routing::get, Json, Router};
 use nyx_srv::in_days;
-use jiff::{civil::DateTime, tz::TimeZone, SignedDuration, ToSpan, ZonedDateTime};
+use jiff::{civil::DateTime, tz::TimeZone, SignedDuration, Timestamp, ToSpan, ZonedDateTime};
 use nyx_srv::{auth::Session, ApiResult, Pb};
 use serde_json::{json, Value};
 use std::{collections::HashSet, sync::Arc};
@@ -62,9 +62,17 @@ impl Window {
         (Some(last), Some(last + in_days(days)))
     }
 
-    /// When the one under way ends.
-    fn until(&self, now: DateTime) -> Option<DateTime> {
-        self.around(now).0.map(|s| s + SignedDuration::from_mins(self.minutes)).filter(|end| now < *end)
+    /// When the one under way ends. Counted in time that passes, not on the clock: one set at an
+    /// hour skipped in spring starts an hour later, as digests and backups do, and none lasts an
+    /// hour more in autumn.
+    fn until(&self, now: &ZonedDateTime) -> Option<Timestamp> {
+        let (last, next) = self.around(now.datetime());
+        // In autumn, the clock goes back before a start that has come.
+        [last, next].into_iter().flatten().find_map(|s| {
+            let start = s.to_zoned_datetime(now.time_zone().clone()).ok()?.timestamp();
+            let end = start.checked_add(SignedDuration::from_mins(self.minutes)).ok()?;
+            (start <= now.timestamp() && now.timestamp() < end).then_some(end)
+        })
     }
 
     fn names(&self, h: &Host) -> bool {
@@ -77,7 +85,7 @@ pub async fn load(pb: &Pb) -> anyhow::Result<Vec<Window>> {
 }
 
 /// Marks what the windows under way cover. Returns the hosts and the probes newly covered.
-fn cover(st: &mut Monitor, now: DateTime) -> (Vec<String>, Vec<String>) {
+fn cover(st: &mut Monitor, now: &ZonedDateTime) -> (Vec<String>, Vec<String>) {
     let on: Vec<&Window> = st.windows.iter().filter(|w| w.until(now).is_some()).collect();
     let named: HashSet<String> = st.hosts.values().filter(|h| on.iter().any(|w| w.names(h))).map(|h| h.id.clone()).collect();
     let probes: HashSet<String> = st.probes.keys().filter(|id| on.iter().any(|w| w.everything || w.probes.contains(*id))).cloned().collect();
@@ -101,7 +109,7 @@ fn cover(st: &mut Monitor, now: DateTime) -> (Vec<String>, Vec<String>) {
 }
 
 pub async fn tick(app: &App) -> anyhow::Result<()> {
-    let (hosts, probes) = cover(&mut app.lock(), ZonedDateTime::now().datetime());
+    let (hosts, probes) = cover(&mut app.lock(), &ZonedDateTime::now());
     for id in hosts {
         app.silence(&id).await?;
     }
@@ -116,10 +124,10 @@ pub async fn tick(app: &App) -> anyhow::Result<()> {
 async fn list(_: Session, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let mut rows = app.core.pb.list("maintenance_windows", "", "name").await?;
     let windows: Vec<Window> = rows.iter().map(Window::parse).collect();
-    let now = ZonedDateTime::now().datetime();
-    let epoch = |t: Option<DateTime>| t.and_then(|t| t.to_zoned_datetime(TimeZone::system()).ok()).map(|t| t.timestamp().as_second());
+    let now = ZonedDateTime::now();
     for (r, w) in rows.iter_mut().zip(&windows) {
-        (r["until"], r["next"]) = (json!(epoch(w.until(now))), json!(epoch(w.around(now).1)));
+        let next = w.around(now.datetime()).1.and_then(|t| t.to_zoned_datetime(TimeZone::system()).ok()).map(|t| t.timestamp());
+        (r["until"], r["next"]) = (json!(w.until(&now).map(Timestamp::as_second)), json!(next.map(Timestamp::as_second)));
     }
     app.lock().windows = windows;
     if !app.lock().cluster.passive() {
@@ -142,10 +150,25 @@ mod tests {
     fn at(s: &str) -> DateTime {
         DateTime::strptime("%Y-%m-%dT%H:%M", s).unwrap()
     }
+    fn utc(s: &str) -> ZonedDateTime {
+        at(s).to_zoned_datetime(TimeZone::UTC).unwrap()
+    }
+
+    #[test]
+    fn a_window_lasts_what_it_says_when_the_clocks_change() {
+        // Paris without its database: an hour ahead, two from the last Sunday of March to October's.
+        let paris = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let on = |start: &str, t: &str| window(start, 60, "daily").until(&t.parse::<Timestamp>().unwrap().to_zoned_datetime(paris.clone())).is_some();
+        // 2027-03-28, 02:00 is 03:00: one at 02:30 runs from 03:30 to 04:30, 01:30 to 02:30 UTC.
+        assert!(!on("2027-03-01T02:30", "2027-03-28T01:15:00Z") && on("2027-03-01T02:30", "2027-03-28T01:45:00Z") && !on("2027-03-01T02:30", "2027-03-28T02:30:00Z"));
+        // 2027-10-31, 02:00 to 03:00 comes twice, from 00:00 UTC: an hour is an hour.
+        assert!(on("2027-10-01T02:00", "2027-10-31T00:30:00Z") && !on("2027-10-01T02:00", "2027-10-31T01:30:00Z"));
+        assert!(on("2027-10-01T02:30", "2027-10-31T01:15:00Z"), "02:15, for the second time");
+    }
 
     #[test]
     fn a_window_comes_back_as_asked() {
-        let on = |w: &Window, t: &str| w.until(at(t)).is_some();
+        let on = |w: &Window, t: &str| w.until(&utc(t)).is_some();
         let once = window("2027-01-05T03:00", 60, "");
         assert!(!on(&once, "2027-01-05T02:59") && on(&once, "2027-01-05T03:00") && on(&once, "2027-01-05T03:59") && !on(&once, "2027-01-05T04:00") && !on(&once, "2027-01-06T03:30"));
         let late = window("2027-01-05T23:30", 60, "daily");
@@ -171,11 +194,11 @@ mod tests {
             st.hosts.insert(id.into(), Host::from_record(&json!({"id": id, "parent": parent, "tags": tags})));
         }
         st.windows = vec![window("2027-01-05T03:00", 60, "")];
-        let mut new = cover(&mut st, at("2027-01-05T03:10")).0;
+        let mut new = cover(&mut st, &utc("2027-01-05T03:10")).0;
         new.sort();
         assert_eq!(new, ["nas", "pve", "vm"]);
-        assert!(cover(&mut st, at("2027-01-05T03:20")).0.is_empty(), "told once");
-        cover(&mut st, at("2027-01-05T05:00"));
+        assert!(cover(&mut st, &utc("2027-01-05T03:20")).0.is_empty(), "told once");
+        cover(&mut st, &utc("2027-01-05T05:00"));
         assert!(st.hosts.values().all(|h| !h.maintained));
     }
 }

@@ -1322,7 +1322,7 @@ impl App {
             // An alert already open stays, as below for guests.
             all.into_iter().map(|(id, wanted)| {
                 let (on, seen) = st.hosts.get(&id).map(|h| (h.alerting.depends_on.clone(), h.last_seen)).unwrap_or_default();
-                let held = wanted.is_some() && !on.is_empty() && !st.alerts.contains_key(&format!("offline:{id}")) && crate::depends::blocked(st, &on, seen, now);
+                let held = wanted.is_some() && !on.is_empty() && !st.alerts.contains_key(&format!("offline:{id}")) && !crate::depends::circles(st, &on, &id) && crate::depends::blocked(st, &on, seen, now);
                 (id, wanted.filter(|_| !held))
             }).collect()
         };
