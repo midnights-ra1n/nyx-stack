@@ -86,7 +86,7 @@ their host key, and browsers still need a session.
 
 ## Set it up
 
-You need a Cloudflare account (the free plan works, see [costs](#costs)), Node.js 20 or
+You need a Cloudflare account (the free plan works, see [costs](#costs)), Node.js 22 or
 later, and pnpm. Deploy one Worker per server: one for the monitor and, if you use it,
 one for the manager.
 

@@ -42,7 +42,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with: { version: 12 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 22 }
+        with: { node-version: 26 }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: notifier/go.mod, check-latest: true, cache-dependency-path: '*/go.sum' }
       - run: make web notifier agent pocketbase ARCH=${{ matrix.arch }}
@@ -87,7 +87,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with: { version: 12 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 22 }
+        with: { node-version: 26 }
       - run: cd web && pnpm install --frozen-lockfile && pnpm vite build --mode desktop
       - run: cargo install tauri-cli --version "^2" --locked
       # The first `version =` only. Perl, not sed: the same on the three systems.
