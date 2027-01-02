@@ -90,7 +90,7 @@ func (c Config) check() error {
 		return errors.New("the relay key must be 64 hexadecimal characters")
 	}
 	// A line break would add settings of its own to the file.
-	if strings.ContainsAny(c.url+c.token+c.key+c.metricsToken, "\r\n") {
+	if strings.ContainsAny(c.url+c.token+c.key+c.metricsToken+strings.Join(c.dnsNames(), "")+strings.Join(c.backups, ""), "\r\n") {
 		return errors.New("a setting holds a line break")
 	}
 	return nil
@@ -173,7 +173,8 @@ func parseDNS(s string) ([]netip.Addr, error) {
 	var out []netip.Addr
 	for _, v := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' }) {
 		ip, err := netip.ParseAddr(v)
-		if err != nil {
+		// A zone may hold anything, a line break included.
+		if err != nil || ip.Zone() != "" {
 			return nil, fmt.Errorf("%q is not an IP address", v)
 		}
 		out = append(out, ip)

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"os/user"
@@ -78,13 +79,74 @@ type gate struct {
 	mu      sync.Mutex
 	key     *ecdh.PrivateKey
 	started time.Time
-	// The boxes opened, so that none serves twice, and when wrong passwords came.
-	used  map[string]time.Time
-	wrong []time.Time
+	// Where `seen` is kept: whoever controls the agent can have this process start again, which
+	// must neither give five more guesses nor let a box serve twice.
+	memory string
+	seen   *seen
 }
 
+// seen is what was tried: when each box was opened, by its point, and when wrong passwords came.
+type seen struct {
+	Used  map[string]int64 `json:"used"`
+	Wrong []int64          `json:"wrong"`
+}
+
+// Not in the folder of the socket, which is made anew at each start.
+const gateMemory = "/run/nyx-agent-gate.json"
+
 func newGate(config string) *gate {
-	return &gate{off: !exists("/run/systemd/system"), dir: filepath.Dir(config), check: checkSudo, started: time.Now(), used: map[string]time.Time{}}
+	return &gate{off: !exists("/run/systemd/system"), dir: filepath.Dir(config), check: checkSudo, started: time.Now(), memory: gateMemory}
+}
+
+// recall reads what was tried before this start, and forgets what no longer counts.
+func (g *gate) recall(now time.Time) error {
+	if g.seen == nil {
+		g.seen = &seen{}
+		b, err := os.ReadFile(g.memory)
+		if err == nil {
+			err = json.Unmarshal(b, g.seen)
+		}
+		if err != nil && !os.IsNotExist(err) {
+			g.seen = nil
+			return wrap(err, "sudo: %s cannot be read, remove it", g.memory)
+		}
+		if g.seen.Used == nil {
+			g.seen.Used = map[string]int64{}
+		}
+	}
+	g.seen.Wrong = slices.DeleteFunc(g.seen.Wrong, func(t int64) bool { return now.Sub(time.Unix(t, 0)) > wrongAge })
+	maps.DeleteFunc(g.seen.Used, func(_ string, t int64) bool { return now.Sub(time.Unix(t, 0)) > 2*boxAge })
+	return nil
+}
+
+// makeKey leaves the key that is there, if any: two may start at once, as while an agent moves from
+// root to its own user, and the first one in place is the key of both.
+func makeKey(path string) error {
+	k, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), sudoKey+".*") // mode 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(hex.EncodeToString(k.Bytes()) + "\n")
+	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
+		return err
+	}
+	if err := os.Link(tmp.Name(), path); err != nil && !os.IsExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (g *gate) remember() error {
+	b, err := json.Marshal(g.seen)
+	if err != nil {
+		return err
+	}
+	return replaceFile(g.memory, b, 0o600, -1)
 }
 
 // describe is nil where no password is ever asked.
@@ -109,12 +171,10 @@ func (g *gate) load() error {
 	path := filepath.Join(g.dir, sudoKey)
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		k, err := ecdh.P256().GenerateKey(rand.Reader)
-		if err != nil {
+		if err := makeKey(path); err != nil {
 			return err
 		}
-		g.key = k
-		return replaceFile(path, []byte(hex.EncodeToString(k.Bytes())+"\n"), 0o600, -1)
+		b, err = os.ReadFile(path)
 	}
 	if err != nil {
 		return err
@@ -150,14 +210,11 @@ func (g *gate) pass(act Action, box string) (Action, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := time.Now()
-	g.wrong = slices.DeleteFunc(g.wrong, func(t time.Time) bool { return now.Sub(t) > wrongAge })
-	for k, at := range g.used {
-		if now.Sub(at) > 2*boxAge {
-			delete(g.used, k)
-		}
+	if err := g.recall(now); err != nil {
+		return act, err
 	}
-	if len(g.wrong) >= maxWrong {
-		return act, errText("sudo: too many wrong passwords, try again in %d minutes", int(time.Until(g.wrong[0].Add(wrongAge)).Minutes())+1)
+	if len(g.seen.Wrong) >= maxWrong {
+		return act, errText("sudo: too many wrong passwords, try again in %d minutes", int(time.Until(time.Unix(g.seen.Wrong[0], 0).Add(wrongAge)).Minutes())+1)
 	}
 	if err := g.load(); err != nil {
 		return act, err
@@ -167,7 +224,7 @@ func (g *gate) pass(act Action, box string) (Action, error) {
 		return act, err
 	}
 	sent := time.Unix(c.At, 0)
-	switch _, seen := g.used[id]; {
+	switch _, seen := g.seen.Used[id]; {
 	case seen:
 		return act, errText("sudo: this password was sent once already, type it again")
 	case now.Sub(sent).Abs() > boxAge:
@@ -178,11 +235,20 @@ func (g *gate) pass(act Action, box string) (Action, error) {
 	case c.Action.Type != act.Type:
 		return act, errText("sudo: this password was typed for something else")
 	}
-	g.used[id] = now
+	// Counted as wrong until it proves right: a check that is cut short still counts.
+	g.seen.Used[id] = now.Unix()
+	g.seen.Wrong = append(g.seen.Wrong, now.Unix())
+	if err := g.remember(); err != nil {
+		return act, wrap(err, "sudo: no password can be checked")
+	}
 	if err := g.check(c.User, c.Password); err != nil {
-		g.wrong = append(g.wrong, now)
-		logf("sudo: %s refused to %q: %v", act.Type, c.User, err)
+		// Not the name given: people type their password there by mistake, and the agent reads the log.
+		logf("sudo: %s refused: %v", act.Type, err)
 		return act, wrap(err, "sudo")
+	}
+	g.seen.Wrong = g.seen.Wrong[:len(g.seen.Wrong)-1]
+	if err := g.remember(); err != nil {
+		logf("sudo: %v", err)
 	}
 	logf("sudo: %s approved by %s", act.Type, c.User)
 	return c.Action, nil
@@ -214,7 +280,7 @@ func openBox(key *ecdh.PrivateKey, box string) (c credentials, id string, err er
 	if !ok || json.Unmarshal(text, &c) != nil {
 		return c, "", unreadable
 	}
-	return c, string(b[:pointLen]), nil
+	return c, hex.EncodeToString(b[:pointLen]), nil
 }
 
 // fingerprint is what a person compares: the start of the SHA-256 of a public key.

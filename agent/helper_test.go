@@ -41,6 +41,7 @@ func testGate(t *testing.T) (*gate, string, *[]string) {
 	asked := &[]string{}
 	g := newGate(filepath.Join(t.TempDir(), "agent.conf"))
 	g.off = false
+	g.memory = filepath.Join(g.dir, "gate.json")
 	g.started = time.Now().Add(-time.Minute)
 	g.check = func(user, password string) error {
 		*asked = append(*asked, user)
@@ -129,10 +130,67 @@ func TestWrongPasswordsCloseTheGate(t *testing.T) {
 		t.Error(err)
 	}
 	eq(t, len(*asked), maxWrong)
-	for i := range g.wrong {
-		g.wrong[i] = g.wrong[i].Add(-wrongAge)
+
+	// Whoever has the agent can have the helper start again: that gives no more guesses.
+	again := func() {
+		g2 := newGate(filepath.Join(g.dir, "agent.conf"))
+		g2.off, g2.memory, g2.check, g2.started = false, g.memory, g.check, g.started
+		g = g2
 	}
-	eq(t, try("right"), nil)
+	again()
+	if err := try("right"); err == nil || !strings.Contains(err.Error(), "too many") {
+		t.Error("a restart opens the gate", err)
+	}
+	for i := range g.seen.Wrong {
+		g.seen.Wrong[i] -= int64(wrongAge.Seconds()) + 1
+	}
+	b := box(t, key, credentials{"alice", "right", time.Now().Unix() + 60, act}) // a browser whose clock is ahead
+	_, err := g.pass(act, b)
+	eq(t, err, nil)
+	eq(t, len(g.seen.Wrong), 0, "a right password is not a wrong one")
+	again()
+	if _, err := g.pass(act, b); err == nil || !strings.Contains(err.Error(), "sent once already") {
+		t.Error("a restart lets a box serve twice", err)
+	}
+}
+
+func TestTwoStartsAtOnceShareOneKey(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "agent.conf")
+	keys := make(chan string, 8)
+	for range cap(keys) {
+		go func() {
+			g := newGate(config)
+			g.off = false
+			if i, err := g.describe(); err != nil {
+				keys <- err.Error()
+			} else {
+				keys <- i.Key
+			}
+		}()
+	}
+	first := <-keys
+	for range cap(keys) - 1 {
+		eq(t, <-keys, first)
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(config), "*"))
+	eq(t, len(left), 1, left)
+}
+
+func TestASettingAddsNoOther(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.conf")
+	os.WriteFile(path, []byte("NYX_URL=https://monitor\nNYX_TOKEN=t\nNYX_KEY=k\n"), 0o600)
+	h := newHelper(path)
+	for _, s := range []settable{
+		{Kind: kindVM, DNS: []string{"fe80::1%x\nNYX_RELAY_KEY=" + strings.Repeat("ab", 32)}},
+		{Kind: kindVM, DNS: []string{"fe80::1%eth0"}},
+		{Kind: kindVM, Backups: []string{"https://a\nNYX_METRICS_LISTEN=x"}},
+		{Kind: "vm\nNYX_DNS=1.1.1.1"},
+	} {
+		if h.save(s) == nil {
+			t.Errorf("%+v was saved", s)
+		}
+	}
+	eq(t, strings.Count(readFile(path), "\n"), 2)
 }
 
 func TestRootSaysWhatIsFree(t *testing.T) {
@@ -181,6 +239,7 @@ func TestTheHelperAnswersOverItsSocket(t *testing.T) {
 	os.WriteFile(config, []byte("NYX_URL=https://monitor\nNYX_TOKEN=t\nNYX_KEY=k\nNYX_KIND=vm\n"), 0o600)
 	h := newHelper(config)
 	h.gate.off = false
+	h.gate.memory = filepath.Join(dir, "gate.json")
 	h.gate.check = func(string, string) error { return nil }
 	l, err := net.Listen("unix", filepath.Join(dir, "sock"))
 	if err != nil {
