@@ -49,6 +49,11 @@ The panel and **Test the connection**, in **Settings, Integrations**, give RTE's
 - **The dialog wants HTTPS**: open Nyx over HTTPS, or run `sudo nyx-agent allow` with the action it
   names on the host.
 
+## The agent does not update itself
+
+- **"the monitor sends no signature"**: the monitor is older than 1.6.0. Update it, then the agents.
+- **"not signed"** with a monitor you built: `sudo nyx-agent allow unsigned_agent` on the host.
+
 ## The agent misses SMART, Docker or the firewall
 
 These come from its root part: `systemctl status nyx-agent-helper`. When it is missing,

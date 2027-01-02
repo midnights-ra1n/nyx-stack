@@ -12,7 +12,8 @@ What users notice in each stable release. Files and betas are on the
   themselves with their update. See [Rights on the host](docs/agent.md#rights-on-the-host).
 - **A sudo password for what matters**: system updates, clean-up, firewall, package sources and
   services ask for an account of the host that may use sudo. It is encrypted in your browser for that
-  host alone; Nyx cannot read it and stores it nowhere. It takes HTTPS. Without it, or for
+  host alone; Nyx cannot read it and stores it nowhere. The first time, you compare the key of the
+  host. Update the monitor before the agents. It takes HTTPS. Without it, or for
   **Install system updates automatically**, run `sudo nyx-agent allow update_system` on the host.
 - **Agent updates** must be signed by a Nyx release, and never go back to an older version. If you build
   Nyx yourself, run `sudo nyx-agent allow unsigned_agent` on your hosts.

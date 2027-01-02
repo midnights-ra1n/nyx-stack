@@ -21,6 +21,8 @@ const (
 	etcUnits   = "/etc/systemd/system/"
 	pkgUnits   = "/usr/lib/systemd/system/"
 	dropIn     = etcUnits + agentName + ".service.d/50-nyx-sandbox.conf"
+	// The version that last tried to move this host since it started.
+	movedFile = "/run/nyx-agent-moved"
 	// Tells the units written here from those of an admin.
 	unitMark = "# Written by `nyx-agent setup`: put your changes in `systemctl edit`, not here.\n"
 )
@@ -37,13 +39,26 @@ func helperInstalled() bool {
 // setup prepares the host. `moving` is for an agent that ran as root until now: should the new
 // way fail, it goes on as before rather than leave the host without an agent.
 func setup(config string, moving bool) error {
+	err := prepare(config)
+	// Before the services are there, the one of before is as it was.
+	if err == nil || !moving || !unitIsNew() {
+		return err
+	}
+	keep := writeDropIn(asRoot)
+	sh("systemctl", "restart", agentName)
+	return errors.Join(wrap(err, "the agent still runs as root, run `nyx-agent setup` once this is solved"), keep)
+}
+
+// prepare leaves the services for last: whatever fails before them changes nothing of how the
+// agent runs.
+func prepare(config string) error {
 	if os.Geteuid() != 0 {
 		return errText("run this as root")
 	}
 	if !exists("/run/systemd/system") {
 		return errText("this needs systemd: elsewhere, `nyx-agent run` does it all alone")
 	}
-	gid, err := writeUnits(config)
+	gid, err := makeUser()
 	if err != nil {
 		return err
 	}
@@ -56,35 +71,43 @@ func setup(config string, moving bool) error {
 	if err != nil {
 		return err
 	}
+	configured := exists(config)
+	if configured {
+		if err := openSettings(config, gid); err != nil {
+			return err
+		}
+	}
+	if err := writeUnits(config); err != nil {
+		return err
+	}
 	if _, err := sh("systemctl", "enable", helperName, agentName); err != nil {
 		return err
 	}
-	if !exists(config) {
+	if !configured {
 		fmt.Println("no settings yet: run `nyx-agent configure`, then `systemctl start nyx-agent`")
 		return nil
-	}
-	if err := openSettings(config, gid); err != nil {
-		return err
 	}
 	if _, err := sh("systemctl", "restart", helperName); err != nil {
 		return err
 	}
 	if err := startAgent(); err != nil {
-		if !moving {
-			return err
-		}
-		keep := writeDropIn(sandboxes[1] + "User=root\nGroup=root\n")
-		sh("systemctl", "restart", agentName)
-		return errors.Join(wrap(err, "the agent still runs as root, run `nyx-agent setup` once this is solved"), keep)
+		return err
 	}
 	fmt.Println("nyx-agent runs as its own user. Key that sudo passwords are sealed for:", fingerprint(key.Key))
 	return nil
 }
 
 // setupOnce moves an agent of before, which systemd starts as root, to its two services. In a
-// unit of its own, as it restarts this one.
+// unit of its own, as it restarts this one. The service of before can come back after the move, as
+// with the installer of an older version: what tells is that service, not whether a helper is there.
+// Once for each start of the host and version, as a service root keeps for itself would loop.
 func setupOnce(config string) {
-	if os.Geteuid() != 0 || os.Getenv("INVOCATION_ID") == "" || onHaos() || !exists("/run/systemd/system") || helperInstalled() {
+	if os.Geteuid() != 0 || os.Getenv("INVOCATION_ID") == "" || onHaos() || !exists("/run/systemd/system") || unitIsNew() || readFile(movedFile) == version {
+		return
+	}
+	err := replaceFile(movedFile, []byte(version), 0o600, -1)
+	if err != nil {
+		logf("still running as root: %v", err)
 		return
 	}
 	exe, err := os.Executable()
@@ -98,9 +121,18 @@ func setupOnce(config string) {
 	logf("moving to a user without rights: see `journalctl -u nyx-agent-setup`")
 }
 
-// writeUnits makes the user and brings the services to this version. Those of a package are its
-// own: what was written here before it came then goes.
-func writeUnits(config string) (gid int, err error) {
+// unitIsNew tells whether the service in force is one that gives the agent its own user.
+func unitIsNew() bool {
+	for _, dir := range []string{etcUnits, pkgUnits} {
+		if text := readFile(dir + agentName + ".service"); text != "" {
+			return strings.Contains(text, "\nUser="+agentName+"\n")
+		}
+	}
+	return false
+}
+
+// makeUser makes the user of the agent, and gives its group.
+func makeUser() (gid int, err error) {
 	if _, _, err := agentUser(); err != nil {
 		if _, err := sh("useradd", "--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", agentName); err != nil {
 			return 0, err
@@ -112,12 +144,16 @@ func writeUnits(config string) (gid int, err error) {
 			return 0, err
 		}
 	}
-	if _, gid, err = agentUser(); err != nil {
-		return 0, err
-	}
+	_, gid, err = agentUser()
+	return gid, err
+}
+
+// writeUnits brings the services to this version. Those of a package are its own: what was
+// written here before it came then goes.
+func writeUnits(config string) error {
 	exe, err := os.Executable()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	packaged, changed := exists(pkgUnits+helperName+".service"), false
 	for _, name := range []string{helperName, agentName} {
@@ -130,13 +166,13 @@ func writeUnits(config string) (gid int, err error) {
 			err, changed = replaceFile(path, []byte(want), 0o644, -1), true
 		}
 		if err != nil {
-			return 0, err
+			return err
 		}
 	}
 	if changed {
 		_, err = sh("systemctl", "daemon-reload")
 	}
-	return gid, err
+	return err
 }
 
 // unitFor is the unit of the package, for where this agent and its settings are.
@@ -178,6 +214,10 @@ var sandboxes = []string{
 	"",
 	"ProtectSystem=no\nProtectHome=no\nPrivateTmp=no\nProtectProc=default\nProtectKernelTunables=no\nProtectKernelModules=no\nProtectKernelLogs=no\nProtectControlGroups=no\nProtectClock=no\nProtectHostname=no\nDevicePolicy=auto\nDeviceAllow=\n",
 }
+
+// asRoot is the way back to an agent that runs as root: with what root may do, which the service
+// takes away.
+var asRoot = sandboxes[1] + "User=root\nGroup=root\nCapabilityBoundingSet=~\n"
 
 // startAgent starts the service and sees it stay up, with the tightest sandbox that works here.
 func startAgent() error {
@@ -278,6 +318,14 @@ func uninstall(config string) error {
 	if err := removeConfig(config); err != nil {
 		return err
 	}
+	for _, left := range []string{fwSnapshot, gateMemory, movedFile} {
+		if err := removeFile(left); err != nil {
+			return err
+		}
+	}
+	os.RemoveAll(helperDir)
+	os.Remove("/var/lib/nyx-agent")      // only when no container was being made again
+	os.Remove(filepath.Dir(defaultPath)) // only when no server uses it
 	// On TrueNAS the agent, its settings and its start script share one folder of a data pool.
 	dir := filepath.Dir(exe)
 	units := cmp.Or(removeFile(etcUnits+agentName+".service"), removeFile(etcUnits+helperName+".service"), removeFile(dropIn))
@@ -291,6 +339,7 @@ func uninstall(config string) error {
 		if err := cmp.Or(units, removeFile(defaultPath), os.RemoveAll(dir)); err != nil {
 			return err
 		}
+		os.Remove(filepath.Dir(defaultPath))
 	case dir == "/usr/bin":
 		tool := []string{"dpkg", "--purge", agentName}
 		if !installed("dpkg") {

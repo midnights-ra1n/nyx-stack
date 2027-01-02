@@ -150,6 +150,10 @@ useradd -m -s /bin/bash nyx-ci-user
 printf 'nyx-ci-admin:right-pass\nnyx-ci-user:right-pass\n' | chpasswd
 id="$(of id)"
 i=0; until api "http://127.0.0.1:8081/api/hosts/$id" | python3 -c "import json, sys; sys.exit(not json.load(sys.stdin)['sudo'])"; do i=$((i + 1)); [ "$i" -lt 60 ]; sleep 2; done
+# Nobody compared its key yet: a person does, then trusts it.
+offered="$(api "http://127.0.0.1:8081/api/hosts/$id" | python3 -c "import json, sys; s = json.load(sys.stdin)['sudo']; assert s['key'] == ''; print(s['offered'])")"
+[ "$(nyx-agent sudo-key)" = "$(printf %s "$offered" | python3 -c "import hashlib, sys; h = hashlib.sha256(bytes.fromhex(sys.stdin.read())).hexdigest()[:32]; print(' '.join(h[i:i+4] for i in range(0, 32, 4)))")" ]
+api -X PATCH -d "{\"sudo_key\":\"$offered\"}" "http://127.0.0.1:8081/api/hosts/$id" >/dev/null
 cat >"$SITE/seal.py" <<'PY'
 import base64, json, os, sys, time
 from cryptography.hazmat.primitives import hashes, serialization
@@ -189,6 +193,37 @@ result '{"action":"update_agent"}' | grep 'not signed'
 nyx-agent allow unsigned_agent
 result '{"action":"update_agent"}' | grep 'agent binary replaced'
 sleep 20
+confined
+
+# What an older playbook does: the agent gets to read its settings again by itself.
+chown root:root /etc/nyx/agent.conf; chmod 600 /etc/nyx/agent.conf
+systemctl restart nyx-agent
+sleep 5
+confined
+[ "$(stat -c '%a %U %G' /etc/nyx/agent.conf)" = "640 root nyx-agent" ]
+
+# The installer of 1.5.3, to go back, leaves its own service, then a new agent comes: it moves again.
+systemctl stop nyx-agent
+cat >/etc/systemd/system/nyx-agent.service <<'UNIT'
+[Unit]
+Description=Nyx host agent
+
+[Service]
+ExecStart=/usr/bin/nyx-agent run
+Restart=always
+RestartSec=10
+RuntimeDirectory=nyx-agent
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+chown root:root /etc/nyx/agent.conf; chmod 600 /etc/nyx/agent.conf
+rm -f /run/nyx-agent-moved
+systemctl daemon-reload
+systemctl start nyx-agent
+i=0; until [ "$(systemctl show -P User nyx-agent)" = nyx-agent ] && [ "$(systemctl show -P SubState nyx-agent)" = running ]; do i=$((i + 1)); [ "$i" -lt 30 ]; sleep 2; done
+sleep 5
 confined
 
 nyx-agent uninstall

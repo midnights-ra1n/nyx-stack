@@ -28,6 +28,7 @@ someone who may use sudo on that host**, or of root where there is no sudo, as o
 - The browser encrypts the password for that host alone. The monitor carries it to the host without
   being able to read it, and stores it nowhere. How, and against what:
   [Security](security.md#the-agent-on-its-host).
+- The first time, you compare the key of the host with what `sudo nyx-agent sudo-key` prints there.
 - **Do not ask again for 15 minutes** keeps it in the memory of the page. Reloading forgets it.
 - It takes HTTPS, like passkeys: over plain HTTP, someone on the network could change the page.
 - The account needs a password: one that only signs in with an SSH key has none to type. The host's
@@ -51,11 +52,16 @@ nobody is there to type a password. The others are checked, and wait for you.
 
 ### Agents from before 1.6.0
 
+**Update the monitor first.** An older one cannot ask for a password nor hand out the signature of an
+agent: with **Use beta agents** on it, the new agents report but refuse what needs a password, and
+their own updates, until the monitor is updated.
+
 They ran as root. The update moves them by itself: the new agent makes its user, writes the two
 services and starts again under them, see `journalctl -u nyx-agent-setup`. Should that fail, it
 goes on as root and says so in its log; `sudo nyx-agent setup` tries again. An LXC container without
 the **nesting** option cannot mount what the read-only system needs: that part is then left out
 (`/etc/systemd/system/nyx-agent.service.d/50-nyx-sandbox.conf`), the user without rights stays.
+Changes you made in the service file itself are replaced: move them to `systemctl edit nyx-agent` first.
 
 In Docker and on Home Assistant OS there is no systemd to run two services: the agent does it all
 in its container, with the rights you gave that container, and asks for no password.
@@ -611,6 +617,8 @@ server on the same host still uses it. It works without the monitor. The dialog 
 
 Then delete the host in the monitor, where deleting alone only stops accepting the
 agent: it would keep running and being refused. Its history ages out with the retention.
+
+With `apt`, `apt purge nyx-agent` removes the settings and the key too; `apt remove` keeps them.
 
 Left in place on purpose: smartmontools, which other tools may use, and the Node.js
 sites Nyx 1.0 deployed, as those are your applications (see below).

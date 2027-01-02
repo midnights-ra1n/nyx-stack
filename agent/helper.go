@@ -62,8 +62,9 @@ type caller struct {
 	reachable func() bool
 }
 
-// settable is what may change in the settings without root: never where the agent reports, nor
-// its keys.
+// settable is what may change in the settings without root: never the monitor, nor the keys. The
+// stand-ins are, as the monitor names them: an agent someone broke into can name one of its own.
+// It has the key of the host by then, so such a host is enrolled again in any case.
 type settable struct {
 	Kind          string   `json:"kind"`
 	CtAutoinstall bool     `json:"ct_autoinstall"`
@@ -127,6 +128,13 @@ func (h *helper) do(r request, files []byte, by caller) (data any, out string, e
 			break
 		}
 		return nil, "", h.save(*r.Settings)
+	case "readable":
+		// Written over by something that knew only the agent of before, as an older playbook.
+		_, gid, err := agentUser()
+		if err != nil {
+			return nil, "", err
+		}
+		return nil, "", openSettings(h.config, gid)
 	case "replace":
 		h.changes.Lock()
 		defer h.changes.Unlock()
@@ -233,8 +241,11 @@ func serveHelper(config string) error {
 		return err
 	}
 	// An update of the agent brings its units along: this starts before the other part does.
-	gid, err := writeUnits(config)
+	gid, err := makeUser()
 	if err != nil {
+		return err
+	}
+	if err := errors.Join(openSettings(config, gid), writeUnits(config)); err != nil {
 		return err
 	}
 	if err := errors.Join(os.RemoveAll(helperDir), os.Mkdir(helperDir, 0o750), os.Chown(helperDir, 0, gid)); err != nil {

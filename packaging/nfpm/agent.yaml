@@ -18,3 +18,4 @@ contents:
 scripts:
   postinstall: packaging/nfpm/scripts/agent-post.sh
   preremove: packaging/nfpm/scripts/agent-pre-rm.sh
+  postremove: packaging/nfpm/scripts/agent-post-rm.sh

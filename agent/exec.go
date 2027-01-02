@@ -180,8 +180,12 @@ func (a *agent) updateAgent(cfg *Config) (string, error) {
 	}
 	// A monitor built by hand has neither: the helper says what to do then.
 	sums, _ := a.link.agentBinary(cfg, "SHA256SUMS")
-	signature, _ := a.link.agentBinary(cfg, "SHA256SUMS.sig")
-	return a.root.call(request{Op: "replace", Parts: [3]int{len(program), len(sums), len(signature)}}, slices.Concat(program, sums, signature), caller{}, binaryTimeout, nil)
+	signature, missing := a.link.agentBinary(cfg, "SHA256SUMS.sig")
+	out, err := a.root.call(request{Op: "replace", Parts: [3]int{len(program), len(sums), len(signature)}}, slices.Concat(program, sums, signature), caller{}, binaryTimeout, nil)
+	if err != nil && missing != nil {
+		err = wrap(err, "the monitor sends no signature: one older than 1.6.0 is to be updated first")
+	}
+	return out, err
 }
 
 // The installer the monitor serves, built into the agent so that both match. A test keeps it

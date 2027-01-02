@@ -4,8 +4,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +35,11 @@ func cli(args []string) error {
 	path := value("--config")
 	if path == "" {
 		path = defaultPath
+	}
+	// On TrueNAS the settings are a link to a data pool, where the key and the list of what is
+	// allowed are too.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
 	}
 	auto := slices.Contains(args, "--ct-autoinstall")
 	command := "run"
@@ -93,6 +100,11 @@ func cli(args []string) error {
 		return nil
 	case "run":
 		cfg, err := loadConfig(path)
+		if errors.Is(err, os.ErrPermission) {
+			if _, err2 := newRoot(path).call(request{Op: "readable"}, nil, caller{}, scanLimit, nil); err2 == nil {
+				cfg, err = loadConfig(path)
+			}
+		}
 		if err != nil {
 			return err
 		}
