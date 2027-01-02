@@ -36,6 +36,7 @@ type Server struct {
 	limiter   limiter
 	flows     flows
 	setupOnce sync.Mutex
+	codes     sync.Mutex // the second steps at sign-in
 	calendar  calendar
 	// Writes that outlive their request: the database closes after them.
 	work sync.WaitGroup

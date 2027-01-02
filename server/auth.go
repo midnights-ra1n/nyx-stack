@@ -226,6 +226,16 @@ func (l *limiter) attempt(id string) bool {
 	return true
 }
 
+// undo takes back one attempt, and no more: the others still count.
+func (l *limiter) undo(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id = strings.ToLower(id)
+	if a, ok := l.seen[id]; ok && a.n > 0 {
+		l.seen[id] = attempts{a.n - 1, a.at}
+	}
+}
+
 func (l *limiter) succeeded(id string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -323,6 +333,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *call) (any, er
 	if err := body(r, &b); err != nil {
 		return nil, err
 	}
+	// No address is longer, and the limiter keeps in memory what it is given.
+	if len(b.Email) > 254 {
+		return nil, refuse(http.StatusUnauthorized, "invalid email or password")
+	}
 	if !s.limiter.attempt(b.Email) {
 		return nil, errTooMany
 	}
@@ -335,6 +349,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *call) (any, er
 		return nil, refuse(http.StatusUnauthorized, "invalid email or password")
 	}
 	if err := s.checkCode(r.Context(), str(u, "id"), b.Code); err != nil {
+		if strings.TrimSpace(b.Code) == "" {
+			// An app that signs in on its own and knows no code must not lock its owner out.
+			s.limiter.undo(b.Email)
+		} else {
+			s.audit(r.Context(), b.Email, "web", "login failed", "", "code")
+		}
 		return nil, err
 	}
 	s.limiter.succeeded(b.Email)
@@ -390,7 +410,7 @@ func (s *Server) listAccounts(_ http.ResponseWriter, r *http.Request, c *call) (
 	rows, err := s.db.list(r.Context(), "users", "", "email")
 	out := []row{}
 	for _, u := range rows {
-		out = append(out, row{"id": u["id"], "email": u["email"], "role": roleOf(u), "created": u["created"], "me": u["id"] == c.uid})
+		out = append(out, row{"id": u["id"], "email": u["email"], "role": roleOf(u), "created": u["created"], "me": u["id"] == c.uid, "totp": u["totp"] != nil && u["totp"] != ""})
 	}
 	return out, err
 }
@@ -431,28 +451,38 @@ func notMe(r *http.Request, c *call) error {
 }
 
 func (s *Server) updateAccount(_ http.ResponseWriter, r *http.Request, c *call) (any, error) {
-	var b struct{ Role, Password *string }
+	var b struct {
+		Role, Password *string
+		// False stops asking a code, for someone who lost their phone. Only they can turn it on.
+		Totp *bool
+	}
 	if err := notMe(r, c); err != nil {
 		return nil, err
 	}
 	if err := body(r, &b); err != nil {
 		return nil, err
 	}
-	change, what := row{}, "new password"
+	change, what := row{}, []string{}
 	if b.Role != nil {
 		if err := goodRole(*b.Role); err != nil {
 			return nil, err
 		}
-		change["role"], what = *b.Role, *b.Role
+		change["role"], what = *b.Role, append(what, *b.Role)
 	}
 	if b.Password != nil {
 		if err := goodPassword(*b.Password); err != nil {
 			return nil, err
 		}
 		change["password"], change["passwordConfirm"] = *b.Password, *b.Password
+		what = append(what, "new password")
+	}
+	if b.Totp != nil && !*b.Totp {
+		change["totp"], what = nil, append(what, "no code at sign-in")
 	}
 	id := r.PathValue("id")
+	s.codes.Lock()
 	u, err := s.db.update(r.Context(), "users", id, change)
+	s.codes.Unlock()
 	if err != nil {
 		return nil, saveError(err)
 	}
@@ -462,7 +492,7 @@ func (s *Server) updateAccount(_ http.ResponseWriter, r *http.Request, c *call) 
 			return nil, err
 		}
 	}
-	c.note(str(u, "email"), what)
+	c.note(str(u, "email"), strings.Join(what, ", "))
 	return nil, nil
 }
 

@@ -63,7 +63,7 @@ use a token from a server, a script or an app.
 | POST | `/api/auth/passkey/login/start`, `/finish` | Public | Passkey sign-in |
 | POST | `/api/auth/passkey/register/start`, `/finish` | Browser | Add a passkey |
 | GET | `/api/auth/totp` | Browser | Your code at sign-in: `on`, and the number of `recovery` codes left |
-| POST | `/api/auth/totp/start` | Browser | A new key: `secret`, and `svg`, its QR code. Nothing changes until it is confirmed |
+| POST | `/api/auth/totp/start` | Browser | A new key, asked with your `{"password"}`, rate limited: `secret`, and `svg`, its QR code. Nothing changes until it is confirmed |
 | POST | `/api/auth/totp/confirm` | Browser | Turn it on with a first `{"code"}`. Returns the recovery `codes`, shown this once |
 | POST | `/api/auth/totp/off` | Browser | Turn it off: `{"password"}`, rate limited |
 | GET | `/api/auth/passkeys` | Browser | List passkeys |

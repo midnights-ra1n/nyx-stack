@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -156,9 +158,40 @@ func TestServer(t *testing.T) {
 	nobody.want(401, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password", "code": "zzzzzz"})
 	guest.want(200, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password", "code": "AB12C-D34EF"})
 	nobody.want(401, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password", "code": "ab12cd34ef"})
-	if _, err := s.db.update(t.Context(), "users", str(guestRow, "id"), row{"totp": nil}); err != nil {
+	// An app that knows no code can ask for ever: it does not lock its owner out.
+	for range 10 {
+		nobody.want(428, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password"})
+	}
+	// Too many wrong codes close the digits, not the recovery codes.
+	uid := str(guestRow, "id")
+	factor["wrong"], factor["recovery"] = maxWrong-1, []string{sha256Hex("ab12cd34ef")}
+	if _, err := s.db.update(t.Context(), "users", uid, row{"totp": factor}); err != nil {
 		t.Fatal(err)
 	}
+	right := func() string { return totpCode([]byte("12345678901234567890"), time.Now().Unix()/codePeriod) }
+	for i, c := range []struct{ code, says string }{{"zzzzzz", "wrong code"}, {right(), "too many"}} {
+		if err := s.checkCode(t.Context(), uid, c.code); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Error(i, err)
+		}
+	}
+	// A recovery code opens, and forgives. Then one code sent many times at once serves once.
+	if err := s.checkCode(t.Context(), uid, "ab12cd34ef"); err != nil {
+		t.Error(err)
+	}
+	var good atomic.Int32
+	var all sync.WaitGroup
+	code := right()
+	for range 8 {
+		all.Go(func() {
+			if s.checkCode(t.Context(), uid, code) == nil {
+				good.Add(1)
+			}
+		})
+	}
+	if all.Wait(); good.Load() != 1 {
+		t.Error("one code let in", good.Load())
+	}
+	owner.want(200, "PATCH", "/api/accounts/"+uid, row{"totp": false})
 	guest.want(200, "POST", "/api/auth/login", row{"email": "guest@nyx.lan", "password": "guest password"})
 	guest.want(200, "GET", "/api/c/hardware", nil)
 	for _, q := range [][2]string{{"POST", "/api/c/hardware"}, {"DELETE", path}, {"GET", "/api/c/notif_channels"}, {"GET", "/api/c/mcp_tokens"}, {"GET", "/api/accounts"}, {"GET", "/api/tokens"}, {"GET", "/api/audit"}} {

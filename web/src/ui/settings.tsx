@@ -53,7 +53,7 @@ export function CodeSettings() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const run = async (f: () => Promise<unknown>) => { setError(""); try { await f() } catch (e) { setError((e as Error).message) } }
-  const start = () => run(async () => { setCodes(undefined); setSetup(await api("/api/auth/totp/start", { method: "POST" })) })
+  const start = () => run(async () => { setCodes(undefined); setSetup(await api("/api/auth/totp/start", { body: { password } })); setPassword("") })
   const confirm = () => run(async () => { setCodes((await api("/api/auth/totp/confirm", { body: { code } })).codes); setSetup(undefined); setCode(""); reload() })
   const off = () => run(async () => { await api("/api/auth/totp/off", { body: { password } }); setPassword(""); setCodes(undefined); reload() })
   if (!data) return null
@@ -81,7 +81,12 @@ export function CodeSettings() {
             <Input label="Code" autoComplete="one-time-code" inputMode="numeric" required value={code} onChange={(e) => setCode(e.target.value)} />
             <div><Button variant="primary" type="submit">{t("Turn on")}</Button></div>
           </form>
-        ) : <div><Button onClick={start}>{t("Set up a code")}</Button></div>}
+        ) : (
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); start() }}>
+            <Input label="Current password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <div><Button type="submit">{t("Set up a code")}</Button></div>
+          </form>
+        )}
         <ErrorNote>{error}</ErrorNote>
       </div>
     </Panel>

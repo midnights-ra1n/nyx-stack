@@ -385,8 +385,8 @@
         "tags": [
           "Both servers"
         ],
-        "summary": "A new key",
-        "description": "A new key: secret, and svg, its QR code. Nothing changes until it is confirmed\n\nAccess: Browser.",
+        "summary": "A new key, asked with your {\"password\"}, rate limited",
+        "description": "A new key, asked with your {\"password\"}, rate limited: secret, and svg, its QR code. Nothing changes until it is confirmed\n\nAccess: Browser.",
         "security": [
           {
             "session": []

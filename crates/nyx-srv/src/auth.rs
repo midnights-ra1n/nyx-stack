@@ -23,6 +23,8 @@ use webauthn_rs::prelude::*;
 const SESSION_S: u64 = 7 * 86400;
 const MAX_FAILS: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(60);
+/// No address is longer, and the limiter keeps in memory what it is given.
+const MAX_EMAIL: usize = 254;
 const FLOW_TTL: Duration = Duration::from_secs(300);
 /// How long a role is trusted without asking the database: what a change made on the other
 /// server of a shared database, or straight in the database, takes to count here.
@@ -75,6 +77,9 @@ const SESSIONS_SINCE: &str = "sessions_since";
 /// Signs an account out everywhere, for a new password. Entries older than a session can last
 /// no longer matter.
 pub(crate) async fn end_sessions(core: &Core, uid: &str) -> anyhow::Result<()> {
+    /// All accounts share one setting: two at once would forget one of them.
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
     let now = now();
     let mut all = core.pb.setting(SESSIONS_SINCE).await?.and_then(|v| v.as_object().cloned()).unwrap_or_default();
     all.retain(|_, t| t.as_u64().is_some_and(|t| t + SESSION_S > now));
@@ -332,6 +337,9 @@ async fn setup(State(core): State<Arc<Core>>, req: Request) -> ApiResult<Respons
 }
 
 async fn login(State(core): State<Arc<Core>>, headers: HeaderMap, Json(c): Json<Credentials>) -> ApiResult<Response> {
+    if c.email.len() > MAX_EMAIL {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid email or password"));
+    }
     if !core.limiter.lock().unwrap().attempt(&c.email) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many attempts, wait a minute"));
     }
@@ -446,12 +454,16 @@ async fn update_account(Person(me): Person, State(core): State<Arc<Core>>, Path(
     if b.totp == Some(false) {
         body.insert("totp".into(), Value::Null);
     }
-    let user = core.pb.update("users", &id, &Value::Object(body)).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    let user = {
+        let _one = totp::ONE.lock().await;
+        core.pb.update("users", &id, &Value::Object(body)).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?
+    };
     core.accounts.lock().unwrap().0.remove(&id);
     if b.password.is_some() {
         end_sessions(&core, &id).await?;
     }
-    trail.note(user["email"].as_str().unwrap_or_default(), b.role.unwrap_or_else(|| if b.password.is_some() { "new password" } else { "no code at sign-in" }.into()));
+    let changed = [b.role.as_deref(), b.password.as_ref().map(|_| "new password"), (b.totp == Some(false)).then_some("no code at sign-in")];
+    trail.note(user["email"].as_str().unwrap_or_default(), changed.into_iter().flatten().collect::<Vec<_>>().join(", "));
     Ok(Json(Value::Null))
 }
 

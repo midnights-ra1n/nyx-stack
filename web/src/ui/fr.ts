@@ -3617,6 +3617,7 @@ export const fr: Record<string, string> = {
   "Turned codes on at sign-in": "A activé les codes à la connexion",
   "Turned codes off at sign-in": "A désactivé les codes à la connexion",
   "wrong code, or one already used": "code faux, ou déjà utilisé",
+  "too many wrong codes: wait an hour, or use a recovery code": "trop de codes faux : attendez une heure, ou utilisez un code de secours",
   "wrong code: check that the phone and this server have the right time": "code faux : vérifiez que le téléphone et ce serveur sont à l'heure",
   "too late: start again": "trop tard : recommencez",
   "codes are already asked for this account": "ce compte demande déjà un code",
