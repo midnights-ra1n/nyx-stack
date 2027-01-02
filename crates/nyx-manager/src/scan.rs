@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, net::IpAddr, sync::Arc};
 
 pub const EVERY_S: u64 = 300;
+/// A year between two scans, whatever was saved.
+const MAX_HOURS: i64 = 8760;
 const ZERO_MAC: &str = "00:00:00:00:00:00";
 
 /// Every address recorded somewhere, and every MAC address of the IPAM.
@@ -60,6 +62,33 @@ async fn ping(targets: Vec<IpAddr>) -> ApiResult<Vec<IpAddr>> {
     Ok(alive)
 }
 
+/// What to write for the devices found, `(address, MAC address or nothing)`, that nothing here
+/// knows, and those found for the first time. One may answer at several addresses, and the key of
+/// a find is unique: a second write under the same one would undo the whole scan.
+fn record(strangers: Vec<(String, String)>, finds: &[&Value], subnet: &Value, now: &str) -> (Vec<Value>, Vec<(String, String)>) {
+    let (mut writes, mut new, mut seen) = (vec![], vec![], HashSet::new());
+    for (address, mac) in strangers {
+        let key = if mac.is_empty() { address.clone() } else { mac.clone() };
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let of = |k: &str| finds.iter().find(|f| s(f, "key") == k);
+        // Found before its MAC address could be read, it is the same device.
+        let (same, before) = (of(&key), of(&address).filter(|_| key != address));
+        if let (Some(_), Some(b)) = (same, before) {
+            writes.push(gone(b));
+        }
+        match same.or(before) {
+            Some(f) => writes.push(patch("ip_finds", f, json!({"key": key, "address": address, "mac": mac, "last_seen": now}))),
+            None => {
+                writes.push(json!({"method": "POST", "url": "/api/collections/ip_finds/records", "body": {"key": key, "address": address, "mac": mac, "subnet": subnet["id"], "last_seen": now}}));
+                new.push((address, mac));
+            }
+        }
+    }
+    (writes, new)
+}
+
 /// Pings every address of a small IPv4 subnet once. Answers stamp `last_seen` on the addresses
 /// recorded; the others are kept as finds, told of when `tell`.
 async fn scan(app: &App, subnet: &Value, tell: bool) -> ApiResult<Value> {
@@ -74,23 +103,11 @@ async fn scan(app: &App, subnet: &Value, tell: bool) -> ApiResult<Value> {
 
     let finds = pb.list("ip_finds", "", "").await?;
     // Recorded since they were found.
-    writes.extend(finds.iter().filter(|f| known.has(s(f, "address"), s(f, "mac"))).map(|f| json!({"method": "DELETE", "url": format!("/api/collections/ip_finds/records/{}", s(f, "id"))})));
-    let mut new = vec![];
-    for ip in &alive {
-        let (address, mac) = (ip.to_string(), macs.get(ip).cloned().unwrap_or_default());
-        if known.has(&address, &mac) {
-            continue;
-        }
-        let key = if mac.is_empty() { address.clone() } else { mac.clone() };
-        // Found before its MAC address could be read, it is the same device.
-        match finds.iter().find(|f| s(f, "key") == key || s(f, "key") == address) {
-            Some(f) => writes.push(patch("ip_finds", f, json!({"key": key, "address": address, "mac": mac, "last_seen": now}))),
-            None => {
-                writes.push(json!({"method": "POST", "url": "/api/collections/ip_finds/records", "body": {"key": key, "address": address, "mac": mac, "subnet": subnet["id"], "last_seen": now}}));
-                new.push((address, mac));
-            }
-        }
-    }
+    let (recorded, finds): (Vec<&Value>, Vec<&Value>) = finds.iter().partition(|f| known.has(s(f, "address"), s(f, "mac")));
+    writes.extend(recorded.into_iter().map(gone));
+    let strangers = alive.iter().map(|ip| (ip.to_string(), macs.get(ip).cloned().unwrap_or_default())).filter(|(address, mac)| !known.has(address, mac)).collect();
+    let (found, new) = record(strangers, &finds, subnet, &now);
+    writes.extend(found);
     writes.push(patch("subnets", subnet, json!({"scanned_at": now})));
     pb.batch(writes).await?;
     for (address, mac) in new.iter().filter(|_| tell) {
@@ -104,19 +121,28 @@ fn patch(coll: &str, r: &Value, body: Value) -> Value {
     json!({"method": "PATCH", "url": format!("/api/collections/{coll}/records/{}", s(r, "id")), "body": body})
 }
 
+fn gone(find: &Value) -> Value {
+    json!({"method": "DELETE", "url": format!("/api/collections/ip_finds/records/{}", s(find, "id"))})
+}
+
 fn due(subnet: &Value, now: Timestamp) -> bool {
-    let hours = subnet["scan_every"].as_i64().unwrap_or(0);
+    let hours = subnet["scan_every"].as_i64().unwrap_or(0).min(MAX_HOURS);
     // A little early, or a scan every hour would drift by the pace of this task.
     hours > 0 && s(subnet, "scanned_at") <= pb_date(now - SignedDuration::from_hours(hours) + SignedDuration::from_secs(EVERY_S as i64 / 2)).as_str()
 }
 
+/// One that fails does not keep the others from being scanned.
 pub async fn tick(app: &App) -> anyhow::Result<()> {
+    let mut failed = vec![];
     for subnet in app.core.pb.list("subnets", "scan_every > 0", "").await? {
         if due(&subnet, Timestamp::now()) {
             // The first one finds all that was never recorded: a list to go through, not news.
-            scan(app, &subnet, !s(&subnet, "scanned_at").is_empty()).await.map_err(|e| anyhow::anyhow!("{}: {}", s(&subnet, "name"), e.1))?;
+            if let Err(e) = scan(app, &subnet, !s(&subnet, "scanned_at").is_empty()).await {
+                failed.push(format!("{}: {}", s(&subnet, "name"), e.1));
+            }
         }
     }
+    anyhow::ensure!(failed.is_empty(), "{}", failed.join("; "));
     Ok(())
 }
 
@@ -167,5 +193,22 @@ mod tests {
         let at = |every: i64, last: &str| due(&json!({"scan_every": every, "scanned_at": last}), now);
         assert!(at(6, "") && at(6, "2027-01-01 05:59:00.000Z") && !at(6, "2027-01-01 07:00:00.000Z"));
         assert!(!at(0, ""), "only by hand");
+        assert!(at(i64::MAX, "") && !at(i64::MAX, "2027-01-01 05:59:00.000Z"), "a pace out of reach");
+    }
+
+    #[test]
+    fn a_device_at_two_addresses_is_one_find() {
+        let at = |a: &str, m: &str| (a.to_string(), m.to_string());
+        let subnet = json!({"id": "lan"});
+        let (w, new) = record(vec![at("10.0.0.1", "aa"), at("10.0.0.2", "aa"), at("10.0.0.3", "")], &[], &subnet, "now");
+        assert_eq!(w.iter().map(|w| w["body"]["key"].as_str().unwrap()).collect::<Vec<_>>(), ["aa", "10.0.0.3"]);
+        assert_eq!(new, [at("10.0.0.1", "aa"), at("10.0.0.3", "")]);
+        // Known by its address alone, then by its MAC address too: one record is left.
+        let (by_ip, by_mac) = (json!({"id": "i", "key": "10.0.0.2", "address": "10.0.0.2"}), json!({"id": "m", "key": "aa", "address": "10.0.0.1"}));
+        let (w, new) = record(vec![at("10.0.0.2", "aa")], &[&by_ip, &by_mac], &subnet, "now");
+        assert_eq!((w[0]["method"].as_str(), w[0]["url"].as_str()), (Some("DELETE"), Some("/api/collections/ip_finds/records/i")));
+        assert_eq!((w[1]["method"].as_str(), w[1]["url"].as_str(), w.len(), new.len()), (Some("PATCH"), Some("/api/collections/ip_finds/records/m"), 2, 0));
+        let (w, _) = record(vec![at("10.0.0.2", "aa")], &[&by_ip], &subnet, "now");
+        assert_eq!((w.len(), w[0]["body"]["key"].as_str()), (1, Some("aa")));
     }
 }

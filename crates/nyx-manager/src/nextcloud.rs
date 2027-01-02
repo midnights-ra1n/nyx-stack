@@ -137,7 +137,7 @@ pub fn build_vevent(uid: &str, title: &str, description: &str, start: &str) -> S
         let next = Date::strptime("%Y%m%d", day).and_then(|d| d.tomorrow()).map(|d| d.strftime("%Y%m%d").to_string()).unwrap_or_default();
         lines.extend([format!("DTSTART;VALUE=DATE:{day}"), format!("DTEND;VALUE=DATE:{next}")]);
     } else if !at.is_empty() {
-        let end = DateTime::strptime("%Y%m%dT%H%M%SZ", &at).map(|t| (t + SignedDuration::from_hours(1)).strftime("%Y%m%dT%H%M%SZ").to_string()).unwrap_or_default();
+        let end = DateTime::strptime("%Y%m%dT%H%M%SZ", &at).and_then(|t| t.checked_add(SignedDuration::from_hours(1))).map(|t| t.strftime("%Y%m%dT%H%M%SZ").to_string()).unwrap_or_else(|_| at.clone());
         lines.extend([format!("DTSTART:{at}"), format!("DTEND:{end}")]);
     }
     lines.extend(["END:VEVENT".to_string(), "END:VCALENDAR".into(), String::new()]);

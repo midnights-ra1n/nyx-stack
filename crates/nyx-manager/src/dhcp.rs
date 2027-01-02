@@ -10,7 +10,7 @@ use anyhow::{bail, ensure, Context};
 use axum::{extract::State, routing::get, Json, Router};
 use nyx_srv::in_days;
 use jiff::{SignedDuration, Timestamp};
-use nyx_srv::{auth::{Person, Session}, notify, pb_date, vault, ApiError, ApiResult};
+use nyx_srv::{auth::{Person, Session}, notify, pb_date, vault, web, ApiError, ApiResult};
 use reqwest::Client;
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashSet}, net::IpAddr, sync::{Arc, Mutex}};
@@ -23,6 +23,8 @@ const KINDS: [&str; 3] = ["opnsense", "pihole", "kea"];
 const FORGET_DAYS: i64 = 14;
 /// A date this recent is not written again: most leases last for hours.
 const FRESH_H: i64 = 6;
+/// Far more than the leases of a house.
+const MAX_ANSWER: usize = 16 << 20;
 
 /// How the last read of each server went, by name. In memory: it is read again at start.
 #[derive(Default)]
@@ -71,7 +73,7 @@ fn kea(v: &Value) -> anyhow::Result<Vec<Lease>> {
 async fn json_of(rb: reqwest::RequestBuilder) -> anyhow::Result<Value> {
     let res = rb.send().await.context("no answer")?;
     match res.status().as_u16() {
-        200..=299 => res.json().await.context("it did not answer with JSON"),
+        200..=299 => serde_json::from_slice(&web::body_up_to(res, MAX_ANSWER).await?).context("it did not answer with JSON"),
         401 | 403 => bail!("it refused the credentials"),
         n => bail!("it answered with status {n}"),
     }
@@ -115,8 +117,9 @@ async fn read(cfg: &Value) -> anyhow::Result<Vec<Lease>> {
     }
 }
 
-/// What to write for the IPAM to follow `leases`, and the addresses that are new to it.
-fn plan(leases: &[Lease], rows: &[Value], now: Timestamp) -> (Vec<Value>, Vec<Lease>) {
+/// What to write for the IPAM to follow `leases`, and the addresses that are new to it. Nothing
+/// leaves when they are not `all` there: a server that does not answer says nothing of its devices.
+fn plan(leases: &[Lease], all: bool, rows: &[Value], now: Timestamp) -> (Vec<Value>, Vec<Lease>) {
     let record = |r: &Value| format!("/api/collections/ip_addresses/records/{}", s(r, "id"));
     let ours = |r: &Value| s(r, "note") == NOTE && s(r, "state") == "DHCP";
     let (stamp, stale) = (pb_date(now), pb_date(now - SignedDuration::from_hours(FRESH_H)));
@@ -151,7 +154,7 @@ fn plan(leases: &[Lease], rows: &[Value], now: Timestamp) -> (Vec<Value>, Vec<Le
         }
     }
     let gone = pb_date(now - in_days(FORGET_DAYS));
-    writes.extend(rows.iter().filter(|r| ours(r) && !kept.contains(s(r, "id")) && s(r, "last_seen") < gone.as_str()).map(|r| json!({"method": "DELETE", "url": record(r)})));
+    writes.extend(rows.iter().filter(|r| all && ours(r) && !kept.contains(s(r, "id")) && s(r, "last_seen") < gone.as_str()).map(|r| json!({"method": "DELETE", "url": record(r)})));
     (writes, new)
 }
 
@@ -172,6 +175,7 @@ pub async fn run(app: &App) -> anyhow::Result<()> {
         reads.insert(s(cfg, "name").to_string(), (Timestamp::now().as_second(), n, error));
         leases.extend(got.unwrap_or_default().into_iter().filter(|l| seen.insert(l.ip)));
     }
+    let all = reads.values().all(|(.., error)| error.is_empty());
     *app.dhcp.0.lock().unwrap() = reads;
     let (subnets, rows, _) = ipam_data(app).await?;
     // Only for networks the IPAM holds: another one would make each lease a conflict.
@@ -180,7 +184,7 @@ pub async fn run(app: &App) -> anyhow::Result<()> {
     leases.retain(|l| net_of(&l.ip).is_some());
     // The first import brings every device of the house: a list to go through, not news.
     let first = !rows.iter().any(|r| s(r, "note") == NOTE);
-    let (writes, new) = plan(&leases, &rows, Timestamp::now());
+    let (writes, new) = plan(&leases, all, &rows, Timestamp::now());
     app.core.pb.batch(writes).await?;
     // A device the IPAM knew under another address is no news either.
     let known: HashSet<String> = rows.iter().map(|r| mac_of(s(r, "mac"))).filter(|m| !m.is_empty()).collect();
@@ -206,7 +210,7 @@ fn check(v: &Value) -> anyhow::Result<()> {
 }
 
 /// A masked password keeps the one saved under the same name.
-fn seal(v: &mut Value, old: &[Value]) {
+pub fn seal(v: &mut Value, old: &[Value]) {
     for c in v["list"].as_array_mut().into_iter().flatten() {
         let before = old.iter().find(|o| o["name"] == c["name"]).cloned().unwrap_or_default();
         vault::seal_fields(c, &before, SECRETS);
@@ -274,13 +278,14 @@ mod tests {
             json!({"id": "tv", "address": "10.0.0.5", "device": "tv", "hostname": "tv", "mac": "aa", "state": "DHCP", "note": NOTE, "last_seen": recent}),
             json!({"id": "old", "address": "10.0.0.9", "device": "x", "mac": "zz", "state": "DHCP", "note": NOTE, "last_seen": "2027-01-01 00:00:00.000Z"}),
         ];
-        let (w, new) = plan(&[l("10.0.0.2", "bb", "synology"), l("10.0.0.7", "aa", "tv"), l("10.0.0.8", "cc", "")], &rows, now);
+        let (w, new) = plan(&[l("10.0.0.2", "bb", "synology"), l("10.0.0.7", "aa", "tv"), l("10.0.0.8", "cc", "")], true, &rows, now);
         assert_eq!(w[0]["body"], json!({"hostname": "synology", "mac": "bb"}), "its name stays");
         assert_eq!((w[1]["url"].as_str(), &w[1]["body"]), (Some("/api/collections/ip_addresses/records/tv"), &json!({"address": "10.0.0.7"})));
         assert_eq!((w[2]["method"].as_str(), w[2]["body"]["device"].as_str()), (Some("POST"), Some("cc")));
         assert_eq!((w[3]["method"].as_str(), w[3]["url"].as_str()), (Some("DELETE"), Some("/api/collections/ip_addresses/records/old")));
         assert_eq!((w.len(), new), (4, vec![l("10.0.0.8", "cc", "")]));
-        assert!(plan(&[l("10.0.0.5", "aa", "tv")], &rows[1..2], now).0.is_empty(), "nothing to write");
+        assert!(plan(&[l("10.0.0.5", "aa", "tv")], true, &rows[1..2], now).0.is_empty(), "nothing to write");
+        assert!(plan(&[], false, &rows, now).0.is_empty(), "a server that does not answer makes no device leave");
     }
 
     #[test]
