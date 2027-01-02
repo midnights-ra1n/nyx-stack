@@ -3,7 +3,7 @@
 //!
 //! Nothing but files of this very server is ever deleted: their names say so, see [`named`].
 
-use crate::{auth::Person, backup, notify, vault, ApiError, ApiResult, Core};
+use crate::{auth::Person, backup, database::check_url, notify, vault, web, ApiError, ApiResult, Core};
 use anyhow::{bail, Context};
 use axum::{extract::State, routing::{get, post}, Json, Router};
 use jiff::{Timestamp, ZonedDateTime};
@@ -20,6 +20,8 @@ const SECRETS: &[&str] = &["secret_key", "password"];
 /// `20270102-0300`, in UTC.
 const STAMP: &str = "%Y%m%d-%H%M";
 const STAMP_LEN: usize = 13;
+/// The listing of a folder that holds many other files.
+const MAX_LISTING: usize = 16 << 20;
 
 static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -84,18 +86,28 @@ struct Status {
     error: String,
 }
 
+impl Status {
+    /// 0: fine. 1: made, but older ones could not be deleted. 2: not made.
+    fn trouble(&self) -> u8 {
+        if self.error.is_empty() { 0 } else if self.last == self.tried { 1 } else { 2 }
+    }
+}
+
 fn prefix(role: &str) -> String {
     format!("nyx-backup-{role}-")
 }
 
 /// Names of this server's backups found in `text`, whatever holds them: a folder's listing, the
-/// XML of S3 or that of WebDAV. Oldest first, each once.
+/// XML of S3 or that of WebDAV. Oldest first, each once. Whole names only: `….json.gpg` is not ours.
 fn named(text: &str, role: &str) -> Vec<String> {
     let start = prefix(role);
-    let mut out: Vec<String> = text.split(&start).skip(1).filter_map(|rest| {
+    let mut out: Vec<String> = text.match_indices(&start).filter_map(|(at, _)| {
+        let rest = &text[at + start.len()..];
         let stamp = rest.get(..STAMP_LEN)?;
         let dated = stamp.bytes().enumerate().all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() });
-        (dated && rest[STAMP_LEN..].starts_with(".json")).then(|| format!("{start}{stamp}.json"))
+        let after = rest[STAMP_LEN..].strip_prefix(".json")?;
+        let whole = text[..at].ends_with(['/', '>', '\n']) || at == 0;
+        (dated && whole && (after.is_empty() || after.starts_with(['<', '\n']))).then(|| format!("{start}{stamp}.json"))
     }).collect();
     out.sort();
     out.dedup();
@@ -109,8 +121,10 @@ fn old(mut names: Vec<String>, keep: usize) -> Vec<String> {
 }
 
 // --- Destinations ---
+// Each answers what kept it from deleting the older ones: the new one is safe all the same, and
+// making another every hour would only fill the place.
 
-fn to_folder(dir: &Path, role: &str, name: &str, bytes: &[u8], keep: usize) -> anyhow::Result<()> {
+fn to_folder(dir: &Path, role: &str, name: &str, bytes: &[u8], keep: usize) -> anyhow::Result<Option<anyhow::Error>> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     // Renamed once whole: a full disk leaves no half backup under a good name.
     let part = dir.join(format!("{name}.part"));
@@ -120,11 +134,14 @@ fn to_folder(dir: &Path, role: &str, name: &str, bytes: &[u8], keep: usize) -> a
         return Err(e).with_context(|| format!("cannot write in {}", dir.display()));
     }
     std::fs::rename(&part, dir.join(name))?;
-    let listing: Vec<String> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| !n.ends_with(".part")).collect();
-    for n in old(named(&listing.join("\n"), role), keep) {
-        std::fs::remove_file(dir.join(n))?;
-    }
-    Ok(())
+    let tidy = || -> anyhow::Result<()> {
+        let listing: Vec<String> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+        for n in old(named(&listing.join("\n"), role), keep) {
+            std::fs::remove_file(dir.join(n))?;
+        }
+        Ok(())
+    };
+    Ok(tidy().err())
 }
 
 /// What S3 wants of a path or a query: everything escaped but the unreserved characters.
@@ -147,7 +164,7 @@ fn signature(c: &Config, method: &str, host: &str, path: &str, query: &str, payl
 
 async fn answered(res: reqwest::Response) -> anyhow::Result<String> {
     let status = res.status();
-    let text = res.text().await.unwrap_or_default();
+    let text = String::from_utf8_lossy(&web::body_up_to(res, MAX_LISTING).await?).into_owned();
     if !status.is_success() {
         // S3 and WebDAV both explain themselves in a <Message>.
         let why = text.split("essage>").nth(1).map_or(text.as_str(), |m| m.split('<').next().unwrap_or_default());
@@ -173,18 +190,21 @@ async fn s3(http: &Client, c: &Config, method: Method, key: &str, query: &str, b
     answered(req.body(body).send().await?).await
 }
 
-async fn to_s3(http: &Client, c: &Config, role: &str, name: &str, bytes: Vec<u8>) -> anyhow::Result<()> {
+async fn to_s3(http: &Client, c: &Config, role: &str, name: &str, bytes: Vec<u8>) -> anyhow::Result<Option<anyhow::Error>> {
     let folder = c.prefix.trim_matches('/');
     let key = |n: &str| if folder.is_empty() { n.to_string() } else { format!("{folder}/{n}") };
     s3(http, c, Method::PUT, &key(name), "", bytes).await?;
-    let query = format!("list-type=2&prefix={}", escape(&key(&prefix(role)), false));
-    for n in old(named(&s3(http, c, Method::GET, "", &query, vec![]).await?, role), c.keep) {
-        s3(http, c, Method::DELETE, &key(&n), "", vec![]).await?;
-    }
-    Ok(())
+    let tidy = async {
+        let query = format!("list-type=2&prefix={}", escape(&key(&prefix(role)), false));
+        for n in old(named(&s3(http, c, Method::GET, "", &query, vec![]).await?, role), c.keep) {
+            s3(http, c, Method::DELETE, &key(&n), "", vec![]).await?;
+        }
+        anyhow::Ok(())
+    };
+    Ok(tidy.await.err())
 }
 
-async fn to_webdav(http: &Client, c: &Config, role: &str, name: &str, bytes: Vec<u8>) -> anyhow::Result<()> {
+async fn to_webdav(http: &Client, c: &Config, role: &str, name: &str, bytes: Vec<u8>) -> anyhow::Result<Option<anyhow::Error>> {
     let base = c.url.trim_end_matches('/');
     let ask = |method: &str, url: String| http.request(Method::from_bytes(method.as_bytes()).expect("a method"), url).basic_auth(&c.user, Some(vault::open(&c.password)));
     // Made when missing; one that exists answers 405.
@@ -193,11 +213,14 @@ async fn to_webdav(http: &Client, c: &Config, role: &str, name: &str, bytes: Vec
         answered(made).await.context("cannot create the folder")?;
     }
     answered(ask("PUT", format!("{base}/{name}")).body(bytes).send().await?).await?;
-    let list = answered(ask("PROPFIND", format!("{base}/")).header("depth", "1").send().await?).await?;
-    for n in old(named(&list, role), c.keep) {
-        answered(ask("DELETE", format!("{base}/{n}")).send().await?).await?;
-    }
-    Ok(())
+    let tidy = async {
+        let list = answered(ask("PROPFIND", format!("{base}/")).header("depth", "1").send().await?).await?;
+        for n in old(named(&list, role), c.keep) {
+            answered(ask("DELETE", format!("{base}/{n}")).send().await?).await?;
+        }
+        anyhow::Ok(())
+    };
+    Ok(tidy.await.err())
 }
 
 // --- The server's own ---
@@ -210,19 +233,40 @@ async fn read<T: serde::de::DeserializeOwned + Default>(core: &Core, key: &str) 
     Ok(core.pb.setting(key).await?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default())
 }
 
-async fn make(core: &Core, role: &str, c: &Config) -> anyhow::Result<(String, usize)> {
+fn file_name(role: &str) -> String {
+    format!("{}{}.json", prefix(role), Timestamp::now().strftime(STAMP))
+}
+
+/// Puts one in the data folder, without its history, before something that cannot be undone.
+pub async fn keep_here(core: &Core, role: &str, keep: usize) -> anyhow::Result<String> {
+    let bytes = backup::dump(&core.pb, false, "").await?;
+    let (dir, role, name) = (core.env.data_dir.join("backups"), role.to_string(), file_name(role));
+    let file = dir.join(&name).display().to_string();
+    tokio::task::spawn_blocking(move || to_folder(&dir, &role, &name, &bytes, keep)).await??;
+    Ok(file)
+}
+
+/// The file holds agent keys and passwords in clear: over the internet, only with HTTPS.
+async fn safe(c: &Config) -> ApiResult<()> {
+    if c.target == "folder" { Ok(()) } else { check_url(&c.url).await.map(drop) }
+}
+
+/// The name, the size, and what kept it from deleting older ones.
+async fn make(core: &Core, role: &str, c: &Config) -> anyhow::Result<(String, usize, Option<anyhow::Error>)> {
+    safe(c).await.map_err(|e| anyhow::anyhow!(e.1))?;
     // The keys of an account are its own: see `backup::PERSONAL`.
     let bytes = backup::dump(&core.pb, c.history, "").await?;
-    let (name, size) = (format!("{}{}.json", prefix(role), Timestamp::now().strftime(STAMP)), bytes.len());
-    if c.target == "folder" {
+    let (name, size) = (file_name(role), bytes.len());
+    let left = if c.target == "folder" {
         let dir = if c.folder.is_empty() { core.env.data_dir.join("backups") } else { PathBuf::from(&c.folder) };
         let (role, file, keep) = (role.to_string(), name.clone(), c.keep);
-        tokio::task::spawn_blocking(move || to_folder(&dir, &role, &file, &bytes, keep)).await??;
+        tokio::task::spawn_blocking(move || to_folder(&dir, &role, &file, &bytes, keep)).await??
     } else {
-        let http = Client::builder().timeout(Duration::from_secs(900)).build()?;
+        // Not followed elsewhere, where it might go in clear.
+        let http = Client::builder().timeout(Duration::from_secs(900)).redirect(reqwest::redirect::Policy::none()).build()?;
         if c.target == "s3" { to_s3(&http, c, role, &name, bytes).await? } else { to_webdav(&http, c, role, &name, bytes).await? }
-    }
-    Ok((name, size))
+    };
+    Ok((name, size, left))
 }
 
 /// Makes one now, and says how it went. Tells of a failure once, and when it works again.
@@ -230,23 +274,22 @@ async fn run(core: &Core, role: &str, c: &Config) -> anyhow::Result<()> {
     let _running = RUNNING.lock().await;
     let key = format!("{}_state", setting(role));
     let mut s: Status = read(core, &key).await?;
-    let failing = !s.error.is_empty();
+    let before = s.trouble();
     s.tried = Timestamp::now().as_second();
     let done = make(core, role, c).await;
-    let title = format!("Automatic backup of the {role} failed");
     match &done {
-        Ok((file, size)) => {
-            s = Status { last: s.tried, tried: s.tried, file: file.clone(), size: *size, error: String::new() };
-            if failing {
-                notify::emit(core, "state", "ok", &format!("Back to normal: {title}"), "", "").await;
-            }
+        Ok((file, size, left)) => {
+            let error = left.as_ref().map(|e| format!("The backup is made, but older ones could not be deleted: {e:#}")).unwrap_or_default();
+            s = Status { last: s.tried, tried: s.tried, file: file.clone(), size: *size, error };
         }
-        Err(e) => {
-            s.error = format!("{e:#}");
-            if !failing {
-                notify::emit(core, "state", "warn", &title, &s.error, "").await;
-            }
-        }
+        Err(e) => s.error = format!("{e:#}"),
+    }
+    let title = format!("Automatic backup of the {role} failed");
+    match s.trouble() {
+        0 if before > 0 => notify::emit(core, "state", "ok", &format!("Back to normal: {title}"), "", "").await,
+        1 if before < 1 => notify::emit(core, "state", "warn", &format!("Older backups of the {role} pile up"), &s.error, "").await,
+        2 if before < 2 => notify::emit(core, "state", "warn", &title, &s.error, "").await,
+        _ => {}
     }
     core.pb.set_setting(&key, &json!(s)).await?;
     done.map(drop)
@@ -283,6 +326,7 @@ pub fn router(role: &'static str) -> Router<Arc<Core>> {
         let c: Config = serde_json::from_value(v).map_err(|e| ApiError::bad_request(e.to_string()))?;
         if c.enabled {
             c.check().map_err(ApiError::bad_request)?;
+            safe(&c).await?;
         }
         core.pb.set_setting(&setting(role), &json!(c)).await?;
         ApiResult::Ok(Json(Value::Null))
@@ -306,6 +350,9 @@ mod tests {
             <Key>nyx-backup-monitor-20270102-0300.json</Key><Key>nyx-backup-manager-20260101-0300.json</Key><Key>nyx-backup-monitor-mine.json</Key><Key>nyx-backup-monitor-20200101-0300.txt</Key>";
         let names = named(xml, "monitor");
         assert_eq!(names.len(), 3, "{names:?}");
+        let others = "nyx-backup-monitor-20260101-0300.json.gpg\nold-nyx-backup-monitor-20260101-0300.json\nnyx-backup-monitor-20260102-0300.json.part";
+        assert!(named(others, "monitor").is_empty());
+        assert_eq!(named(&format!("{others}\nnyx-backup-monitor-20260103-0300.json"), "monitor"), ["nyx-backup-monitor-20260103-0300.json"]);
         assert_eq!(old(names.clone(), 2), ["nyx-backup-monitor-20270101-0300.json"]);
         assert!(old(names, 3).is_empty());
     }
@@ -326,12 +373,32 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("notes.txt"), "mine").unwrap();
         for day in 1..=3 {
-            to_folder(&dir, "monitor", &format!("nyx-backup-monitor-2027010{day}-0300.json"), b"{}", 2).unwrap();
+            assert!(to_folder(&dir, "monitor", &format!("nyx-backup-monitor-2027010{day}-0300.json"), b"{}", 2).unwrap().is_none());
         }
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(left, ["notes.txt", "nyx-backup-monitor-20270102-0300.json", "nyx-backup-monitor-20270103-0300.json"]);
+    }
+
+    #[test]
+    fn a_backup_made_counts_even_when_older_ones_stay() {
+        let dir = std::env::temp_dir().join(format!("nyx-autobackup-stuck-{}", std::process::id()));
+        // A folder by that name cannot be removed as a file.
+        std::fs::create_dir_all(dir.join("nyx-backup-monitor-20260101-0300.json")).unwrap();
+        let left = to_folder(&dir, "monitor", "nyx-backup-monitor-20270101-0300.json", b"{}", 1).unwrap();
+        let made = dir.join("nyx-backup-monitor-20270101-0300.json").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(made && left.is_some());
+        let s = |last, error: &str| Status { last, tried: 100, error: error.into(), ..Status::default() }.trouble();
+        assert_eq!((s(100, ""), s(100, "no"), s(50, "no")), (0, 1, 2));
+    }
+
+    #[tokio::test]
+    async fn the_file_does_not_cross_the_internet_in_clear() {
+        let to = |target: &str, url: &str| Config { target: target.into(), url: url.into(), ..Config::default() };
+        assert!(safe(&to("webdav", "http://8.8.8.8/dav")).await.is_err() && safe(&to("s3", "http://8.8.8.8")).await.is_err());
+        assert!(safe(&to("s3", "http://127.0.0.1:9000")).await.is_ok() && safe(&to("webdav", "https://8.8.8.8/dav")).await.is_ok() && safe(&to("folder", "")).await.is_ok());
     }
 
     #[test]

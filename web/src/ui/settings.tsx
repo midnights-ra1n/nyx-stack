@@ -425,7 +425,7 @@ function AutoBackup() {
         <div className="grid gap-4 sm:grid-cols-2">
           {f.target === "folder" && <div className="sm:col-span-2">{text("folder", "Folder", { placeholder: "/mnt/nas/nyx", hint: "Empty: backups, in the data folder. On the same disk, it does not survive the loss of that disk. With Docker or the packages, another folder must first be opened to the server: see the documentation." })}</div>}
           {f.target === "s3" && <>
-            {text("url", "S3 address", { placeholder: "https://s3.example.org", hint: "MinIO, Garage, Backblaze, Scaleway, AWS… without the bucket." })}
+            {text("url", "S3 address", { placeholder: "https://s3.example.org", hint: "MinIO, Garage, Backblaze, Scaleway, AWS… without the bucket. Plain HTTP only works on a private network." })}
             {text("bucket", "Bucket")}
             {text("region", "Region", { placeholder: "us-east-1" })}
             {text("prefix", "Folder in the bucket", { placeholder: "nyx" })}

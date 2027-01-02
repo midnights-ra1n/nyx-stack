@@ -3703,7 +3703,7 @@ export const fr: Record<string, string> = {
   "Folder": "Dossier",
   "Empty: backups, in the data folder. On the same disk, it does not survive the loss of that disk. With Docker or the packages, another folder must first be opened to the server: see the documentation.": "Vide : backups, dans le dossier de données. Sur le même disque, elle ne survit pas à sa perte. Avec Docker ou les paquets, un autre dossier doit d'abord être ouvert au serveur : voir la documentation.",
   "S3 address": "Adresse S3",
-  "MinIO, Garage, Backblaze, Scaleway, AWS… without the bucket.": "MinIO, Garage, Backblaze, Scaleway, AWS… sans le bucket.",
+  "MinIO, Garage, Backblaze, Scaleway, AWS… without the bucket. Plain HTTP only works on a private network.": "MinIO, Garage, Backblaze, Scaleway, AWS… sans le bucket. Le HTTP simple ne marche que sur un réseau privé.",
   "Bucket": "Bucket",
   "Region": "Région",
   "Folder in the bucket": "Dossier dans le bucket",

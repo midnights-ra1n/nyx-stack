@@ -127,6 +127,16 @@ pub async fn serve_until(router: Router, env: &crate::Env, grace: std::time::Dur
     Ok(())
 }
 
+/// The body of another server's answer. One that never ends would fill the memory.
+pub async fn body_up_to(mut res: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
+    let mut out = vec![];
+    while let Some(chunk) = res.chunk().await? {
+        anyhow::ensure!(out.len() + chunk.len() <= max, "the answer is larger than {} MB", max >> 20);
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
 /// Run `f` every `period`, logging failures rather than dying.
 pub fn every<F, Fut>(period: std::time::Duration, name: &'static str, mut f: F)
 where

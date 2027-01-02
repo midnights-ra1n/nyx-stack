@@ -735,9 +735,12 @@ Files are named `nyx-backup-monitor-20270102-0300.json`, in UTC. Only files of t
 same server are deleted, so others can share the place. Two monitors, as in a cluster, need a folder
 each. The keys to the destination are [sealed](security.md) in the database.
 
+The file holds agent keys and passwords in clear, so an address outside your network needs HTTPS.
+
 A failure sends one `state` [notification](notifications.md), then another when it works again. It
-is tried again every hour. A backup made this way holds no passkey nor API token, as they belong to
-an account.
+is tried again every hour. Keys that may write but not delete work too: the backup counts, and the
+page says that older ones stay. A backup made this way holds no passkey nor API token, as they
+belong to an account.
 
 A folder outside the data folder must be opened to the server first. With Docker, mount it and let
 user 10001 write in it. With the packages, for the monitor:
