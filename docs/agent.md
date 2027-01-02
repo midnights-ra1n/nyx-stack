@@ -76,6 +76,8 @@ container, on bare metal or on Proxmox, see [host types](#host-types). Pick a ty
 for a VPS, which nothing on the machine shows, or to set it from the start. **Runs on**
 files a VM under one of your physical or Proxmox servers.
 
+![The install command of a new host](images/add-host.png)
+
 **Get the install command** then shows one tab per way to install:
 
 - **Linux**: the line below, run as root

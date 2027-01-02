@@ -4,13 +4,16 @@
 
 The sidebar keeps few entries: **Overview**, **Hosts** (with tabs for **Containers**,
 **Storage** and **Network**), **Charts**, **Map**, **Services**, **Status pages**,
-**Power use**, then **Alerts**, **Updates** (with **Pipelines**) and **Logs**. A row of tabs
+**Power use** (with **Electricity prices**), then **Alerts** (with **Planned maintenance**),
+**Reports**, **Updates** (with **Pipelines**) and **Logs**. A row of tabs
 on top of each list moves between the pages of an entry. **Go to** and the phone's **More**
 menu still list every page. The button at the left of the top bar hides the sidebar, and
 brings it back; the choice is kept on this device. In the desktop app, the title bar's own
 switch does it.
 
 ## The state of the lab
+
+![The overview, with its banner](images/overview.png)
 
 Under the overview's title and buttons, a full-width banner says how the lab is: green **All systems
 operational** when no alert is open, orange **Ongoing issues** when one is, red **Critical
@@ -43,6 +46,8 @@ displays have [a theme of their own](status-pages.md#appearance). The desktop ap
 and opens on its own home; the rest applies to the pages it shows.
 
 ## Customizing the pages
+
+![A host page being arranged](images/customize.png)
 
 Every page made of blocks has a **Customize** button, in the **More** menu on a phone:
 the overview, hosts, host detail, containers, network, storage, alerts and logs in the
@@ -159,13 +164,15 @@ and comes back on the hosts that have it.
 
 ## Hosts
 
+![Hosts as a tree, under their Proxmox server](images/hosts.png)
+
 Each type has its own icon in the host list: VM, LXC container, physical server, Proxmox
 server and VPS. The agent checks the type against the machine, see
 [host types](agent.md#host-types). **Add host** only offers **Runs on** for a VM, a
 container or an automatic type, and only lists your physical and Proxmox servers. A name can only be used once.
 
 **Add host** opens a page, `/hosts/new`: a name, a type (**Automatic** by default) and what
-it runs on, then the install command in a tab per way to install (Linux, Ansible, Windows).
+it runs on, then the install command in a tab per way to install (Linux, Home Assistant OS, Ansible, Windows).
 The page waits for the agent's first report and says when the host is online. **Open**
 leads to the new host, **Add another** starts over with the same type.
 
@@ -217,6 +224,8 @@ Proxmox gives. Other Linux systems get Tux. The logos come from
 Beszel: a state dot, CPU, memory and disk bars, traffic, temperature, uptime, tags, and
 badges for failed services and pending updates. The choice is remembered.
 
+![The page of a Proxmox server](images/host-detail.png)
+
 A host's page opens on a line of facts under its name: uptime, address, hostname,
 system, kernel and architecture, agent version, and its services, in red with the number
 failed. **Details**, first on the page, says who the host is (hostname, address, type, the
@@ -228,7 +237,7 @@ and **Temperature** (each sensor), over the period picked at the top. Depending 
 host reports, there are also its **Load average**, **Disk traffic**, **CPU waiting** (for the
 disks, or taken by the hypervisor), **Graphics card load** and **Battery**, its **TCP
 connections** under *Network*, and the **CPU** and **Memory per container** under *Services*,
-stacked. Containers go back 7 days, the rest as far as the history you keep. As separate
+stacked (see [the charts of a host](images/host-charts.png)). Containers go back 7 days, the rest as far as the history you keep. As separate
 panels they fill both columns, and each can be moved or hidden on its own; on a page you have
 arranged, new ones wait among the hidden panels of **Customize**. Hosts without a sensor say
 so instead of drawing a flat line. Sensors and TCP connections need an agent newer than 1.5.3.
@@ -278,6 +287,8 @@ The manager has tags too, on hardware, virtual assets, tasks and deployments: se
 [inventory](manager.md#inventory).
 
 ## Updates
+
+![Security fixes and restarts first](images/updates.png)
 
 **Updates** starts with one sentence that says where the fleet stands, the most urgent
 first: security fixes, then restarts, then pending packages, then old agents, or
@@ -437,6 +448,8 @@ containers too.
 
 ## Map
 
+![Hosts and probes around one hub](images/map.png)
+
 **Map** draws the whole homelab as cards around one hub, updated at the refresh rate of
 the interface. Top-level hosts and probes are shared between the left and the right of
 the hub so that both columns stay short; a Proxmox or physical server has its VMs and
@@ -509,6 +522,8 @@ a tunnel address is never used as the address of a host. Tailscale in userspace
 networking mode, common in unprivileged containers, has no interface and is not seen.
 
 ## Probes
+
+![Probes, and the details of one](images/network.png)
 
 Add them in **Network**. The page works like Uptime Kuma: on the left, every probe with
 its uptime over the recent checks and a bar per check, down ones first; on the right,
@@ -691,6 +706,8 @@ backup, see [Backups](manager.md#backups).
 
 ## Docker containers
 
+![Docker containers across hosts](images/containers.png)
+
 **Containers** lists the Docker containers of every host, from the agent: CPU (one core is
 100 %, averaged over the minute), memory, and the share of the memory limit.
 Three views: a table, cards and a list by host, with a search and a filter on running or not.
@@ -827,6 +844,8 @@ incidents.
 
 ### Taking care of an alert
 
+![Open alerts, one of them taken care of](images/alerts.png)
+
 **Take care of it**, on an open alert, tells everyone that you are on it, with a note if you like:
 "new disk ordered, here on Friday". Your name and the note show under the alert, and the count
 beside **Alerts** in the menu leaves it out. The alert stays open until the problem is over, and
@@ -919,6 +938,8 @@ alerts, unless you exclude it too. The host and probe lists mark it with a cross
 
 ## Storage
 
+![File systems by server](images/storage.png)
+
 The **Storage** page lists every file system under the server it is on: one group per
 server with its guests, then the machines that stand alone. Each group says how much it
 holds and whether something in it fills up, even closed. A line gives the mount point, its
@@ -943,6 +964,8 @@ or per host. The choice is saved on this device, and new mount points show until
 hide them. Alerts and the **Storage** page always cover every file system.
 
 ## Power use
+
+![Draw of the plugs and cost calculator](images/power.png)
 
 **Power use** shows the plugs: Meross plugs the monitor reads itself, and those
 [Home Assistant](home-assistant.md) sends. It is the same page as the manager's
@@ -981,6 +1004,8 @@ and counts what each plug drew since the last one, so the figures follow the plu
 **Power use** card of the overview shows the same big figures.
 
 ## SMART
+
+![A card per disk, one to keep an eye on](images/physical-disks.png)
 
 Each physical disk has a card, on the host page and on **Storage**, with a simple state
 (healthy, attention or critical) and, in plain words, what smartctl knows about it:
@@ -1043,6 +1068,8 @@ does not come back. A year takes about 3 MB per host, see the
 
 ## Reports
 
+![The report of a week](images/reports.png)
+
 **Reports** tells what happened in a week or a month, next to the one before: how available
 the services (probes) and the hosts were, the incidents and the time spent in trouble, the
 energy of the plugs and the traffic, each with how it moved. Under the figures come the
@@ -1063,6 +1090,8 @@ longest incidents, those that came back, then every host and probe, the least av
   months are compared with what their own report said.
 
 ## Logs
+
+![Logs with their summary](images/logs.png)
 
 The agent sends warnings and above once a minute. The monitor keeps the last 500 lines
 per host in RAM, so they are gone after a restart. This is deliberate: Nyx is not a log
@@ -1095,6 +1124,8 @@ your own charts of log lines.
 - Ignored lines still count among the 500 kept per host.
 
 ### Live logs
+
+![Lines of a host arriving live](images/logs-live.png)
 
 Pick a host and press **Go live** to follow everything from info up as it happens. The
 same button is on the Logs block of a host page.

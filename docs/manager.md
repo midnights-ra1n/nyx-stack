@@ -36,17 +36,19 @@ Esc closes. Records are searched on the server, five per kind; the **Search** pa
 up to fifty per kind.
 
 The interface is in English and French. It follows the browser's language at first;
-the language menu at the bottom of the sidebar, under **More** on a phone, or on the
+the language menu at the right of the top bar, under **More** on a phone, or on the
 sign-in screen changes it. The choice is kept on this device. The button at the left of the top bar hides the sidebar, and
 brings it back; the choice is kept on this device. In the desktop app, the title bar's own
 switch does it.
 
 ## Inventory
 
-The manager keeps an inventory of its own, typed by you: what you own, where it stands and
-what runs on it. The hosts of a [linked monitor](deployment.md#linking-manager-and-monitor)
-stay in the monitor and are never copied here, so the two can differ on purpose: a spare
-server, a switch with no agent or a VM you plan are records, not hosts.
+![Hardware inventory](images/hardware.png)
+
+The manager keeps an inventory of its own: what you own, where it stands and what runs on it.
+You type it in, and the hosts of a [linked monitor](deployment.md#linking-manager-and-monitor)
+[join it on their own](#discovery), without overwriting what you typed. It also holds what the
+monitor does not know: a spare server, a switch with no agent or a VM you plan.
 
 **Inventory** tracks physical equipment, with serial numbers, locations and warranty
 dates. The overview flags warranties ending within 60 days. The add form starts from
@@ -248,7 +250,8 @@ characters. A save that changes nothing writes nothing, and nothing is written i
 background: imports are not recorded. The
 history of a deleted record stays in the database, without a page to read it.
 
-**Virtual** tracks VMs, containers and Docker services, typed by hand like the hardware.
+**Virtual** tracks VMs, containers and Docker services, typed by hand or
+[discovered](#discovery) like the hardware.
 **Runs on** holds the name of the device or VM it runs on, which builds the tree of the
 inventory and the guests of the [network map](#network-map).
 
@@ -349,6 +352,8 @@ The monitor keeps one sample per plug every 5 minutes; the manager reads them pe
 
 **Costs, Cost per machine** adds up what each device and guest costs in a month and in a year:
 
+![Electricity, subscriptions and purchase of each machine](images/costs.png)
+
 | Column | Where it comes from |
 | --- | --- |
 | Electricity | The **Metered plug** of the device (**Management** tab of its form), by its name in the monitor. What it drew over the last 30 days, or since it is measured, each hour at its own price, brought to an average month. Devices on one plug share it equally |
@@ -421,6 +426,8 @@ management address and plug are always left out. The link is shown once; only a 
 it is kept. **Settings, Security, Shared links** lists them and revokes them at once.
 
 ## Overview
+
+![The manager's overview](images/manager-overview.png)
 
 The overview sums up the inventory: every figure opens its page. Its header says when
 it was last refreshed, like the monitor's. Panels show the
@@ -543,6 +550,8 @@ Other records (work, IPAM, VPN links) open a form at the top of their page,
 above the list. **Escape** or **Cancel** closes it without saving.
 
 ## IPAM
+
+![IPAM overview with a conflict to resolve](images/ipam.png)
 
 IPAM keeps the address plan: subnets, the addresses in them, VLANs, VRFs and routes.
 IPv4 and IPv6 both work. Its tabs:
@@ -678,6 +687,8 @@ conflicts are listed beside the event list, with the same ways to resolve them.
 
 ## Places
 
+![A desk, a rack and a shelving unit side by side](images/places.png)
+
 **Places** are what devices stand in or on, drawn from the front side by side on one
 floor, so that a homelab without a rack is drawn too. **Add place** picks a kind:
 
@@ -715,6 +726,8 @@ is**: **Place** and **Position (U or level)**. Deleting a place keeps its device
 any place. **Patch panel** and **PDU** are hardware categories of their own.
 
 ## Network map
+
+![Network map with zones and live traffic](images/network-map.png)
 
 The map is laid out like a drawing tool: a toolbar on top, the **Devices** to add on the
 left, the canvas in the middle, and the selection on the right. Switch between the
@@ -907,6 +920,8 @@ The tunnels agents report, and their state, are on the monitor: see
 
 ## Work
 
+![Everything to do in one table, by category](images/work.png)
+
 The sidebar's **Work** group has four entries: **Work**, **Gantt**, **Calendar** and
 **Runbooks**, which holds the **Journal** too.
 
@@ -1002,6 +1017,8 @@ the **decision and its consequences**. A proposed decision with a date to decide
 reminder ahead of it, as tasks do.
 
 ### Gantt
+
+![A week of work, with its phases](images/gantt.png)
 
 Every task, intervention, deployment and decision along time: one row each, and one bar per
 **phase**. Phases are yours to set; nothing moves them on its own. Each is one of:

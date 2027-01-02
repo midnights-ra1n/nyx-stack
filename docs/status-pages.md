@@ -3,6 +3,10 @@
 Nyx Monitor builds two kinds of page, as many of each as you like, in **Status pages**.
 Both use the same panels on a 24-column grid, in the style of Grafana.
 
+| Public status page | Wall display |
+| --- | --- |
+| ![Services with 90 days of uptime](images/status-page.png) | ![Hosts, alerts and charts on one screen](images/wall.png) |
+
 | | Public status page | Wall display |
 | --- | --- | --- |
 | Made for | Your users, on any device | A large screen in a room |
@@ -27,6 +31,8 @@ Pages start as drafts: nothing is visible until you press **Publish**.
 Changes to a published page stay private until you press **Save**.
 
 ## Arranging panels
+
+![The editor of a wall display](images/page-editor.png)
 
 - Drag a panel to move it.
 - Drag its bottom-right corner to resize it.

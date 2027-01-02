@@ -55,6 +55,8 @@ labels of the visual editor included. New channels start in the language of the 
 
 ## Messages
 
+![A channel next to the preview of its messages](images/notifications.png)
+
 Each event is a **card** in the colour of its severity: red for critical, yellow for a
 warning, blue for information, green when a problem is resolved. Its title is in bold,
 its details under it, and its small print (event type, date and time) at the bottom.
