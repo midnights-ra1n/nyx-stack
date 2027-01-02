@@ -57,6 +57,7 @@ systemctl start nyx-agent
 
 # The part that talks to the network has a user without any right; the other one is root.
 confined() {
+  sleep 2 # the service counts as started before it has its user
   pid="$(systemctl show -P MainPID nyx-agent)"
   [ "$(ps -o user:32= -p "$pid" | tr -d ' ')" = nyx-agent ]
   grep -Eq '^CapEff:\s+0+$' "/proc/$pid/status"
@@ -185,9 +186,9 @@ as nyx-ci-user right-pass | grep 'may not use sudo'
 as nyx-ci-admin right-pass | grep 'restart done'
 [ "$(systemctl show -P MainPID cron)" != "$cron" ]
 nyx-agent allow service
-result '{"action":"service","op":"restart","name":"cron"}' 2>/dev/null | grep 'restart done' || {
-  # The monitor hears of it with a later report.
-  sleep 90; result '{"action":"service","op":"restart","name":"cron"}' | grep 'restart done'; }
+# The monitor hears of it with a later report.
+i=0; while api "http://127.0.0.1:8081/api/hosts/$id" | python3 -c "import json, sys; sys.exit('service' not in json.load(sys.stdin)['sudo']['asks'])"; do i=$((i + 1)); [ "$i" -lt 60 ]; sleep 3; done
+result '{"action":"service","op":"restart","name":"cron"}' | grep 'restart done'
 # No release key signed the agents of this build.
 result '{"action":"update_agent"}' | grep 'not signed'
 nyx-agent allow unsigned_agent

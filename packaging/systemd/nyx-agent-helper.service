@@ -5,6 +5,7 @@ Description=Nyx host agent, privileged helper
 ConditionPathExists=/etc/nyx/agent.conf
 
 [Service]
+Type=notify
 ExecStart=/usr/bin/nyx-agent helper
 Restart=always
 RestartSec=1

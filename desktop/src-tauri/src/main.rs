@@ -1172,7 +1172,7 @@ mod tests {
     #[test]
     fn every_menu_page_is_translated() {
         // Same word in both languages.
-        let same = ["Services"];
+        let same = ["Services", "Gantt"];
         for (label, _, _) in MONITOR_PAGES.iter().chain(MANAGER_PAGES).filter(|p| !p.0.is_empty()) {
             assert!(same.contains(label) || i18n::t("fr", label) != *label, "no French for {label}");
         }

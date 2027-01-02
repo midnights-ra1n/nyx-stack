@@ -258,7 +258,26 @@ func serveHelper(config string) error {
 	if err := errors.Join(os.Chown(helperSock, 0, gid), os.Chmod(helperSock, 0o660)); err != nil {
 		return err
 	}
+	// The other part starts after this: it finds the socket there.
+	if err := ready(); err != nil {
+		return err
+	}
 	return h.serve(l, func() { os.Exit(0) })
+}
+
+// ready tells systemd, which waits for it where the unit says `Type=notify`.
+func ready() error {
+	to := os.Getenv("NOTIFY_SOCKET")
+	if to == "" {
+		return nil
+	}
+	conn, err := net.Dial("unixgram", to)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_, err = conn.Write([]byte("READY=1"))
+	return err
 }
 
 // serve answers until `leave`, called once the agent was replaced: systemd then starts the new one.
