@@ -279,13 +279,14 @@ func goodPassword(p string) error {
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, _ *call) (any, error) {
-	// One at a time: two at once would both find no account, and both make an owner.
-	s.setupOnce.Lock()
-	defer s.setupOnce.Unlock()
-	if ready, err := s.hasUsers(r.Context()); err != nil || ready {
-		if err == nil {
+	fresh := func() error {
+		ready, err := s.hasUsers(r.Context())
+		if err == nil && ready {
 			err = refuse(http.StatusConflict, "already set up")
 		}
+		return err
+	}
+	if err := fresh(); err != nil {
 		return nil, err
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, setupBody) // only without accounts
@@ -301,6 +302,13 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, _ *call) (any, er
 	}
 	if len(b.Backup) > 0 && string(b.Backup) != "null" {
 		return nil, errNotPorted
+	}
+	// One at a time, and asked again: a body can be sent slowly enough for the owner to finish
+	// before it does. Locked only now, so that one cannot hold the owner up either.
+	s.setupOnce.Lock()
+	defer s.setupOnce.Unlock()
+	if err := fresh(); err != nil {
+		return nil, err
 	}
 	u, err := s.db.create(r.Context(), "users", row{"email": b.Email, "password": b.Password, "passwordConfirm": b.Password, "verified": true})
 	if err != nil {

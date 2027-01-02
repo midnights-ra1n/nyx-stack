@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -79,7 +80,19 @@ func TestServer(t *testing.T) {
 		t.Fatal(st)
 	}
 	nobody.want(400, "POST", "/api/auth/setup", row{"email": "a@nyx.lan", "password": "short"})
+	// One that holds its body back while the owner sets the server up.
+	in, hold := io.Pipe()
+	slow := httptest.NewRequest("POST", "/api/auth/setup", in)
+	slow.Header.Set("content-type", "application/json")
+	late, done := httptest.NewRecorder(), make(chan struct{})
+	go func() { guard(s.mux).ServeHTTP(late, slow); close(done) }()
+	io.WriteString(hold, `{"email": "late@nyx.lan",`) // returns once the handler reads, past its first check
 	owner.want(200, "POST", "/api/auth/setup", row{"email": "owner@nyx.lan", "password": ownerPassword})
+	io.WriteString(hold, `"password": "`+ownerPassword+`"}`)
+	hold.Close()
+	if <-done; late.Code != 409 {
+		t.Fatal("a second owner", late.Code, late.Body)
+	}
 	if k := owner.cookie; !k.HttpOnly || !k.Secure || k.SameSite != http.SameSiteStrictMode {
 		t.Error("session cookie", k)
 	}

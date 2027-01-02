@@ -297,10 +297,14 @@ struct Setup {
     backup: Option<Value>,
 }
 
+/// One first account at a time.
+static SETUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Reads the body itself: only a server without accounts accepts one this large.
 async fn setup(State(core): State<Arc<Core>>, req: Request) -> ApiResult<Response> {
+    let done = || ApiError::new(StatusCode::CONFLICT, "already set up");
     if has_users(&core).await? {
-        return Err(ApiError::new(StatusCode::CONFLICT, "already set up"));
+        return Err(done());
     }
     let headers = req.headers().clone();
     let body = to_bytes(req.into_body(), SETUP_BODY).await.map_err(|_| ApiError::bad_request("request too large"))?;
@@ -308,6 +312,11 @@ async fn setup(State(core): State<Arc<Core>>, req: Request) -> ApiResult<Respons
     drop(body);
     if c.password.len() < 10 {
         return Err(ApiError::bad_request("password must be at least 10 characters"));
+    }
+    // Asked again: a body can be sent slowly enough for the owner to finish before it does.
+    let _one = SETUP.lock().await;
+    if has_users(&core).await? {
+        return Err(done());
     }
     if let Some(backup) = &c.backup {
         crate::backup::restore(&core.pb, backup).await?;
