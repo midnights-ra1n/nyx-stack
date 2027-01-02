@@ -22,7 +22,9 @@ x509-parser = "0.18"
 md-5 = "0.11"
 base64 = "0.23"
 ring = "0.17"
-snmp2 = "0.6"
+# Its two 64 KiB buffers on the heap: inside the session, they were part of the future of every
+# probe, of any kind, and overflowed the stack of a thread in a debug build.
+snmp2 = { version = "0.6", features = ["heap_buffers"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
