@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -151,6 +152,7 @@ func TestServer(t *testing.T) {
 		guest.want(403, q[0], q[1], row{"name": "x"})
 	}
 	guest.want(400, "GET", "/api/c/probes?filter=push_token~%22p%22", nil)
+	guest.want(400, "GET", "/api/c/probes?filter="+url.QueryEscape("name=\"sw\" // '\n&& push_token ~ \"p%\""), nil)
 	if p := guest.want(200, "GET", "/api/c/probes", nil).(row)["items"].([]any)[0].(row); p["push_token"] != nil || p["snmp"] != nil {
 		t.Error("a reader sees", p)
 	}
@@ -234,12 +236,12 @@ func TestSessions(t *testing.T) {
 }
 
 func TestPries(t *testing.T) {
-	for _, e := range []string{`push_token ~ "a"`, `name = "x" || (push_token="b")`, `@collection.users.email ~ "a"`, `name = "a\" || " || push_token != ""`, `probes_via_x.push_token = 1`} {
+	for _, e := range []string{`push_token ~ "a"`, `name = "x" || (push_token="b")`, `@collection.users.email ~ "a"`, `name = "a\" || " || push_token != ""`, `probes_via_x.push_token = 1`, "name = \"x\" // '\n&& push_token ~ \"a%\""} {
 		if !pries(e, []string{"push_token"}) {
 			t.Error("let through", e)
 		}
 	}
-	for _, e := range []string{"", `name = "push_token @collection"`, "created > @now", `-created`} {
+	for _, e := range []string{"", `name = "push_token @collection"`, `url = "https://nas.lan"`, "created > @now", `-created`} {
 		if pries(e, []string{"push_token"}) {
 			t.Error("refused", e)
 		}

@@ -43,7 +43,8 @@ fn private(session: &Session, coll: &str) -> &'static [&'static str] {
 }
 
 /// Whether a filter or a sort names a field that the answer would hide, or reaches into other
-/// collections: telling which records match would give it away, one letter at a time.
+/// collections: telling which records match would give it away, one letter at a time. Comments are
+/// refused too: PocketBase skips them, so a quote in one would hide what follows from this check.
 fn pries(expr: &str, forbidden: &[&str]) -> bool {
     let (mut bare, mut quote, mut escaped) = (String::new(), None, false);
     for c in expr.chars() {
@@ -56,7 +57,7 @@ fn pries(expr: &str, forbidden: &[&str]) -> bool {
             None => bare.push(c),
         }
     }
-    bare.contains('@') && !bare.split('@').skip(1).all(|m| ["now", "today", "yesterday", "tomorrow", "month", "year", "week", "day", "hour", "minute", "second"].iter().any(|d| m.starts_with(d)))
+    bare.contains("//") || bare.contains('@') && !bare.split('@').skip(1).all(|m| ["now", "today", "yesterday", "tomorrow", "month", "year", "week", "day", "hour", "minute", "second"].iter().any(|d| m.starts_with(d)))
         || bare.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| forbidden.contains(&w))
 }
 
@@ -213,10 +214,10 @@ mod tests {
     #[test]
     fn a_filter_cannot_guess_a_hidden_field() {
         let hidden = ["key", "token"];
-        for bad in ["key ~ 'a'", "name = 'x' || token~\"a\"", "-token", "host.key = 'a'", "@collection.users.email ~ 'a'", "'it\\'s' = name && key = 'x'"] {
+        for bad in ["key ~ 'a'", "name = 'x' || token~\"a\"", "-token", "host.key = 'a'", "@collection.users.email ~ 'a'", "'it\\'s' = name && key = 'x'", "name = 'nas' // '\n&& key ~ 'a%'", "name = 'nas' // \"\n&& key ~ 'a%'"] {
             assert!(pries(bad, &hidden), "{bad}");
         }
-        for fine in ["", "open=false && resolved_at>=\"2026-01-01\"", "name ~ 'key'", "name = 'a\\'key'", "created > @now", "coll = 'x' && record = 'token'", "-created"] {
+        for fine in ["", "open=false && resolved_at>=\"2026-01-01\"", "name ~ 'key'", "name = 'a\\'key'", "created > @now", "url = 'https://nas.lan'", "coll = 'x' && record = 'token'", "-created"] {
             assert!(!pries(fine, &hidden), "{fine}");
         }
     }

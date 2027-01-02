@@ -84,10 +84,11 @@ var (
 )
 
 // pries tells whether a filter or a sort names a field the answer would hide, or reaches into
-// other collections: which records match would give it away, one letter at a time.
+// other collections: which records match would give it away, one letter at a time. Comments are
+// refused too: PocketBase skips them, so a quote in one would hide what follows from this check.
 func pries(expr string, forbidden []string) bool {
 	bare := quoted.ReplaceAllString(expr, " ")
-	return strings.Contains(macros.ReplaceAllString(bare, ""), "@") ||
+	return strings.Contains(bare, "//") || strings.Contains(macros.ReplaceAllString(bare, ""), "@") ||
 		slices.ContainsFunc(word.FindAllString(bare, -1), func(w string) bool { return slices.Contains(forbidden, w) })
 }
 
