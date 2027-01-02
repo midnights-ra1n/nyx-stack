@@ -24,4 +24,12 @@ trap 'kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true; rm -rf "$dir
 
 sleep 2
 kill -0 $pid 2>/dev/null || { cat "$dir/log"; exit 1; }
-"$@" || { code=$?; cat "$dir/log"; exit $code; }
+code=0
+"$@" > "$dir/out" 2>&1 || code=$?
+cat "$dir/out"
+if [ $code != 0 ]; then
+  cat "$dir/log"
+  # On GitHub, shown on the page of the run, which anyone can read.
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::$(grep -A8 'panicked at' "$dir/out" | head -20 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+fi
+exit $code
