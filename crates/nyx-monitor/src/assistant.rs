@@ -74,6 +74,12 @@ fn hosts(app: &App, args: &Value) -> Value {
 fn host(app: &App, args: &Value) -> anyhow::Result<Value> {
     let id = host_id(app, text(args, "name"))?;
     let mut v = api::host_json(app, &id).ok_or_else(|| anyhow!("this host was just removed"))?;
+    if let Some(guests) = v["guests"].as_array_mut() {
+        // Those with a record of their own say there whether they are hidden.
+        let st = app.lock();
+        let hidden: Vec<&crate::state::Host> = st.hosts.values().filter(|h| h.parent == id && h.mcp_hidden).collect();
+        guests.retain(|g| !hidden.iter().any(|h| g["vmid"] == h.vmid || g["name"] == h.name.as_str()));
+    }
     let asked: Vec<&str> = args["include"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let failed: Vec<Value> = v["services"].as_array().into_iter().flatten().filter(|s| s["active"] == "failed").cloned().collect();
     if let Some(o) = v.as_object_mut() {

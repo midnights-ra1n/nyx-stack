@@ -1522,11 +1522,12 @@ impl State {
             .collect()
     }
 
-    /// Whether the MCP server keeps quiet about this alert's host or probe.
+    /// Whether the MCP server keeps quiet about this alert's host or probe. One that was deleted may
+    /// have been hidden: nothing tells any more.
     pub fn mcp_hides(&self, alert_key: &str) -> bool {
         match alert_target(alert_key) {
-            Some(("host", id)) => self.hosts.get(id).is_some_and(|h| h.mcp_hidden),
-            Some((_, id)) => self.probes.get(id).is_some_and(|p| p.def.mcp_hidden),
+            Some(("host", id)) => self.hosts.get(id).is_none_or(|h| h.mcp_hidden),
+            Some((_, id)) => self.probes.get(id).is_none_or(|p| p.def.mcp_hidden),
             None => false,
         }
     }
