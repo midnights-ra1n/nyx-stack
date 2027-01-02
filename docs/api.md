@@ -241,7 +241,7 @@ not say what waits for the restart; `for` lists the packages (and `kernel`) it w
 | POST | `/api/costs/cre` | Session | Monitor and manager: read the regulated prices from the CRE's open data now, for the option and power in the `costs` setting, and return the setting. Fails when **Keep the prices up to date from the CRE** is off |
 | GET, POST | `/api/tasks` | Session | List tasks, or create one. With `"kind": "event"`, the new record is a calendar event: `due` is its start, `00:00` for all day |
 | GET | `/api/events` | Session | Calendar events, from Nextcloud or made in Nyx, by start: `[{id, title, description, due, uid}]`. Those whose `uid` is empty or starts with `nyx-` are edited and deleted through `/api/tasks/{id}` |
-| PATCH, DELETE | `/api/tasks/{id}` | Session | Change or delete a task, or an event made in Nyx. `status` is `todo`, `doing`, `done` or `cancelled`, `tags` is comma separated. Syncs to Nextcloud |
+| PATCH, DELETE | `/api/tasks/{id}` | Session | Change or delete a task, or an event made in Nyx. `status` is `todo`, `doing`, `done` or `cancelled`, `tags` is comma separated. `category` and `phases` stay as they are when absent. Syncs to Nextcloud |
 | POST | `/api/sync` | Session | Sync Nextcloud now |
 | GET, PUT, DELETE | `/api/mirror` | Session, Browser to change | [Copies](deployment.md#a-read-only-copy-of-the-manager): whether a copy token exists (`token`), and `copy`, the manager this one copies: `url`, `copied`, `error`. PUT `{"url", "token", "replace"}` starts copying one, DELETE stops and keeps what was copied |
 | POST, DELETE | `/api/mirror/token` | Browser | Create the copy token, replacing the old one, or revoke it |

@@ -149,7 +149,7 @@ function useAssets() {
 }
 
 const pbNow = () => new Date().toISOString().replace("T", " ")
-const pathOf = (w: WorkItem) => `${KINDS[w.kind].api}/${w.id}`
+export const pathOf = (w: WorkItem) => `${KINDS[w.kind].api}/${w.id}`
 const DAY = 86400000
 const dayOf = (d?: string) => (d ? Date.parse(d.slice(0, 10)) : NaN)
 /** When finished work was closed, as near as its record tells. */
@@ -257,7 +257,7 @@ function TaskForm({ row, defaults, cats, onDone }: { row: any | null; defaults?:
 }
 
 /** The form of any kind of work: a task with its checklist, or a record of the other two. */
-function WorkForm({ kind, row, defaults, onDone }: { kind: Kind; row: any | null; defaults?: any; onDone: () => void }) {
+export function WorkForm({ kind, row, defaults, onDone }: { kind: Kind; row: any | null; defaults?: any; onDone: () => void }) {
   const assets = useAssets()
   const { cats } = useCategories()
   if (kind === "task") return <TaskForm row={row} defaults={defaults} cats={cats} onDone={onDone} />
@@ -269,7 +269,7 @@ function WorkForm({ kind, row, defaults, onDone }: { kind: Kind; row: any | null
 }
 
 /** "Add" for one kind, or a choice of them all. */
-function AddButton({ kind, onAdd }: { kind: Kind | ""; onAdd: (k: Kind) => void }) {
+export function AddButton({ kind, onAdd }: { kind: Kind | ""; onAdd: (k: Kind) => void }) {
   if (kind) return <Button variant="primary" onClick={() => onAdd(kind)}><PlusIcon className="size-5" aria-hidden />{t(KINDS[kind].add)}</Button>
   return (
     <details className="relative">
@@ -288,7 +288,7 @@ const HEAD = ["", "Title", "Target", "State", "Due", "Who", "Tags", ""]
 const TITLE = 1, TARGET = 2, STATE = 3, DUE = 4, WHO = 5, TAGS = 6
 
 /** Every kind of work, as one list. */
-function useWork() {
+export function useWork() {
   const tasks = useApi<any[]>("/api/tasks")
   const interventions = useApi("/api/c/interventions?sort=-created&perPage=500")
   const deployments = useApi("/api/c/deployments?sort=-created&perPage=500")
@@ -578,7 +578,7 @@ function Timeline({ groups, empty, onOpen, onMove }: { groups: [string, WorkItem
   ))}</>
 }
 
-const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 /** The day and the time of a stored date, as written: calendar times are wall-clock times. */
 const dayPart = (v?: string) => (v ?? "").slice(0, 10)
 const timePart = (v?: string) => { const hm = (v ?? "").slice(11, 16); return hm && hm !== "00:00" ? hm : "" }

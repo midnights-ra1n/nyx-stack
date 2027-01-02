@@ -198,6 +198,9 @@ struct TaskBody {
     /// The id of a work category, empty for none. Absent, as from an app that knows none, it stays.
     #[serde(default)]
     category: Option<String>,
+    /// The phases of the Gantt, as JSON. Absent, as from an app that knows none, they stay.
+    #[serde(default)]
+    phases: Option<String>,
     /// `event` for a calendar event, else a task. Only read when it is created.
     #[serde(default)]
     kind: String,
@@ -216,6 +219,9 @@ impl TaskBody {
         let mut f = json!({"title": self.title, "description": self.description, "due": self.due, "done": matches!(status, "done" | "cancelled"), "status": status, "tags": tags});
         if let Some(c) = &self.category {
             f["category"] = c.as_str().into();
+        }
+        if let Some(p) = &self.phases {
+            f["phases"] = p.as_str().into();
         }
         Ok(f)
     }
@@ -353,7 +359,7 @@ mod tests {
     use super::*;
 
     fn body(status: &str, done: bool, tags: &str) -> TaskBody {
-        TaskBody { title: "t".into(), description: String::new(), due: String::new(), done, status: status.into(), tags: tags.into(), category: None, kind: String::new() }
+        TaskBody { title: "t".into(), description: String::new(), due: String::new(), done, status: status.into(), tags: tags.into(), category: None, phases: None, kind: String::new() }
     }
 
     #[test]
@@ -361,6 +367,9 @@ mod tests {
         assert!(body("todo", false, "").fields().ok().unwrap().get("category").is_none());
         let out = TaskBody { category: Some(String::new()), ..body("todo", false, "") }.fields().ok().unwrap();
         assert_eq!(out["category"], "", "taken out of its category");
+        assert!(out.get("phases").is_none());
+        let out = TaskBody { phases: Some("[]".into()), ..body("todo", false, "") }.fields().ok().unwrap();
+        assert_eq!(out["phases"], "[]");
     }
 
     #[test]

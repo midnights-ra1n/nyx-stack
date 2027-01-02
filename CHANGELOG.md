@@ -48,6 +48,8 @@ What users notice in each stable release. Files and betas are on the
 
 - **Fans**, the wear of soldered flash (eMMC) and Intel's discrete graphics cards on the page of a
   host, from Beszel's agent.
+- **Gantt** in the manager: tasks, interventions, deployments and decisions along time, by day,
+  week, month or quarter, with the phases you give them. Drag a bar to move or stretch it.
 - **Agent for Home Assistant OS**, as an app (add-on): the machine, its apps with what they
   use, the updates on offer, and the warnings and errors of Home Assistant. **Add host** has
   a tab with the repository and the settings to paste.

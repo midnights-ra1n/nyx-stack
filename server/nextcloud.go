@@ -394,6 +394,8 @@ type taskBody struct {
 	Done                                        bool
 	// The id of a work category. Nil, as from an app that knows none, it stays.
 	Category *string
+	// The phases of the Gantt, as JSON. Nil, as from an app that knows none, they stay.
+	Phases *string
 }
 
 // fields are those of a task, with `done` following its state: a cancelled one needs no reminder.
@@ -415,6 +417,9 @@ func (b taskBody) fields() (row, error) {
 	f := row{"title": b.Title, "description": b.Description, "due": b.Due, "done": e.closed(), "status": e.status, "tags": strings.Join(tags, ",")}
 	if b.Category != nil {
 		f["category"] = *b.Category
+	}
+	if b.Phases != nil {
+		f["phases"] = *b.Phases
 	}
 	return f, nil
 }

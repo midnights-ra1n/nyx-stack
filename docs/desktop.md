@@ -179,7 +179,7 @@ same window: the server's page is not changed, and gets no IPC.
 | Edit | Undo, Redo, Cut, Copy, Paste, Select all | the usual ones |
 | View | Home, Show or hide the sidebar, Back, Forward, Reload, Zoom in, Zoom out, Actual size, Open in the browser, Full screen | `Ctrl+Shift+D`, `Ctrl+Shift+S`, `Ctrl+[`, `Ctrl+]`, `Ctrl+R`, `Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl+Shift+O`, `F11` |
 | Monitoring | Overview, Hosts, Add a host…, Charts, Map, Services, Power use, Alerts, Updates, Logs, Monitoring settings | `Ctrl+1`, `Ctrl+Shift+H`, `Ctrl+Shift+A`, `Ctrl+Shift+U` |
-| Manager | Overview, Inventory, Costs, Backups, IP addresses, Network map, Work, Calendar, Runbooks, Manager settings | `Ctrl+2`, `Ctrl+Shift+I`, `Ctrl+Shift+T` |
+| Manager | Overview, Inventory, Costs, Backups, IP addresses, Network map, Work, Gantt, Calendar, Runbooks, Manager settings | `Ctrl+2`, `Ctrl+Shift+I`, `Ctrl+Shift+T` |
 | Window | Minimize, Maximize, Always on top, Close window | `Ctrl+M`, `Ctrl+W` |
 | Help | Nyx documentation, What's new, Nyx on GitHub, Report a problem, Show the settings folder | |
 

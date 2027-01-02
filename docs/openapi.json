@@ -5317,7 +5317,7 @@
           "Manager"
         ],
         "summary": "Change or delete a task, or an event made in Nyx",
-        "description": "Change or delete a task, or an event made in Nyx. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
+        "description": "Change or delete a task, or an event made in Nyx. status is todo, doing, done or cancelled, tags is comma separated. category and phases stay as they are when absent. Syncs to Nextcloud\n\nAccess: Session.",
         "parameters": [
           {
             "name": "id",
@@ -5363,7 +5363,7 @@
           "Manager"
         ],
         "summary": "Change or delete a task, or an event made in Nyx",
-        "description": "Change or delete a task, or an event made in Nyx. status is todo, doing, done or cancelled, tags is comma separated. Syncs to Nextcloud\n\nAccess: Session.",
+        "description": "Change or delete a task, or an event made in Nyx. status is todo, doing, done or cancelled, tags is comma separated. category and phases stay as they are when absent. Syncs to Nextcloud\n\nAccess: Session.",
         "parameters": [
           {
             "name": "id",

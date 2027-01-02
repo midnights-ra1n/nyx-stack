@@ -143,23 +143,27 @@ for (const c of [
   ...["A1", "A2", "B1", "B2"].map((slot) => ({ name: `pve-atlas RAM ${slot}`, type: "RAM", manufacturer: "Samsung", capacity: "32 GB DDR4-2400 ECC", device: hw["pve-atlas"].id, slot, status: "In service" })),
 ]) await ensure("components", parts, c)
 
+/** Phases of the Gantt, from `[kind, first hour, last hour]` counted from this midnight. */
+const midnight = new Date().setHours(0, 0, 0, 0)
+const phases = (...list) => JSON.stringify(list.map(([kind, a, b]) => ({ kind, start: new Date(midnight + a * 3600000).toISOString(), end: new Date(midnight + b * 3600000).toISOString() })))
+
 // Work: tasks in each state, interventions on the devices, and deployments.
 const tasks = await call("/api/tasks")
-for (const [title, status, due, tags, description] of [
-  ["Replace the worn disk of nas-01", "todo", day(2), "hardware, urgent", "- [x] Order a WD Red Plus 8 TB\n- [ ] Swap the disk\n- [ ] Rebuild the array"],
+for (const [title, status, due, tags, description, plan] of [
+  ["Replace the worn disk of nas-01", "todo", day(2), "hardware, urgent", "- [x] Order a WD Red Plus 8 TB\n- [ ] Swap the disk\n- [ ] Rebuild the array", phases(["prepare", -43, -30], ["wait", -30, 34], ["execute", 34, 38], ["test", 38, 60])],
   ["Renew the certificate of mail.example.org", "todo", day(5), "network", ""],
-  ["Move Grafana to pve-orion", "doing", day(1), "proxmox", "- [x] Back up the dashboards\n- [x] Create the container\n- [ ] Restore and test"],
+  ["Move Grafana to pve-orion", "doing", day(1), "proxmox", "- [x] Back up the dashboards\n- [x] Create the container\n- [ ] Restore and test", phases(["study", -16, -12], ["execute", -12, 30], ["test", 30, 36])],
   ["Upgrade OPNsense to 26.1", "doing", "", "network", ""],
   ["Document the VLANs", "done", "", "network", ""],
   ["Clean the dust filters", "todo", day(-3), "hardware", ""],
-]) if (!tasks.some((t) => t.title === title)) await call("/api/tasks", { title, status, due, tags, description })
+]) if (!tasks.some((t) => t.title === title)) await call("/api/tasks", { title, status, due, tags, description, phases: plan })
 const deployments = await list("deployments")
-for (const [name, target, version, status, tags] of [
-  ["Nextcloud 31.0.4", "nextcloud", "31.0.4", "ok", "apps"],
-  ["Vaultwarden 1.34", "vaultwarden", "1.34.1", "running", "apps"],
+for (const [name, target, version, status, tags, plan] of [
+  ["Nextcloud 31.0.4", "nextcloud", "31.0.4", "ok", "apps", phases(["prepare", -63, -58], ["execute", -58, -40], ["test", -40, -20])],
+  ["Vaultwarden 1.34", "vaultwarden", "1.34.1", "running", "apps", phases(["prepare", -14, -3], ["execute", -3, 20], ["test", 20, 32], ["review", 32, 48])],
   ["k3s 1.33 upgrade", "k3s-worker", "1.33.2", "planned", "cluster"],
   ["Pi-hole v6", "pihole", "6.1", "failed", "network"],
-]) await ensure("deployments", deployments, { name, target, version, status, tags, scheduled_at: day(0) })
+]) await ensure("deployments", deployments, { name, target, version, status, tags, scheduled_at: day(0), phases: plan ?? "" })
 const interventions = await list("interventions")
 for (const [title, type, asset, status, when, notes] of [
   ["Replace disk 4", "Repair", "nas-01", "done", -40, "Reallocated sectors on the old IronWolf. Swapped for a WD Red Plus 8 TB, array rebuilt in 9 h."],

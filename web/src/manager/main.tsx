@@ -1,10 +1,11 @@
 import "../ui/tokens.css"
-import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon, CpuChipIcon, DocumentTextIcon, GlobeAltIcon, KeyIcon, LinkIcon, LockClosedIcon, MagnifyingGlassCircleIcon, MapIcon, QrCodeIcon, RectangleStackIcon, ServerStackIcon, ServerIcon, Squares2X2Icon, ExclamationTriangleIcon } from "../ui/icons"
+import { ArchiveBoxIcon, AtSymbolIcon, BanknotesIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon, CpuChipIcon, DocumentTextIcon, GlobeAltIcon, KeyIcon, LinkIcon, LockClosedIcon, MagnifyingGlassCircleIcon, MapIcon, QrCodeIcon, RectangleStackIcon, ServerStackIcon, ServerIcon, Squares2X2Icon, ExclamationTriangleIcon, GanttIcon } from "../ui/icons"
 import { t } from "../ui/i18n"
 import { useApi } from "../ui/lib"
 import { App, Link, mount, type NavConfig } from "../ui/shell"
 import { Backups, Costs, Discovery, MachineCosts, Subscriptions } from "./assets"
 import { CostPrices } from "../ui/power"
+import { Gantt } from "./gantt"
 import { Components, Hardware, HardwareRecord, SearchPage, searchRecords, Virtual, VirtualRecord, Vpn } from "./inventory"
 import { Cabling, Dns } from "./network"
 import { Labels, PublicPage, RunbookRecord, Runbooks } from "./records"
@@ -45,6 +46,7 @@ function route(path: string) {
   if (path === "/interventions") return <Work key={path} initial="intervention" />
   if (path === "/deployments") return <Work key={path} initial="deployment" />
   if (path === "/decisions") return <Work key={path} initial="decision" />
+  if (path === "/gantt") return <Gantt />
   if (path === "/calendar" || path === "/planning") return <Calendar />
   if (path === "/journal") return <Journal />
   if (path === "/settings") return <Settings />
@@ -76,6 +78,7 @@ function useNav(): NavConfig {
       ] },
       { label: "Work", items: [
         { to: "/work", label: "Work", icon: CheckCircleIcon, badge: (data?.open_tasks ?? 0) + (data?.open_interventions ?? 0), quiet: true },
+        { to: "/gantt", label: "Gantt", icon: GanttIcon },
         { to: "/calendar", label: "Calendar", icon: CalendarDaysIcon },
         { to: "/runbooks", label: "Runbooks", icon: DocumentTextIcon, sub: [{ to: "/journal", label: "Journal" }] },
       ] },

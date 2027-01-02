@@ -82,6 +82,7 @@ const FR: &[(&str, &str)] = &[
     ("Costs", "Coûts"),
     ("Backups", "Sauvegardes"),
     ("Work", "Travaux"),
+    ("Gantt", "Gantt"),
     ("Calendar", "Calendrier"),
     ("Runbooks", "Procédures"),
     ("Home", "Accueil"),

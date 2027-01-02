@@ -14,6 +14,7 @@ top of each of them to move between them.
 | Network | IPAM | IPAM, [DNS](#dns) |
 | | Network map | Network map, [Cabling](#cabling), VPN links |
 | Work | [Work](#work) | |
+| | [Gantt](#gantt) | |
 | | [Calendar](#calendar) | |
 | | [Runbooks](#runbooks) | Runbooks, Journal |
 
@@ -906,8 +907,8 @@ The tunnels agents report, and their state, are on the monitor: see
 
 ## Work
 
-The sidebar's **Work** group has four entries: **Work**, **Calendar**, **Runbooks** and
-**Journal**.
+The sidebar's **Work** group has four entries: **Work**, **Gantt**, **Calendar** and
+**Runbooks**, which holds the **Journal** too.
 
 **Work** holds everything to do on the homelab in one table: **tasks**, **interventions**
 on the devices of the inventory, **deployments** and **decisions**. The tabs on top switch
@@ -999,6 +1000,38 @@ choice of a file system, a VLAN plan, a hypervisor. A decision is **proposed**, 
 says what it is about, by when to decide, the **context**, the **options considered** and
 the **decision and its consequences**. A proposed decision with a date to decide by gets a
 reminder ahead of it, as tasks do.
+
+### Gantt
+
+Every task, intervention, deployment and decision along time: one row each, and one bar per
+**phase**. Phases are yours to set; nothing moves them on its own. Each is one of:
+
+| Phase | For |
+| --- | --- |
+| Preparation | Planning, backups, ordering parts |
+| Analysis | Reading up, finding a cause |
+| Execution | The work itself |
+| Testing | Checking that it works |
+| Review | Watching it for a while, or a second look |
+| Waiting | A delivery, an answer, a maintenance window |
+
+- **Day**, **Week**, **Month** and **Quarter** set the period shown; the arrows and **Today**
+  move through time. The red line is now. The scale is kept on this device.
+- Click an empty spot of a row, or the **+** beside its title, to add a phase. Click a bar to
+  change its kind, its dates or its note, to delete it, or to **End now** one under way.
+- With a mouse, drag a bar to move it, or one of its ends to stretch it. It moves by 15 minutes
+  in a day, an hour in a week, 6 hours in a month and a day in a quarter. On a phone, tap a bar
+  and set its dates.
+- Phases at the same time are drawn under each other.
+- Work with a date but no phase shows its state in a dashed box on that day. What is finished shows
+  how it ended after its last phase. A diamond marks the due date. Late work stays in view while the
+  period holds today.
+- Open work with neither a date nor a phase is listed under the chart: **Plan** gives it its
+  first phase.
+
+Four figures sum up the chart: what is in progress, what is in a **Waiting** phase now, what is
+late, and what was finished in the period shown. Phases change neither the state nor the due date
+of the work, so reminders still follow the due date. They stay in Nyx: Nextcloud does not get them.
 
 ### Calendar
 

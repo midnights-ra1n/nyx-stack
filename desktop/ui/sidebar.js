@@ -7,7 +7,7 @@ const ICON_OF = {
   "manager:/": "overview", "manager:/hardware": "hardware", "manager:/virtual": "virtual", "manager:/racks": "racks",
   "manager:/ipam": "ipam", "manager:/map": "map", "manager:/dns": "dns", "manager:/work": "work",
   "manager:/planning": "planning", "manager:/journal": "journal", "manager:/settings": "settings",
-  "monitor:/power": "power", "manager:/costs": "costs", "manager:/backups": "box", "manager:/calendar": "planning", "manager:/runbooks": "runbooks",
+  "monitor:/power": "power", "manager:/costs": "costs", "manager:/backups": "box", "manager:/gantt": "gantt", "manager:/calendar": "planning", "manager:/runbooks": "runbooks",
 }
 /** Pages that are tabs of an entry, as on the servers' own sidebars: they light that entry. */
 const UNDER = {

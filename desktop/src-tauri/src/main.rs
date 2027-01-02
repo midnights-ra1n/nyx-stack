@@ -501,6 +501,7 @@ const MANAGER_PAGES: &[(&str, &str, &str)] = &[
     ("Network map", "/map", ""),
     ("", "", ""),
     ("Work", "/work", "CmdOrCtrl+Shift+T"),
+    ("Gantt", "/gantt", ""),
     ("Calendar", "/calendar", ""),
     ("Runbooks", "/runbooks", ""),
     ("", "", ""),
