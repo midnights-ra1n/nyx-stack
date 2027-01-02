@@ -9,6 +9,7 @@ dir=$(mktemp -d)
 cat > "$dir/snmpd.conf" <<EOF
 agentaddress udp:127.0.0.1:1161
 rocommunity public
+dontLogTCPWrappersConnects yes
 createUser nyx-sha SHA nyx-password AES nyx-privacy
 createUser nyx-sha256 SHA-256 nyx-password AES nyx-privacy
 rouser nyx-sha priv
@@ -18,7 +19,8 @@ EOF
 # Its own folder for what it keeps, so that the users are made anew each time.
 SNMP_PERSISTENT_DIR="$dir/state" snmpd -f -C -c "$dir/snmpd.conf" -Lf "$dir/log" -p "$dir/pid" &
 pid=$!
-trap 'kill $pid 2>/dev/null; rm -rf "$dir"' EXIT
+# Waited for: it writes to its folder as it ends.
+trap 'kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true; rm -rf "$dir"' EXIT
 
 sleep 2
 kill -0 $pid 2>/dev/null || { cat "$dir/log"; exit 1; }

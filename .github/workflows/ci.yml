@@ -40,7 +40,7 @@ jobs:
       - run: |
           dbus-run-session -- bash -euc '
             printf nyx | gnome-keyring-daemon --daemonize --unlock --components=secrets
-            printf "saved before" | secret-tool store --label=nyx service fr.ngrt.nyx.keychain-test username accounts target default application rust-keyring
+            printf saved-before | secret-tool store --label=nyx service fr.ngrt.nyx.keychain-test username accounts target default application rust-keyring
             cd desktop/src-tauri && cargo test -- --ignored'
 
   # What a release also builds for macOS and Windows, which the jobs above never compile.
@@ -59,12 +59,27 @@ jobs:
       - run: cargo test -p nyx-mcp
       - if: runner.os == 'Windows'
         run: cargo test -p nyx-agent-win
+      # A keychain of its own, and the test named in the item's list: macOS would otherwise ask
+      # a person whether to let it in, and wait.
       - if: runner.os == 'macOS'
-        run: security add-generic-password -A -s fr.ngrt.nyx.keychain-test -a accounts -w "saved before"
+        run: |
+          exe=$(cd desktop/src-tauri && cargo test --no-run --message-format=json | jq -r 'select(.profile.test? and .executable?) | .executable' | head -1)
+          hash=$(codesign -dvvv "$exe" 2>&1 | sed -n 's/^CDHash=//p')
+          [ -n "$hash" ] || { echo "::error::No CDHash in $exe"; exit 1; }
+          kc="$RUNNER_TEMP/nyx-test.keychain-db"
+          security create-keychain -p nyx "$kc"
+          security set-keychain-settings "$kc"
+          security unlock-keychain -p nyx "$kc"
+          security list-keychains -d user -s "$kc"
+          security default-keychain -d user -s "$kc"
+          item="-s fr.ngrt.nyx.keychain-test -a accounts"
+          security add-generic-password -A $item -w saved-before "$kc"
+          security set-generic-password-partition-list -S "apple-tool:,apple:,unsigned:,cdhash:$hash" $item -k nyx "$kc" > /dev/null
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: cmdkey /generic:accounts.fr.ngrt.nyx.keychain-test /user:accounts "/pass:saved before"
+        run: cmdkey /generic:accounts.fr.ngrt.nyx.keychain-test /user:accounts /pass:saved-before
       - run: cd desktop/src-tauri && cargo test -- --ignored
+        timeout-minutes: 10
 
   # The packages on a real system: over the last release that had one per server, updated,
   # then removed. Its summary shows the memory of the servers on Linux.

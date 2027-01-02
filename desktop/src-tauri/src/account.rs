@@ -430,7 +430,7 @@ mod tests {
     fn an_item_saved_before_is_read_changed_and_removed() {
         SERVICE.set("fr.ngrt.nyx.keychain-test".into()).unwrap();
         let read = || entry().unwrap().get_password();
-        assert_eq!(read().unwrap(), "saved before");
+        assert_eq!(read().unwrap(), "saved-before");
         entry().unwrap().set_password("{\"é\": \"p\\\"w\"}").unwrap();
         assert_eq!(read().unwrap(), "{\"é\": \"p\\\"w\"}");
         entry().unwrap().delete_credential().unwrap();
