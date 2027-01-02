@@ -16,7 +16,7 @@ links. The full dependency lists are in `Cargo.lock`, `web/pnpm-lock.yaml` and
 | [React](https://react.dev) | MIT | UI |
 | [Tailwind CSS](https://tailwindcss.com) | MIT | UI |
 | [Tauri](https://tauri.app) and its plugins, [notify-rust](https://github.com/hoodie/notify-rust) | MIT or Apache-2.0 | The desktop app in `desktop/`, with its own `desktop/src-tauri/Cargo.lock`. Its settings page also bundles the Ubuntu font |
-| [keyring](https://github.com/open-source-cooperative/keyring-rs) | MIT or Apache-2.0 | The desktop app's server passwords, in the system keychain. On Linux it builds libdbus from source (AFL-2.1 or GPL-2.0-or-later, used under the GPL) |
+| [keyring-core](https://github.com/open-source-cooperative/keyring-core) and its stores | MIT or Apache-2.0 | The desktop app's server passwords, in the system keychain. On Linux it builds libdbus from source (AFL-2.1 or GPL-2.0-or-later, used under the GPL) |
 
 ## Every licence in the tree
 

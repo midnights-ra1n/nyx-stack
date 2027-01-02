@@ -20,7 +20,7 @@ use crate::chrome::PAGE;
 use crate::{i18n, Shared};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use tauri::webview::Cookie;
 use tauri::{AppHandle, Manager, Url};
 
@@ -108,7 +108,7 @@ impl Problem {
 }
 
 /// What a keychain error means for the person, and whether to try again by itself later.
-fn explain(e: &keyring::Error) -> (Problem, bool) {
+fn explain(e: &keyring_core::Error) -> (Problem, bool) {
     let raw = format!("{e:?} {e}");
     let problem = |text| Problem::Keychain(text, e.to_string());
     // macOS: -128 the person chose Deny, -25293 a wrong keychain password, -25308 no prompt
@@ -119,15 +119,28 @@ fn explain(e: &keyring::Error) -> (Problem, bool) {
         (problem("The keychain is locked."), true)
     } else if raw.contains("org.freedesktop.secrets") || raw.contains("ServiceUnknown") {
         (problem("No keychain on this system: install GNOME Keyring or KWallet."), false)
-    } else if matches!(e, keyring::Error::NoStorageAccess(_)) {
+    } else if matches!(e, keyring_core::Error::NoStorageAccess(_)) {
         (problem("The keychain is locked or unavailable."), true)
     } else {
         (problem("Keychain: {e}"), false)
     }
 }
 
-fn entry() -> Result<keyring::Entry, Problem> {
-    keyring::Entry::new(SERVICE.get().map_or("fr.ngrt.nyx.desktop", String::as_str), ITEM).map_err(|e| explain(&e).0)
+/// The system's keychain, connected to at each use: on Linux the one missing when the session
+/// opens may start after the app.
+fn keychain() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new()?;
+    #[cfg(windows)]
+    let store = windows_native_keyring_store::Store::new()?;
+    #[cfg(target_os = "linux")]
+    let store = dbus_secret_service_keyring_store::Store::new()?;
+    Ok(store)
+}
+
+fn entry() -> Result<keyring_core::Entry, Problem> {
+    let service = SERVICE.get().map_or("fr.ngrt.nyx.desktop", String::as_str);
+    keychain().and_then(|store| keyring_core::Entry::new_in_store(&store, service, ITEM)).map_err(|e| explain(&e).0)
 }
 
 /// Runs `f` on the saved accounts, reading the keychain first if this launch has not yet.
@@ -138,7 +151,7 @@ fn with_accounts<R>(f: impl FnOnce(&mut HashMap<String, Secret>) -> R) -> Result
         *store = match entry()?.get_password() {
             // Unreadable text is no account; the next save writes a good one.
             Ok(text) => Store::Open(serde_json::from_str::<Vault>(&text).map(|v| v.accounts).unwrap_or_default()),
-            Err(keyring::Error::NoEntry) => Store::Open(HashMap::new()),
+            Err(keyring_core::Error::NoEntry) => Store::Open(HashMap::new()),
             Err(e) => match explain(&e) {
                 (p, true) => return Err(p),
                 (p, false) => Store::Shut(p),
@@ -157,7 +170,7 @@ fn write(accounts: &HashMap<String, Secret>) -> Result<(), Problem> {
     let entry = entry()?;
     let done = if accounts.is_empty() {
         match entry.delete_credential() {
-            Err(keyring::Error::NoEntry) => Ok(()),
+            Err(keyring_core::Error::NoEntry) => Ok(()),
             other => other,
         }
     } else {
@@ -390,13 +403,13 @@ mod tests {
 
     #[test]
     fn keychain_errors_say_what_to_do_and_only_a_lock_is_retried() {
-        let denied = keyring::Error::PlatformFailure("Error { code: -128, message: \"User canceled the operation.\" }".into());
+        let denied = keyring_core::Error::PlatformFailure("Error { code: -128, message: \"User canceled the operation.\" }".into());
         assert!(matches!(explain(&denied), (Problem::Keychain("Access to the keychain was refused.", _), false)));
-        let locked = keyring::Error::PlatformFailure("Error { code: -25308 }".into());
+        let locked = keyring_core::Error::PlatformFailure("Error { code: -25308 }".into());
         assert!(explain(&locked).1);
-        let none = keyring::Error::PlatformFailure("org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.secrets was not provided".into());
+        let none = keyring_core::Error::PlatformFailure("org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.secrets was not provided".into());
         assert!(matches!(explain(&none), (Problem::Keychain("No keychain on this system: install GNOME Keyring or KWallet.", _), false)));
-        let other = keyring::Error::Invalid("service".into(), "empty".into());
+        let other = keyring_core::Error::Invalid("service".into(), "empty".into());
         assert_eq!(explain(&other).0.say("fr"), format!("Trousseau : {other}"));
     }
 
