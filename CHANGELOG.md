@@ -11,6 +11,15 @@ What users notice in each stable release. Files and betas are on the
   an administrator of Nyx. Only the servers can now. If you use a shared database, update, then check
   **Settings, Security, Accounts** for accounts you do not know. The database inside each server was
   never reachable.
+- **Read-only accounts and API tokens** could work out the keys of agents, the addresses of
+  heartbeats and the tokens of pipelines, one letter at a time, with a comment in the filter of a
+  list. If you gave any to someone you do not trust, delete your hosts and add them again, which
+  gives them new keys, and replace those tokens.
+- **First start**: a request held back until after you made your account could add a second
+  administrator. Check your accounts if the port was open to others at that moment.
+- **Notifications**: a mail showed the HTML a host put in the name of a service. The error of a failed
+  delivery no longer holds the address of the webhook, and read-only accounts no longer see it.
+- **MCP server**: guests kept from assistants no longer show in the details of their Proxmox host.
 - **PocketBase** 0.44, which fixes a security issue in how it handles files.
 - **Grafana profile** of the Docker setup: Grafana 13.4.1 and VictoriaMetrics 1.159, as the versions
   it named had known flaws. Download `compose.yaml` again to get them, and back up the `grafana-data`
