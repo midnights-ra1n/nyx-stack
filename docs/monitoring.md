@@ -610,9 +610,10 @@ A plain node only runs probes. A **stand-in** also takes over when the primary i
 the VPS is down, or the internet of the site is cut. The agents then report to it, it records,
 and it alerts.
 
-1. On the primary, **Settings, Cluster (beta)**, turn on **Let nodes stand in for this
-   monitor**. It is off by default: a stand-in receives every password and agent key.
-2. On a fresh monitor at home, without hosts or probes of its own, join the primary with
+1. On the primary, **Settings, Cluster (beta)**, **Create stand-in token**. It is not the node
+   token: a stand-in receives every password and agent key, which no other node can ask for.
+2. On a fresh monitor at home, without hosts or probes of its own, and with a database of its own,
+   not one shared with a manager, join the primary with that token and
    **Stand in when the primary is out of reach**, and the address agents reach it at, such as
    `http://192.168.1.10:8081`. A node that joined without it leaves the cluster first.
 3. Tag the hosts of that site with the node's name, as for any node.
@@ -647,12 +648,18 @@ network, an agent still refuses orders from a monitor it cannot authenticate.
   it and still has its hosts. It goes on, or takes over, when what answers is a Nyx installed
   again without its data, a proxy's error page, or an empty database, and nothing is deleted
   from the copy. Restore a backup of the primary, and the stand-in hands over by itself.
-- A primary that refuses the stand-in, as after **Replace node token**, neither starts nor stops a
-  takeover. Join again with the new token; until then the page shows the refusal.
+- **A backup older than your last hosts** brings a primary without them, and the copy follows it.
+  Before hosts go from it, the stand-in keeps what it held, without the history, in
+  `backups/nyx-backup-standin-….json` of its data folder, the last five times. It is a
+  [backup](deployment.md#backups) like any other.
+- A primary that refuses the stand-in, as after **Replace stand-in token**, neither starts nor stops
+  a takeover, and agents forget the address. Leave, then join again with the new token; until then
+  the page shows the refusal.
 - New Proxmox guests and weekly reports wait for the primary. Up to 5 minutes of history, the
   time between two writes, are lost when a monitor dies.
 - The primary needs HTTPS or a private address, and the [Cloudflare relay](cloudflare.md) does
-  not carry the copy: give the node an address that reaches the primary directly.
+  not carry the copy: give the node an address that reaches the primary directly. The calls are
+  sealed on top of that, and need the clocks of both within five minutes.
 
 ### Heartbeats
 

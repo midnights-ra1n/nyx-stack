@@ -196,7 +196,9 @@ func (a *agent) handle(reply Reply, cfg *Config, from Config, jobs chan<- job) {
 	if reply.Resync {
 		a.tell((*collector).resync)
 	}
-	if reply.Backups != nil {
+	// Only the monitor names its stand-ins: one that became a monitor of its own has none, and the
+	// agent would forget the way to it.
+	if reply.Backups != nil && !from.standIn {
 		cfg.learn(reply.Backups)
 	}
 	for _, c := range reply.Commands {

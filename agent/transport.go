@@ -394,13 +394,19 @@ func (l *link) post(cfg *Config, name string, body []byte, out any) error {
 	if err := json.Unmarshal(res, out); err != nil {
 		return err
 	}
-	// A monitor older than this agent does not sign. TLS or the relay's seal vouch for it; over plain
-	// HTTP, anyone on the network could have written this.
-	if r, ok := out.(*Reply); ok && signed == "" && cfg.relayKey == "" && !strings.HasPrefix(cfg.url, "https://") {
-		if len(r.Commands) > 0 {
-			logf("%d commands refused: unsigned, over plain HTTP. Update the monitor, or use HTTPS", len(r.Commands))
+	if r, ok := out.(*Reply); ok && signed == "" {
+		// Every stand-in signs, and a certificate only says whose the address is now: it may have
+		// changed hands since the monitor gave it.
+		if cfg.standIn {
+			return fmt.Errorf("POST %s: the stand-in did not sign its answer", path)
 		}
-		r.Commands, r.Backups = nil, nil
+		r.Backups = nil
+		// A monitor older than this agent does not sign. TLS or the relay's seal vouch for it; over
+		// plain HTTP, anyone on the network could have written this.
+		if len(r.Commands) > 0 && cfg.relayKey == "" && !strings.HasPrefix(cfg.url, "https://") {
+			logf("%d commands refused: unsigned, over plain HTTP. Update the monitor, or use HTTPS", len(r.Commands))
+			r.Commands = nil
+		}
 	}
 	return nil
 }

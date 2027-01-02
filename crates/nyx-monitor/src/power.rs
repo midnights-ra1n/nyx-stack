@@ -110,7 +110,7 @@ fn valid(p: &Pushed) -> Result<(), String> {
 
 /// Readings sent by Home Assistant. An empty list only checks the token.
 async fn push(State(app): State<Arc<App>>, headers: HeaderMap, Json(b): Json<Push>) -> ApiResult<Json<Value>> {
-    crate::link::authorize_with(&app, &headers, TOKEN_SETTING).await?;
+    nyx_srv::copy::authorize(&app.core.pb, &headers, TOKEN_SETTING).await?;
     if b.plugs.len() > 500 {
         return Err(ApiError::bad_request("at most 500 plugs at a time"));
     }
@@ -129,7 +129,7 @@ const SUMMARY_LIST: usize = 5;
 /// The lab in a few figures for Home Assistant's dashboard, polled every few minutes with the
 /// same token: counts, and the few names worth reading. No metric per host.
 async fn summary(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
-    crate::link::authorize_with(&app, &headers, TOKEN_SETTING).await?;
+    nyx_srv::copy::authorize(&app.core.pb, &headers, TOKEN_SETTING).await?;
     let mut v = crate::api::overview_json(&app, false);
     if let Some(o) = v.as_object_mut() {
         o.remove("storage");

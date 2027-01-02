@@ -27,6 +27,8 @@ type Config struct {
 	relayKey string
 	// Addresses of the monitors that stand in for this one, see failover.go.
 	backups []string
+	// Set on a copy of the settings that points at one of them.
+	standIn bool
 }
 
 func loadConfig(path string) (Config, error) {

@@ -600,6 +600,41 @@ func TestCommandsNeedTheMonitorsSignature(t *testing.T) {
 	}
 }
 
+// Over HTTPS too: whoever owns the address of a former stand-in has a certificate for it.
+func TestAStandInSignsOrIsNotHeard(t *testing.T) {
+	body := []byte(`{"interval_s":15,"backups":["https://other"],"commands":[{"id":"1","action":{"type":"check_updates"}}]}`)
+	signs := ""
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.Error(w, "no socket", 404)
+			return
+		}
+		if signs != "" {
+			w.Header().Set("x-nyx-reply-sig", sign(signs, number(r.Header.Get("x-nyx-ts")), slices.Concat([]byte(r.Header.Get("x-nyx-sig")+"\n"), body)))
+		}
+		w.Write(body)
+	}))
+	defer srv.Close()
+	ask := func(c *Config) (Reply, error) {
+		l := newLink(nil)
+		l.http.Transport = srv.Client().Transport
+		return l.report(c, full())
+	}
+	primary := Config{url: srv.URL, token: "t", key: "k", backups: []string{srv.URL}}
+	r, err := ask(&primary)
+	eq(t, []int{len(r.Commands), len(r.Backups)}, []int{1, 0}, err)
+	if _, err = ask(primary.monitor(1)); err == nil || !strings.Contains(err.Error(), "did not sign") {
+		t.Error("an unsigned stand-in was heard", err)
+	}
+	signs = "k"
+	r, err = ask(primary.monitor(1))
+	eq(t, []int{len(r.Commands), len(r.Backups)}, []int{1, 1}, err)
+
+	a := &agent{collector: newCollector()}
+	a.handle(Reply{Backups: []string{}}, &primary, *primary.monitor(1), nil)
+	eq(t, primary.backups, []string{srv.URL}, "a stand-in does not make the agent forget it")
+}
+
 func TestAnOldAgentIsNotTakenAgain(t *testing.T) {
 	cfg := Config{token: "t", key: "k"}
 	age := 0

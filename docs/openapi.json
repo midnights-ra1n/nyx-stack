@@ -3847,8 +3847,8 @@
         "tags": [
           "Monitor"
         ],
-        "summary": "{\"allow\": true} lets nodes copy this monitor, secrets included, and tells agents their addresses",
-        "description": "{\"allow\": true} lets nodes copy this monitor, secrets included, and tells agents their addresses\n\nAccess: Browser.",
+        "summary": "{\"allow\": true} makes the token that lets a node copy this monitor, secrets included, replacing the old one; false lets ",
+        "description": "{\"allow\": true} makes the token that lets a node copy this monitor, secrets included, replacing the old one; false lets none\n\nAccess: Browser.",
         "security": [
           {
             "session": []
@@ -3883,7 +3883,7 @@
           "Monitor"
         ],
         "summary": "For a stand-in",
-        "description": "For a stand-in: {} answers the configuration, with secrets in clear; {\"coll\", \"after\", \"page\"} the rows of a history collection after a date\n\nAccess: Node token.",
+        "description": "For a stand-in: {} answers the configuration, with secrets in clear; {\"coll\", \"after\", \"page\"} the rows of a history collection after a date\n\nAccess: Stand-in token, sealed.",
         "requestBody": {
           "required": false,
           "content": {
@@ -3907,7 +3907,7 @@
           "Monitor"
         ],
         "summary": "For a stand-in",
-        "description": "For a stand-in: {\"coll\", \"rows\"}, what it recorded in place of this monitor\n\nAccess: Node token.",
+        "description": "For a stand-in: {\"coll\", \"rows\"}, what it recorded in place of this monitor\n\nAccess: Stand-in token, sealed.",
         "requestBody": {
           "required": false,
           "content": {
@@ -4001,7 +4001,7 @@
           "Monitor"
         ],
         "summary": "A node's {\"name\", \"version\", \"address\", \"results\": {probe id",
-        "description": "A node's {\"name\", \"version\", \"address\", \"results\": {probe id: {\"up\", \"latency_ms\", \"message\"}}}; answers {\"probes\": [...], \"standins\"}, the probes it is to run and whether it may stand in\n\nAccess: Node token.",
+        "description": "A node's {\"name\", \"version\", \"address\", \"results\": {probe id: {\"up\", \"latency_ms\", \"message\"}}}; answers {\"probes\": [...], \"standins\"}, the probes it is to run and whether it may stand in\n\nAccess: Node token, or stand-in token, sealed.",
         "requestBody": {
           "required": false,
           "content": {
@@ -5587,7 +5587,7 @@
           "Manager"
         ],
         "summary": "{\"coll\", \"hash\"} answers {\"hash\", \"rows\"}, without rows when they did not change",
-        "description": "{\"coll\", \"hash\"} answers {\"hash\", \"rows\"}, without rows when they did not change. Secrets are in clear\n\nAccess: Copy token.",
+        "description": "{\"coll\", \"hash\"} answers {\"hash\", \"rows\"}, without rows when they did not change. Secrets are in clear\n\nAccess: Copy token, sealed.",
         "requestBody": {
           "required": false,
           "content": {
@@ -5611,7 +5611,7 @@
           "Manager"
         ],
         "summary": "{\"id\"} answers the bytes of an attached file",
-        "description": "{\"id\"} answers the bytes of an attached file\n\nAccess: Copy token.",
+        "description": "{\"id\"} answers the bytes of an attached file\n\nAccess: Copy token, sealed.",
         "requestBody": {
           "required": false,
           "content": {

@@ -303,7 +303,8 @@ The agent keeps trying, and what it measured meanwhile is not sent later. When t
 a [stand-in](monitoring.md#a-stand-in), the agent knows its address from the monitor's answers
 and keeps it in its configuration (`NYX_BACKUP_URLS`). After a minute without the monitor it
 reports to the stand-in, with the same token and key, asks the monitor again every minute, and
-goes back as soon as it answers. An address is only taken from a signed answer.
+goes back as soon as it answers. An address is only taken from a signed answer of the monitor
+itself, and a stand-in that does not sign its own is not listened to.
 
 ### One connection
 

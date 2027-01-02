@@ -11,6 +11,9 @@
 //!
 //! Only a primary that knows this node and still has its hosts makes it stand by. One installed
 //! again, empty, would watch nothing, and the copy may be all that is left: see [`Heard`].
+//!
+//! It joins with a token of its own, [`TOKEN`]: that of the other nodes only brings probes to run.
+//! Its calls are sealed with it, as they carry the keys of every host: see [`nyx_srv::copy`].
 
 use crate::{
     api, apps, cluster::{self, Join}, pages, probes,
@@ -18,15 +21,16 @@ use crate::{
     ups,
 };
 use axum::{
-    extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderMap, Method, StatusCode},
+    extract::{Request, State},
+    http::{Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{post, put},
     Json, Router,
 };
 use jiff::{tz::TimeZone, Timestamp};
-use nyx_srv::{auth::Person, copy::{bare, changes, id, put_record, remove}, pb_date, pb_quote, vault, ApiError, ApiResult, Pb};
+use nyx_proto::sha256_hex;
+use nyx_srv::{auth::Person, autobackup, copy::{self, bare, changes, id, put_record, receive, remove}, pb_date, pb_quote, random_hex, vault, ApiError, ApiResult, Pb};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
@@ -39,8 +43,11 @@ pub const TAKEOVER_S: i64 = 90;
 /// How often the copy is brought up to date: the pace history is written at.
 const COPY_S: i64 = 300;
 const PAGE: usize = 1000;
-/// Records sent back per call.
+/// Records sent back per call, and the size of one.
 const CHUNK: usize = 200;
+const MAX_BACK: usize = 16 << 20;
+/// Files kept of what a copy was before hosts went from it.
+const KEPT: usize = 5;
 /// Two rows of a series closer than this tell the same five minutes.
 const SAME_S: i64 = 150;
 
@@ -51,7 +58,8 @@ const SETTINGS: [&str; 8] = ["runbooks", "interface_monitor", "history", "link_t
 /// Time series, with the field that says whose each row is.
 const HISTORY: [(&str, &str); 3] = [("rollups", "host"), ("probe_rollups", "probe"), ("power_samples", "plug")];
 
-const ALLOWED: &str = "cluster_standins";
+/// On the primary: the hash of the token that makes a node a stand-in, null when none may be.
+pub const TOKEN: &str = "cluster_standins";
 const TAKEOVER: &str = "cluster_takeover";
 const CURSORS: &str = "cluster_copied";
 const COPY_OF: &str = "cluster_copy_of";
@@ -130,12 +138,11 @@ pub async fn prepare(app: &App, j: &mut Join) -> ApiResult<()> {
     j.address = address(&j.address)?;
     j.primary = nyx_srv::database::check_url(&j.primary).await?;
     let pb = &app.core.pb;
+    if app.core.shared {
+        return Err(ApiError::bad_request("this monitor shares its database with a manager, which the copy would change too: use one with a database of its own"));
+    }
     if pb.setting(COPY_OF).await?.is_none_or(|v| v != j.primary.as_str()) {
-        let own = {
-            let st = app.lock();
-            !st.hosts.is_empty() || st.probes.keys().any(|id| !id.starts_with(cluster::PREFIX))
-        };
-        if own {
+        if app.lock().has_own() {
             return Err(ApiError::bad_request("this monitor has hosts or probes of its own, which a copy would replace: use one without any"));
         }
         pb.set_setting(COPY_OF, &json!(j.primary)).await?;
@@ -206,7 +213,7 @@ fn own_place(run_from: &Value, me: &str) -> String {
 // --- On the primary ---
 
 async fn allowed(pb: &Pb) -> anyhow::Result<bool> {
-    Ok(pb.setting(ALLOWED).await?.is_some_and(|v| v == true))
+    Ok(pb.setting(TOKEN).await?.is_some_and(|v| v.is_string()))
 }
 
 /// The addresses agents are told, when nodes may stand in.
@@ -216,25 +223,23 @@ pub async fn refresh(app: &App) -> anyhow::Result<bool> {
     Ok(yes)
 }
 
-/// Only for a node of this cluster, and only once an administrator agreed: what it gets holds
-/// every secret of this monitor.
-async fn authorize(app: &App, headers: &HeaderMap) -> ApiResult<()> {
-    crate::link::authorize_with(app, headers, "cluster_token_hash").await?;
-    if !allowed(&app.core.pb).await? {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "the primary does not let nodes stand in for it: allow it there, in Settings, Cluster"));
-    }
-    Ok(())
-}
-
 #[derive(Deserialize)]
 struct Allow {
     allow: bool,
 }
 
+/// A token that makes a node a stand-in: what it gets holds every secret of this monitor. Shown
+/// once, and a new one, or none, shuts out those that used the last: agents forget them too.
 async fn allow(_: Person, State(app): State<Arc<App>>, Json(b): Json<Allow>) -> ApiResult<Json<Value>> {
-    app.core.pb.set_setting(ALLOWED, &json!(b.allow)).await?;
-    app.lock().cluster.allowed = b.allow;
-    Ok(Json(Value::Null))
+    let token = b.allow.then(|| random_hex(32));
+    app.core.pb.set_setting(TOKEN, &json!(token.as_ref().map(|t| sha256_hex(t.as_bytes())))).await?;
+    {
+        let mut st = app.lock();
+        st.cluster.allowed = b.allow;
+        st.cluster.nodes.values_mut().for_each(|n| n.address.clear());
+    }
+    cluster::remember(&app).await?;
+    Ok(Json(json!({"token": token})))
 }
 
 #[derive(Deserialize)]
@@ -250,9 +255,9 @@ struct Ask {
 }
 
 /// What a stand-in copies from this monitor.
-async fn give(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<Ask>) -> ApiResult<Json<Value>> {
-    authorize(&app, &headers).await?;
+async fn give(State(app): State<Arc<App>>, req: Request) -> ApiResult<Response> {
     let pb = &app.core.pb;
+    let (q, reply) = receive::<Ask>(pb, TOKEN, req, 64 << 10).await?;
     if q.coll.is_empty() {
         let mut out = Map::new();
         for coll in COPIED {
@@ -263,14 +268,13 @@ async fn give(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<Ask
         let mut settings = Map::new();
         for r in pb.list("settings", "", "").await? {
             let key = r["key"].as_str().unwrap_or_default();
-            // `updates` is about the program of each server.
-            if key != "updates" && (api::SETTINGS.contains(&key) || SETTINGS.contains(&key)) {
+            if copied(key) {
                 let mut v = r["value"].clone();
                 vault::open_all(&mut v);
                 settings.insert(key.into(), v);
             }
         }
-        return Ok(Json(json!({"collections": out, "settings": settings})));
+        return reply.json(&json!({"collections": out, "settings": settings}));
     }
     // An alert that closes is news again: its rows go by their last change.
     let field = if q.coll == "alerts" { "updated" } else { "t" };
@@ -289,7 +293,12 @@ async fn give(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<Ask
         }
         b
     }).collect();
-    Ok(Json(json!({"rows": rows, "last": last})))
+    reply.json(&json!({"rows": rows, "last": last}))
+}
+
+/// `updates` is about the program of each server.
+fn copied(setting: &str) -> bool {
+    setting != "updates" && (api::SETTINGS.contains(&setting) || SETTINGS.contains(&setting))
 }
 
 #[derive(Deserialize)]
@@ -301,8 +310,8 @@ struct Back {
 }
 
 /// What a stand-in recorded in place of this monitor.
-async fn take_back(State(app): State<Arc<App>>, headers: HeaderMap, Json(b): Json<Back>) -> ApiResult<Json<Value>> {
-    authorize(&app, &headers).await?;
+async fn take_back(State(app): State<Arc<App>>, req: Request) -> ApiResult<Response> {
+    let (b, reply) = receive::<Back>(&app.core.pb, TOKEN, req, MAX_BACK).await?;
     if b.coll == "alerts" {
         for a in &b.rows {
             alert_back(&app, a).await?;
@@ -312,7 +321,7 @@ async fn take_back(State(app): State<Arc<App>>, headers: HeaderMap, Json(b): Jso
         let Some((coll, key)) = HISTORY.into_iter().find(|(c, _)| *c == b.coll) else { return Err(ApiError::bad_request("unknown collection")) };
         rows_back(&app, coll, key, b.rows).await?;
     }
-    Ok(Json(Value::Null))
+    reply.json(&Value::Null)
 }
 
 /// Rows for times this monitor has none of its own for. Those it has are its own view of the
@@ -399,14 +408,8 @@ async fn alert_back(app: &App, a: &Value) -> anyhow::Result<()> {
 // --- On the stand-in ---
 
 async fn call(app: &App, j: &Join, path: &str, body: &Value) -> anyhow::Result<Value> {
-    let res = app.http.post(format!("{}/api/cluster/{path}", j.primary)).bearer_auth(&j.token).json(body).timeout(std::time::Duration::from_secs(60)).send().await?;
-    let status = res.status();
-    if !status.is_success() {
-        let text = res.text().await.unwrap_or_default();
-        let why = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or(text);
-        anyhow::bail!("{status}: {}", why.chars().take(200).collect::<String>());
-    }
-    Ok(res.json().await?)
+    let answer = copy::ask(&app.http, &j.primary, &format!("/api/cluster/{path}"), &j.token, body, std::time::Duration::from_secs(60)).await?;
+    Ok(serde_json::from_slice(&answer)?)
 }
 
 /// After each call to the primary.
@@ -466,7 +469,8 @@ async fn take_over(app: &Arc<App>, now: i64) -> anyhow::Result<()> {
     let pending = app.lock().cluster.standin.as_ref().and_then(|s| s.pending).unwrap_or(now);
     // Kept, so that a restart meanwhile does not forget what is to be handed back.
     app.core.pb.set_setting(TAKEOVER, &json!({"since": pending})).await?;
-    app.read_alerts().await?;
+    // What the last copy wrote, even one the primary left unfinished.
+    adopt(app).await?;
     {
         let mut st = app.lock();
         (st.uptime, st.history_day) = (Default::default(), None);
@@ -528,8 +532,14 @@ async fn copy(app: &App, j: &Join) -> anyhow::Result<()> {
         let Some(theirs) = all["collections"][coll].as_array() else { continue };
         writes.extend(changes(coll, &pb.list(coll, "", "").await?, theirs));
     }
+    // A primary restored from an old backup lacks the hosts added since: this copy, with their
+    // keys, may be the only one left.
+    if writes.iter().any(|w| w["method"] == "DELETE" && w["url"].as_str().is_some_and(|u| u.starts_with("/api/collections/hosts/"))) {
+        let file = autobackup::keep_here(&app.core, "standin", KEPT).await?;
+        println!("cluster: hosts are gone from the primary, the copy as it was is kept in {file}");
+    }
     pb.batch(writes).await?;
-    for (key, v) in all["settings"].as_object().into_iter().flatten() {
+    for (key, v) in all["settings"].as_object().into_iter().flatten().filter(|(k, _)| copied(k)) {
         let mine = pb.setting(key).await?;
         let mut open = mine.clone().unwrap_or_default();
         vault::open_all(&mut open);
@@ -544,6 +554,8 @@ async fn copy(app: &App, j: &Join) -> anyhow::Result<()> {
         }
         pb.set_setting(key, &v).await?;
     }
+    // Before the history, which can take long: the primary may be lost meanwhile.
+    adopt(app).await?;
     let mut cursors = pb.setting(CURSORS).await?.filter(Value::is_object).unwrap_or_else(|| json!({}));
     for coll in HISTORY.iter().map(|(c, _)| *c).chain(["alerts"]) {
         let after = cursors[coll].as_str().unwrap_or_default().to_string();
@@ -561,7 +573,10 @@ async fn copy(app: &App, j: &Join) -> anyhow::Result<()> {
         }
     }
     pb.set_setting(CURSORS, &cursors).await?;
-    adopt(app).await
+    if app.lock().cluster.standing_in().is_some() {
+        return Ok(());
+    }
+    app.read_alerts().await
 }
 
 /// Takes the copy into memory.
@@ -604,7 +619,7 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/api/cluster/standins", put(allow))
         .route("/api/cluster/copy", post(give))
-        .route("/api/cluster/back", post(take_back).layer(DefaultBodyLimit::max(16 << 20)))
+        .route("/api/cluster/back", post(take_back))
         .with_state(app)
 }
 
@@ -656,6 +671,12 @@ mod tests {
         assert!(lost("/api/alerts/a/ack", false) && !lost("/api/alerts/a/ack", true));
         assert!(lost("/api/hosts/abc/command", false) && !lost("/api/hosts/abc/command", true) && !lost("/api/hosts/update-all", true));
         assert!(!lost("/api/cluster", false) && !lost("/api/auth/login", false) && !lost("/api/settings/updates", false) && !lost("/agent/v1/report", false));
+    }
+
+    #[test]
+    fn a_primary_cannot_write_any_setting() {
+        assert!(copied("ups") && copied("link_token_hash"));
+        assert!(!["session_secret", "updates", "cluster_join", TOKEN].iter().any(|k| copied(k)));
     }
 
     #[test]

@@ -117,18 +117,21 @@ made in **Settings → Security** ([api.md](api.md#from-another-app)):
 A [read-only copy of the manager](deployment.md#a-read-only-copy-of-the-manager) gets its records,
 files and integration passwords with a token made by an administrator. Only its SHA-256 is kept;
 a new one, or **Turn off**, stops the copy at once, and leaves there what was copied. The copy
-only calls an HTTPS or private address.
+only calls an HTTPS or private address, and its calls are sealed: see below.
 
 ## Stand-in monitors
 
 A [stand-in](monitoring.md#a-stand-in) holds all the primary holds: agent keys, notification
 channels, SNMP, UPS and app passwords. Whoever controls it controls your hosts as the primary does.
 
-- Nothing is given until an administrator turns it on, on the primary. Until then the node
-  token only brings the probes to run.
-- The copy travels over HTTPS or a private address only; the node refuses any other. The
-  passwords sealed on the primary are opened for it and sealed again with the stand-in's key.
-- Agents learn the address of a stand-in only from an answer signed with their own key.
+- Nothing is given until an administrator makes a stand-in token, on the primary. The node token
+  only brings the probes to run, and cannot take the name or the address of a stand-in.
+- The copy is set up for an HTTPS or private address only. Its calls and their answers are also
+  sealed with AES-256-GCM, under a key made from the token, which never travels: over plain HTTP,
+  someone who listens on the local network learns nothing and cannot ask again. The passwords
+  sealed on the primary are opened for it and sealed again with the stand-in's key.
+- Agents learn the address of a stand-in only from an answer signed with their own key, and take
+  nothing from a stand-in that does not sign, HTTPS or not.
 - Turning it off stops the copies, and agents forget the address at their next report. What was
   copied stays there: leave the cluster on the node, then change the secrets if you no
   longer trust it.

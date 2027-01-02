@@ -70,7 +70,7 @@ func (f *failover) done(now time.Time, to, backups int, err error) bool {
 // through the relay.
 func (c Config) monitor(n int) *Config {
 	if n > 0 && n <= len(c.backups) {
-		c.url, c.relayKey = c.backups[n-1], ""
+		c.url, c.relayKey, c.standIn = c.backups[n-1], "", true
 	}
 	return &c
 }

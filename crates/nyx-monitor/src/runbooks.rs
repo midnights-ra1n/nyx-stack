@@ -2,7 +2,7 @@
 //! it. Only titles and links come, as the text stays in the manager.
 
 use crate::state::{alert_target, App, State as Monitor};
-use axum::{extract::State, http::HeaderMap, routing::{get, put}, Json, Router};
+use axum::{extract::{Request, State}, routing::{get, put}, Json, Router};
 use nyx_srv::{auth::Session, ApiResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -70,9 +70,8 @@ pub fn lines(st: &Monitor, key: &str) -> String {
 }
 
 /// The manager sends all of them, every few minutes: only a change is written.
-async fn take(State(app): State<Arc<App>>, headers: HeaderMap, Json(list): Json<Vec<Runbook>>) -> ApiResult<Json<Value>> {
-    crate::link::authorize_with(&app, &headers, "link_token_hash").await?;
-    let list = clean(list);
+async fn take(State(app): State<Arc<App>>, req: Request) -> ApiResult<Json<Value>> {
+    let list = clean(nyx_srv::copy::authorized(&app.core.pb, "link_token_hash", req).await?);
     if app.lock().runbooks != list {
         app.core.pb.set_setting(SETTING, &json!(list)).await?;
         app.lock().runbooks = list;

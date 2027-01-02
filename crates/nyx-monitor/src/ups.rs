@@ -262,7 +262,10 @@ fn shut_down(st: &mut crate::state::State, policies: &[Policy], now: i64) -> Vec
         .cloned();
         let up: Vec<(&Target, String)> = p.hosts.iter().filter_map(|t| st.hosts.get(&t.id).filter(|h| h.online(now)).map(|h| (t, h.name.clone()))).collect();
         let cut = st.cuts.entry((p.host.clone(), p.ups.clone())).or_default();
-        let step = cut.step(p, ups.as_ref(), up.iter().all(|(t, _)| t.last), now);
+        // A stand-in may not hear hosts that are up, as they report to the primary: those it never
+        // heard since it took over are not taken as down, and the last ones wait their time.
+        let unheard = p.hosts.iter().filter(|t| !t.last).any(|t| st.hosts.get(&t.id).is_some_and(|h| !st.cluster.vouches(h.last_seen)));
+        let step = cut.step(p, ups.as_ref(), !unheard && up.iter().all(|(t, _)| t.last), now);
         st.on_battery |= cut.started.is_some() || ups.as_ref().is_some_and(on_battery);
         let left = ups.as_ref().map(ups_left).unwrap_or_default();
         let names = |last: bool| up.iter().filter(|(t, _)| t.last == last).map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ");
@@ -517,6 +520,23 @@ mod tests {
         st.ups.get_mut("Rack").unwrap().list[0].status = "OL".into();
         shut_down(&mut st, &p, 1045);
         assert!(told(&st).is_empty() && !st.on_battery, "called off with the mains back");
+    }
+
+    /// The primary may be the one they report to.
+    #[test]
+    fn a_stand_in_waits_for_hosts_it_never_heard_before_it_stops_the_last_ones() {
+        let mut st = crate::state::State::default();
+        for (id, seen) in [("a", 500), ("nas", 1000)] {
+            st.hosts.insert(id.into(), crate::state::Host { last_seen: seen, ..crate::state::Host::from_record(&json!({"id": id, "name": id})) });
+        }
+        st.cluster.standin = Some(crate::standin::StandIn { active_since: Some(900), ..Default::default() });
+        let p = policies(&json!({"shutdown": [{"ups": "Rack", "charge": 20, "hosts": [{"id": "a"}, {"id": "nas", "last": true}]}]})).unwrap();
+        st.ups.insert("Rack".into(), Live { list: vec![Ups { name: "Rack".into(), status: "OB LB".into(), ..Ups::default() }], ..Live::default() });
+        for now in [1000, 1015, 1030] {
+            assert!(shut_down(&mut st, &p, now).is_empty(), "nobody it hears is to stop yet");
+        }
+        st.hosts.get_mut("nas").unwrap().last_seen = 1015 + LAST_AFTER_S;
+        assert_eq!(shut_down(&mut st, &p, 1015 + LAST_AFTER_S).last().unwrap().1, "UPS Rack is running out: shutting down nas");
     }
 
     #[test]

@@ -4,13 +4,13 @@
 //! managers written to at once could not be told apart.
 //!
 //! The copy asks, so nothing needs to reach it. It gets every secret of the source, which an
-//! administrator allows there by making a token.
+//! administrator allows there by making a token. Its calls are sealed: see [`nyx_srv::copy`].
 
-use crate::App;
+use crate::{dhcp, App};
 use anyhow::bail;
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderMap, Method, StatusCode},
+    http::{Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -20,7 +20,7 @@ use jiff::Timestamp;
 use nyx_proto::sha256_hex;
 use nyx_srv::{
     auth::{Person, Session},
-    copy::{authorize, bare, changes, id, remove},
+    copy::{ask, bare, changes, id, receive},
     random_hex, vault, ApiError, ApiResult,
 };
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,9 @@ use std::{
 pub const EVERY_S: u64 = 900;
 const SOURCE: &str = "mirror";
 const TOKEN: &str = "mirror_token_hash";
-const SETTINGS: [&str; 9] = ["dhcp", "link", "nextcloud", "proxmox", "nextdns", "reminders", "dashboard", "costs", "interface_manager"];
+const SETTINGS: [&str; 9] = [dhcp::SETTING, "link", "nextcloud", "proxmox", "nextdns", "reminders", "dashboard", "costs", "interface_manager"];
+/// The size of a question: a name and a hash.
+const MAX_ASK: usize = 64 << 10;
 /// What makes a manager more than a fresh install.
 const MAIN: [&str; 6] = ["hardware", "virtual_assets", "subnets", "ip_addresses", "deployments", "interventions"];
 /// Messages already sent are of no use elsewhere; files go apart, one by one.
@@ -100,9 +102,9 @@ struct Ask {
     hash: String,
 }
 
-async fn rows(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<Ask>) -> ApiResult<Json<Value>> {
+async fn rows(State(app): State<Arc<App>>, req: Request) -> ApiResult<Response> {
     let pb = &app.core.pb;
-    authorize(pb, &headers, TOKEN).await?;
+    let (q, reply) = receive::<Ask>(pb, TOKEN, req, MAX_ASK).await?;
     let rows: Vec<Value> = match q.coll.as_str() {
         "settings" => pb.list("settings", "", "key").await?.iter().filter(|r| r["key"].as_str().is_some_and(|k| SETTINGS.contains(&k))).map(|r| {
             // Sealed with a key of this manager, which the copy has not.
@@ -114,7 +116,7 @@ async fn rows(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<Ask
         _ => return Err(ApiError::not_found()),
     };
     let hash = sha256_hex(&serde_json::to_vec(&rows)?);
-    Ok(Json(if hash == q.hash { json!({"hash": hash}) } else { json!({"hash": hash, "rows": rows}) }))
+    reply.json(&if hash == q.hash { json!({"hash": hash}) } else { json!({"hash": hash, "rows": rows}) })
 }
 
 #[derive(Deserialize)]
@@ -122,12 +124,12 @@ struct AskFile {
     id: String,
 }
 
-async fn file(State(app): State<Arc<App>>, headers: HeaderMap, Json(q): Json<AskFile>) -> ApiResult<Response> {
+async fn file(State(app): State<Arc<App>>, req: Request) -> ApiResult<Response> {
     let pb = &app.core.pb;
-    authorize(pb, &headers, TOKEN).await?;
+    let (q, reply) = receive::<AskFile>(pb, TOKEN, req, MAX_ASK).await?;
     let rec = pb.get("attachments", &q.id).await.map_err(|_| ApiError::not_found())?;
     let bytes = pb.file("attachments", id(&rec), rec["file"].as_str().unwrap_or_default()).await?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+    Ok(reply.send(&bytes))
 }
 
 /// Shown once; only the hash is kept. A new one shuts out the copy that uses the old one.
@@ -144,15 +146,8 @@ async fn drop_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Va
 
 // --- The copy ---
 
-async fn call(app: &App, s: &Source, path: &str, body: &Value) -> anyhow::Result<reqwest::Response> {
-    let res = app.http.post(format!("{}/api/mirror/{path}", s.url)).bearer_auth(&s.token).json(body).timeout(std::time::Duration::from_secs(300)).send().await?;
-    let status = res.status();
-    if !status.is_success() {
-        let text = res.text().await.unwrap_or_default();
-        let why = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or(text);
-        bail!("{status}: {}", why.chars().take(200).collect::<String>());
-    }
-    Ok(res)
+async fn call(app: &App, s: &Source, path: &str, body: &Value) -> anyhow::Result<Vec<u8>> {
+    ask(&app.http, &s.url, &format!("/api/mirror/{path}"), &s.token, body, std::time::Duration::from_secs(300)).await
 }
 
 /// The copy's turn, every [`EVERY_S`].
@@ -169,23 +164,27 @@ pub async fn run(app: &Arc<App>) -> anyhow::Result<()> {
 }
 
 /// The source lost everything while this copy still has it: a fresh install, not a wish to
-/// delete it all.
-fn emptied(got: &[(String, Vec<Value>, String)], mine: bool) -> bool {
-    mine && MAIN.iter().all(|m| got.iter().any(|(c, rows, _)| c == m && rows.is_empty()))
+/// delete it all. `empty` names the collections without a record there, changed or not.
+fn emptied(empty: &[&str], mine: bool) -> bool {
+    mine && MAIN.iter().all(|m| empty.contains(m))
 }
 
 async fn copy(app: &App, s: &Source) -> anyhow::Result<()> {
     let pb = &app.core.pb;
     // All of it first: a source that fails half way leaves the copy as it was.
-    let mut got = vec![];
+    let (mut got, mut empty) = (vec![], vec![]);
+    let none = sha256_hex(b"[]");
     for coll in collections(app).chain(["attachments", "settings"]) {
         let hash = app.mirror.state.lock().unwrap().hashes.get(coll).cloned().unwrap_or_default();
-        let mut v: Value = call(app, s, "rows", &json!({"coll": coll, "hash": hash})).await?.json().await?;
+        let mut v: Value = serde_json::from_slice(&call(app, s, "rows", &json!({"coll": coll, "hash": hash})).await?)?;
+        if v["hash"] == none.as_str() {
+            empty.push(coll);
+        }
         if let (Value::Array(rows), Some(hash)) = (v["rows"].take(), v["hash"].as_str()) {
             got.push((coll.to_string(), rows, hash.to_string()));
         }
     }
-    if emptied(&got, holds(app).await?) {
+    if emptied(&empty, holds(app).await?) {
         bail!(BLANK);
     }
     for (coll, rows, hash) in got {
@@ -205,9 +204,17 @@ async fn copy(app: &App, s: &Source) -> anyhow::Result<()> {
 async fn settings(app: &App, rows: &[Value]) -> anyhow::Result<()> {
     for r in rows {
         let Some(key) = r["key"].as_str().filter(|k| SETTINGS.contains(k)) else { continue };
-        if app.core.pb.setting(key).await?.as_ref() != Some(&r["value"]) {
-            app.core.pb.set_setting(key, &r["value"]).await?;
+        // Its passwords came open, and are sealed here with the key of this manager.
+        let mut mine = app.core.pb.setting(key).await?;
+        mine.iter_mut().for_each(vault::open_all);
+        if mine.as_ref() == Some(&r["value"]) {
+            continue;
         }
+        let mut value = r["value"].clone();
+        if key == dhcp::SETTING {
+            dhcp::seal(&mut value, &[]);
+        }
+        app.core.pb.set_setting(key, &value).await?;
     }
     Ok(())
 }
@@ -224,7 +231,7 @@ async fn attachments(app: &App, s: &Source, mut theirs: Vec<Value>) -> anyhow::R
     writes.retain(|w| !new.iter().any(|n| id(n) == id(&w["body"]) && w["method"] == "PUT"));
     pb.batch(writes).await?;
     for r in &new {
-        let bytes = call(app, s, "file", &json!({"id": r["id"]})).await?.bytes().await?.to_vec();
+        let bytes = call(app, s, "file", &json!({"id": r["id"]})).await?;
         let text = |k: &str| r[k].as_str().map_or_else(|| r[k].to_string(), String::from);
         let fields = ["id", "coll", "record", "name", "size", "mime"].map(|k| (k, text(k)));
         pb.upload("attachments", &fields, "file", &text("name"), &text("mime"), bytes).await?;
@@ -319,9 +326,7 @@ mod tests {
 
     #[test]
     fn a_source_installed_again_deletes_nothing() {
-        let all = |rows: Vec<Value>| MAIN.iter().map(|c| (c.to_string(), rows.clone(), String::new())).collect::<Vec<_>>();
-        assert!(emptied(&all(vec![]), true) && !emptied(&all(vec![]), false), "a first copy of an empty one is fine");
-        assert!(!emptied(&all(vec![json!({"id": "a"})]), true));
-        assert!(!emptied(&all(vec![])[1..], true), "the one that did not change still has records");
+        assert!(emptied(&MAIN, true) && !emptied(&MAIN, false), "a first copy of an empty one is fine");
+        assert!(!emptied(&MAIN[1..], true) && !emptied(&[], true), "one still has records");
     }
 }

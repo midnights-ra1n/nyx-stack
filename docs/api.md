@@ -49,6 +49,7 @@ use a token from a server, a script or an app.
 | Link | `Authorization: Bearer <link token>` |
 | Token | MCP token |
 | Key | Published, with an `X-Nyx-Page-Key` header for wall displays |
+| …, sealed | Between two Nyx servers only: the call is signed, and it and its answer are encrypted, with a key made from the token. See [security.md](security.md#stand-in-monitors) |
 
 ## Both servers
 
@@ -165,12 +166,12 @@ Settings: `thresholds` (what every host alerts on: `checks`, the list of `PATCH 
 | POST | `/api/metrics/token` | Browser | Create the metrics token, replacing the old one |
 | GET | `/metrics` | Metrics token | Prometheus metrics for [Grafana](grafana.md) |
 | GET, PUT | `/api/cluster` | Session, Browser to change | [Cluster](monitoring.md#cluster-beta): whether a node token exists, the nodes that called (`name`, `last_seen`, `online`, `version`, `address`, `up`, `down`), whether they may stand in (`standins`), and `join`, this monitor's own primary, with the state of its copy in `standin`. PUT `{"primary", "token", "name"}` joins one, with `"takeover": true` and `address` as a [stand-in](monitoring.md#a-stand-in); `{"primary": ""}` leaves, and a stand-in adds `keep` to say whether it keeps its copy |
-| PUT | `/api/cluster/standins` | Browser | `{"allow": true}` lets nodes copy this monitor, secrets included, and tells agents their addresses |
-| POST | `/api/cluster/copy` | Node token | For a stand-in: `{}` answers the configuration, with secrets in clear; `{"coll", "after", "page"}` the rows of a history collection after a date |
-| POST | `/api/cluster/back` | Node token | For a stand-in: `{"coll", "rows"}`, what it recorded in place of this monitor |
+| PUT | `/api/cluster/standins` | Browser | `{"allow": true}` makes the `token` that lets a node copy this monitor, secrets included, replacing the old one; `false` lets none |
+| POST | `/api/cluster/copy` | Stand-in token, sealed | For a stand-in: `{}` answers the configuration, with secrets in clear; `{"coll", "after", "page"}` the rows of a history collection after a date |
+| POST | `/api/cluster/back` | Stand-in token, sealed | For a stand-in: `{"coll", "rows"}`, what it recorded in place of this monitor |
 | POST | `/api/cluster/token` | Browser | Create the node token, replacing the old one |
 | DELETE | `/api/cluster/nodes/{name}` | Browser | Forget a node and close its alert quietly |
-| POST | `/api/cluster/report` | Node token | A node's `{"name", "version", "address", "results": {probe id: {"up", "latency_ms", "message"}}}`; answers `{"probes": [...], "standins"}`, the probes it is to run and whether it may stand in |
+| POST | `/api/cluster/report` | Node token, or stand-in token, sealed | A node's `{"name", "version", "address", "results": {probe id: {"up", "latency_ms", "message"}}}`; answers `{"probes": [...], "standins"}`, the probes it is to run and whether it may stand in |
 | GET | `/api/link/hosts` | Link | Hosts for the manager |
 | GET | `/api/link/overview` | Link | Fleet health for the manager's dashboard |
 | GET | `/api/link/heartbeats` | Link | Heartbeat probes and their last call, for the manager's backups: `[{"name", "last_push"}]` |
@@ -244,5 +245,5 @@ not say what waits for the restart; `for` lists the packages (and `kernel`) it w
 | POST | `/api/sync` | Session | Sync Nextcloud now |
 | GET, PUT, DELETE | `/api/mirror` | Session, Browser to change | [Copies](deployment.md#a-read-only-copy-of-the-manager): whether a copy token exists (`token`), and `copy`, the manager this one copies: `url`, `copied`, `error`. PUT `{"url", "token", "replace"}` starts copying one, DELETE stops and keeps what was copied |
 | POST, DELETE | `/api/mirror/token` | Browser | Create the copy token, replacing the old one, or revoke it |
-| POST | `/api/mirror/rows` | Copy token | `{"coll", "hash"}` answers `{"hash", "rows"}`, without `rows` when they did not change. Secrets are in clear |
-| POST | `/api/mirror/file` | Copy token | `{"id"}` answers the bytes of an attached file |
+| POST | `/api/mirror/rows` | Copy token, sealed | `{"coll", "hash"}` answers `{"hash", "rows"}`, without `rows` when they did not change. Secrets are in clear |
+| POST | `/api/mirror/file` | Copy token, sealed | `{"id"}` answers the bytes of an attached file |

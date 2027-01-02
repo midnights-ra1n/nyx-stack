@@ -6,7 +6,8 @@
 //! The node calls the primary every [`SYNC_S`] seconds with its results, and the answer brings
 //! the probes to run: nothing listens on the node, which can sit behind NAT.
 //!
-//! A node can also stand in for the primary while that one is out of reach: see [`standin`].
+//! A node can also stand in for the primary while that one is out of reach: see [`standin`]. It
+//! has a token of its own, as it gets every key, which no other node may.
 
 use crate::{
     probes::{self, Outcome, ProbeLive},
@@ -15,14 +16,15 @@ use crate::{
     state::{App, Wanted},
 };
 use axum::{
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Request, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{delete, get, post},
     Json, Router,
 };
 use jiff::Timestamp;
 use nyx_proto::sha256_hex;
-use nyx_srv::{auth::{Person, Session}, random_hex, ApiError, ApiResult};
+use nyx_srv::{auth::{Person, Session}, copy, random_hex, ApiError, ApiResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -38,6 +40,10 @@ const SILENT_S: i64 = 3 * SYNC_S as i64;
 const BACK_S: i64 = 180;
 /// The nodes this monitor knows, kept across restarts: `{name: address}`.
 const NODES: &str = "cluster_nodes";
+/// The hash of the token of the nodes that only run probes.
+const TOKEN: &str = "cluster_token_hash";
+/// Their results, for every probe.
+const MAX_REPORT: usize = 2 << 20;
 /// Probes of the primary run on a node under these ids, apart from its own.
 pub const PREFIX: &str = "cluster:";
 /// The primary among the places a probe runs from, next to the names of nodes.
@@ -194,24 +200,41 @@ pub async fn init(app: &App) -> anyhow::Result<()> {
     standin::init(app).await
 }
 
-async fn remember(app: &App) -> anyhow::Result<()> {
+pub(crate) async fn remember(app: &App) -> anyhow::Result<()> {
     let nodes: BTreeMap<String, String> = app.lock().cluster.nodes.iter().map(|(name, n)| (name.clone(), n.address.clone())).collect();
     app.core.pb.set_setting(NODES, &json!(nodes)).await
 }
 
 /// Primary side: a node's results in, the probes it is to run out. Heartbeats stay here,
 /// as jobs call this monitor.
-async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Json<Call>) -> ApiResult<Json<Value>> {
-    if let Err(e) = crate::link::authorize_with(&app, &headers, "cluster_token_hash").await {
-        // Said apart, as a stand-in then knows that its data is gone from here.
-        let never = app.core.pb.setting("cluster_token_hash").await?.is_none();
-        return Err(if never { ApiError::new(StatusCode::UNAUTHORIZED, standin::NO_TOKEN) } else { e });
-    }
+async fn report(State(app): State<Arc<App>>, req: Request) -> ApiResult<Response> {
+    let pb = &app.core.pb;
+    // Only a stand-in seals its calls, with the token that makes it one.
+    let call = if copy::is_sealed(req.headers()) {
+        copy::receive::<Call>(pb, standin::TOKEN, req, MAX_REPORT).await.map(|(c, reply)| (c, Some(reply)))
+    } else {
+        copy::authorized::<Call>(pb, TOKEN, req).await.map(|c| (c, None))
+    };
+    let (mut c, reply) = match call {
+        Ok(c) => c,
+        Err(e) if e.0 == StatusCode::UNAUTHORIZED => {
+            // Said apart, as a stand-in then knows that its data is gone from here.
+            let never = pb.setting(TOKEN).await?.is_none() && pb.setting(standin::TOKEN).await?.is_none();
+            return Err(if never { ApiError::new(StatusCode::UNAUTHORIZED, standin::NO_TOKEN) } else { e });
+        }
+        Err(e) => return Err(e),
+    };
     if !name_ok(&c.name) {
         return Err(ApiError::bad_request("a node name is letters, digits, - and _"));
     }
-    if !c.address.is_empty() {
+    if reply.is_some() {
         c.address = standin::address(&c.address)?; // agents will be told it
+    } else {
+        c.address.clear();
+        // It would take the place of the stand-in, and agents would forget that one.
+        if app.lock().cluster.nodes.get(&c.name).is_some_and(|n| !n.address.is_empty()) {
+            return Err(ApiError::new(StatusCode::CONFLICT, "a stand-in has this name: choose another, or forget that one on the primary first"));
+        }
     }
     let allowed = standin::refresh(&app).await?;
     let mut rows = app.core.pb.list("probes", "enabled = true && type != 'push'", "").await?;
@@ -253,7 +276,11 @@ async fn report(State(app): State<Arc<App>>, headers: HeaderMap, Json(mut c): Js
         tick(&app).await.ok(); // its alert closes now, not at the next round
     }
     let blank = !app.lock().has_own();
-    Ok(Json(json!({"probes": rows, "standins": allowed, "blank": blank})))
+    let answer = json!({"probes": rows, "standins": allowed, "blank": blank});
+    match reply {
+        Some(r) => r.json(&answer),
+        None => Ok(Json(answer).into_response()),
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Default)]
@@ -310,24 +337,23 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
         Some((id?.to_string(), Seen::of(p)?))
     }).collect();
     let body = json!({"name": j.name, "version": env!("CARGO_PKG_VERSION"), "results": results, "address": if j.takeover { j.address.as_str() } else { "" }});
-    let url = format!("{}/api/cluster/report", j.primary.trim_end_matches('/'));
-    let mut heard = Heard::Lost;
-    let answer = async {
-        let res = app.http.post(&url).bearer_auth(&j.token).json(&body).timeout(Duration::from_secs(15)).send().await?;
-        let status = res.status();
-        if !status.is_success() {
-            let text = res.text().await.unwrap_or_default();
-            heard = Heard::error(status.as_u16(), &text);
-            anyhow::bail!("{status}: {}", text.chars().take(200).collect::<String>());
-        }
-        let v: Value = res.json().await?;
-        if j.takeover && v["blank"] == true && app.lock().has_own() {
-            anyhow::bail!(standin::BLANK);
-        }
-        heard = Heard::Known;
-        Ok::<Value, anyhow::Error>(v)
-    }.await;
+    const PATH: &str = "/api/cluster/report";
+    let wait = Duration::from_secs(15);
     if j.takeover {
+        let mut heard = Heard::Lost;
+        let answer = match copy::ask(&app.http, &j.primary, PATH, &j.token, &body, wait).await {
+            Ok(v) if serde_json::from_slice::<Value>(&v).unwrap_or_default()["blank"] == true && app.lock().has_own() => Err(anyhow::anyhow!(standin::BLANK)),
+            Ok(_) => {
+                heard = Heard::Known;
+                Ok(())
+            }
+            Err(e) => {
+                if let Some(r) = e.downcast_ref::<copy::Refused>() {
+                    heard = Heard::error(r.status.as_u16(), &r.body);
+                }
+                Err(e)
+            }
+        };
         {
             let mut st = app.lock();
             st.probes.retain(|id, _| !id.starts_with(PREFIX));
@@ -338,6 +364,14 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
         }
         return standin::after_call(app, &j, heard).await;
     }
+    let answer = async {
+        let res = app.http.post(format!("{}{PATH}", j.primary.trim_end_matches('/'))).bearer_auth(&j.token).json(&body).timeout(wait).send().await?;
+        let status = res.status();
+        if !status.is_success() {
+            return Err(copy::Refused { status, body: res.text().await.unwrap_or_default() }.into());
+        }
+        Ok::<Value, anyhow::Error>(res.json().await?)
+    }.await;
     let mut st = app.lock();
     match answer {
         Ok(v) => {
@@ -363,7 +397,7 @@ pub async fn tick(app: &Arc<App>) -> anyhow::Result<()> {
 
 async fn status(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
     let join = joined(&app).await;
-    let token = app.core.pb.setting("cluster_token_hash").await.ok().flatten().is_some();
+    let token = app.core.pb.setting(TOKEN).await.ok().flatten().is_some();
     let st = app.lock();
     let now = Timestamp::now().as_second();
     let nodes: Vec<Value> = st.cluster.nodes.iter().map(|(name, n)| json!({
@@ -380,7 +414,7 @@ async fn status(_: Session, State(app): State<Arc<App>>) -> Json<Value> {
 /// Shown once; only the hash is kept. A new one shuts out the nodes that use the old one.
 async fn new_token(_: Person, State(app): State<Arc<App>>) -> ApiResult<Json<Value>> {
     let token = random_hex(32);
-    app.core.pb.set_setting("cluster_token_hash", &sha256_hex(token.as_bytes()).into()).await?;
+    app.core.pb.set_setting(TOKEN, &sha256_hex(token.as_bytes()).into()).await?;
     Ok(Json(json!({"token": token})))
 }
 

@@ -15,12 +15,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 async fn authorize(app: &App, headers: &HeaderMap) -> ApiResult<()> {
-    authorize_with(app, headers, "link_token_hash").await
-}
-
-/// The bearer token must hash to the one kept in `setting`.
-pub async fn authorize_with(app: &App, headers: &HeaderMap, setting: &str) -> ApiResult<()> {
-    nyx_srv::copy::authorize(&app.core.pb, headers, setting).await
+    nyx_srv::copy::authorize(&app.core.pb, headers, "link_token_hash").await
 }
 
 /// Fleet health for the manager's dashboard.

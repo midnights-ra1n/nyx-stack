@@ -245,7 +245,7 @@ function Cluster() {
     try { await api("/api/cluster", { method: "PUT", body }); setForm(NO_JOIN); reload() } catch (e) { setError((e as Error).message) }
   }
   const forget = async (name: string) => { await api(`/api/cluster/nodes/${encodeURIComponent(name)}`, { method: "DELETE" }); reload() }
-  const allow = async (yes: boolean) => { await api("/api/cluster/standins", { method: "PUT", body: { allow: yes } }); reload() }
+  const allow = async (yes: boolean) => { setToken((await api("/api/cluster/standins", { method: "PUT", body: { allow: yes } })).token ?? ""); reload() }
   const j = data?.join, s = j?.standin
   return (
     <>
@@ -263,8 +263,14 @@ function Cluster() {
               ))}
             </ul>
           )}
-          {!j && <Check label="Let nodes stand in for this monitor" hint="A node that joins as a stand-in then copies everything from here, passwords and agent keys included, and agents learn its address. Only for nodes you trust as much as this monitor." checked={!!data?.standins} onChange={(e) => allow(e.target.checked)} />}
           <div><Button onClick={async () => { setToken((await api("/api/cluster/token", { method: "POST" })).token); reload() }}>{t(data?.token ? "Replace node token" : "Create node token")}</Button></div>
+          {!j && <>
+            <p className="text-fg2">{t("A node can also stand in for this monitor when it is out of reach, with a token of its own: it then copies everything from here, passwords and agent keys included, and agents learn its address. Only for a node you trust as much as this monitor. Replacing the token, or turning it off, shuts out the stand-ins that used it.")}</p>
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={() => allow(true)}>{t(data?.standins ? "Replace stand-in token" : "Create stand-in token")}</Button>
+              {data?.standins && <Button variant="ghost" onClick={() => allow(false)}>{t("Turn off")}</Button>}
+            </div>
+          </>}
           {token && <><p className="text-fg2">{t("Copy this token now, it will not be shown again. Enter it on the node with this address:")}</p><Copy text={window.location.origin} /><Copy text={token} /></>}
         </div>
       </Panel>
@@ -299,9 +305,9 @@ function Cluster() {
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); join(form) }}>
             <p className="text-fg2">{t("Makes this monitor run the probes of a primary and send it what it sees, every 30 seconds. It calls the primary: nothing needs to reach it.")}</p>
             <Input label="Primary address" value={form.primary} onChange={(e) => setForm({ ...form, primary: e.target.value })} placeholder="https://monitor.example.com" />
-            <Input label="Node token" type="password" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
+            <Input label={form.takeover ? "Stand-in token" : "Node token"} type="password" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
             <Input label="Node name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="home" hint="Tag the hosts of this site with it on the primary." />
-            <Check label="Stand in when the primary is out of reach" hint="Keeps a copy of the primary, and takes agents and alerts over after 90 seconds without it. Allow it on the primary too. For a monitor without hosts or probes of its own." checked={form.takeover} onChange={(e) => setForm({ ...form, takeover: e.target.checked, address: form.address || window.location.origin })} />
+            <Check label="Stand in when the primary is out of reach" hint="Keeps a copy of the primary, and takes agents and alerts over after 90 seconds without it. Needs the stand-in token of the primary. For a monitor without hosts or probes of its own." checked={form.takeover} onChange={(e) => setForm({ ...form, takeover: e.target.checked, address: form.address || window.location.origin })} />
             {form.takeover && <Input label="Address agents reach this monitor at" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="http://192.168.1.10:8081" />}
             {error && <ErrorNote>{error}</ErrorNote>}
             <div><Button type="submit" variant="primary">{t("Join")}</Button></div>
