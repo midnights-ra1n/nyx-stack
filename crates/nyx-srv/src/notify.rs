@@ -295,9 +295,10 @@ fn discord(title: &str, m: &Message) -> String {
     json!({ "content": format!("**{}**", cut(title, 250)), "embeds": embeds, "allowed_mentions": { "parse": [] } }).to_string()
 }
 
-/// An HTML mail: a card per event with its colour on the left. The template engine
-/// escaped the text already.
+/// An HTML mail: a card per event with its colour on the left. The template engine escaped the
+/// text already, but not the title, which is a subject line first.
 fn email(title: &str, m: &Message) -> String {
+    let title = esc(title);
     let p = |lines: &[String], style: &str| {
         if lines.is_empty() {
             return String::new();
@@ -842,6 +843,8 @@ mod tests {
 
         let mail = compose("smtp://a/?to=b", true, "Nyx", body);
         assert_eq!(mail.url, "smtp://a/?to=b&usehtml=yes");
+        let forged = compose("smtp://a/?to=b", true, "<a href=x>Sign in</a> failed", body).message;
+        assert!(!forged.contains("<a ") && forged.contains("&lt;a href=x&gt;Sign in"), "a service named by a host: {forged}");
         assert!(mail.message.contains("border-left:4px solid #fb909e") && mail.message.contains("since <strong>10:00</strong>"));
         assert_eq!(compose("smtp://a/", true, "t", "<p>hand written</p>").message, "<p>hand written</p>");
     }

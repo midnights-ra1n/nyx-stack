@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/nicholas-fedor/shoutrrr"
@@ -50,9 +52,24 @@ func run() error {
 	return nil
 }
 
+var address = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+`)
+
+// redact leaves of each address in an error only the server it names: the rest of a webhook, or of
+// a Shoutrrr URL, is the secret. The server keeps the error, and shows it.
+func redact(s string) string {
+	return address.ReplaceAllStringFunc(s, func(a string) string {
+		u, err := url.Parse(a)
+		if err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			return u.Scheme + "://" + u.Host + "/…"
+		}
+		scheme, _, _ := strings.Cut(a, "://")
+		return scheme + "://…"
+	})
+}
+
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, redact(err.Error()))
 		os.Exit(1)
 	}
 }

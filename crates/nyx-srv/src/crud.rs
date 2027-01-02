@@ -25,7 +25,7 @@ const CREDENTIALS: &[&str] = &["mcp_tokens", "api_tokens", "passkeys"];
 /// What an account that only reads never sees: channel addresses hold passwords and webhook keys.
 const ADMIN_ONLY: &[&str] = &["notif_channels"];
 /// Secrets among the fields of a collection it does see.
-const PRIVATE: &[(&str, &[&str])] = &[("probes", &["snmp", "push_token"]), ("pipelines", &["token"])];
+const PRIVATE: &[(&str, &[&str])] = &[("probes", &["snmp", "push_token"]), ("pipelines", &["token"]), ("notif_rules", &["last_error"])];
 
 /// Objects whose password fields are sealed at rest and masked to the browser, see `vault`.
 const SEALED: &[(&str, &str, &[&str])] = &[("probes", "snmp", crate::vault::SNMP)];

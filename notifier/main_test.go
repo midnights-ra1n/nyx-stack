@@ -51,6 +51,20 @@ func TestRejectsBadInput(t *testing.T) {
 	}
 }
 
+func TestErrorsKeepNoSecret(t *testing.T) {
+	for in, want := range map[string]string{
+		`Post "https://discord.com/api/webhooks/123/SECRET?wait=true": dial tcp: no such host`: `Post "https://discord.com/…": dial tcp: no such host`,
+		`Post "https://me:SECRET@ntfy.lan:8443/nyx": EOF`:                                      `Post "https://ntfy.lan:8443/…": EOF`,
+		`invalid notification URL: telegram://SECRET@telegram?chats=1`:                         `invalid notification URL: telegram://…`,
+		`parse "ifttt://SECRET/?events=x": bad`:                                                `parse "ifttt://…": bad`,
+		`status 500`:                                                                           `status 500`,
+	} {
+		if got := redact(in); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+}
+
 // What the forms build, with the options the server adds, must be ones Shoutrrr accepts.
 func TestAcceptsWhatNyxBuilds(t *testing.T) {
 	for _, u := range []string{

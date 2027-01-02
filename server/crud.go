@@ -27,7 +27,7 @@ var (
 	// What an account that only reads never sees: channel addresses hold passwords and keys.
 	adminOnly = []string{"notif_channels"}
 	// Secrets among the fields of a collection it does see.
-	private = map[string][]string{"probes": {"snmp", "push_token"}, "pipelines": {"token"}}
+	private = map[string][]string{"probes": {"snmp", "push_token"}, "pipelines": {"token"}, "notif_rules": {"last_error"}}
 	// Fields holding an object whose passwords are sealed at rest and masked to the browser.
 	sealed   = map[string]string{"probes": "snmp"}
 	snmpKeys = []string{"community", "auth_pass", "priv_pass"}
