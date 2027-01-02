@@ -355,6 +355,7 @@ make desktop-ui        # web/src/desktop → desktop/ui/home
 cd desktop/src-tauri
 cargo run              # a debug build, with the settings page on first start
 cargo test             # addresses, languages, the notification relay and its pages
+cargo test -- --ignored   # one app at a time and the keychain: see the CI for what they need
 cargo tauri build      # the installers of the current system, in target/release/bundle
 python3 ../manifest.py --self-test   # the latest.json writer of the release workflow
 ```

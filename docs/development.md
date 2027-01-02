@@ -118,6 +118,9 @@ NYX_PB_BIN=$(command -v pocketbase) cargo run -p nyx-monitor   # data in ./nyx-d
 must match the checksums written there. To change version, take the new ones from the
 `checksums.txt` of that release, and set the same version in `server/go.mod`.
 
+SNMP has a test that reads a real agent in v1, v2c and v3. With net-snmp's `snmpd` installed:
+`sh dev/snmpd.sh cargo test -p nyx-monitor snmp -- --ignored`.
+
 The agent is a Go module of its own, in `agent/`. `make agent ARCH=amd64` builds it for Linux
 from any system, and `go test ./...` there runs its tests; the ones that read a real kernel and
 systemd run on Linux only. After a change to what it reports, `UPDATE=1 go test -run Contract .`
@@ -232,6 +235,9 @@ vulnerabilities in the Rust, Go and npm dependencies, also every Monday. Its las
 (`packaging/docker/audit.sh`) scan with [Trivy](https://trivy.dev) the Alpine packages of the
 agent's image and the PocketBase executable, where a high or critical flaw fails the job, and the
 images named in `compose.yaml`, where only a critical one does. Flaws without a fix are left out.
+
+The `desktop-others` job compiles and tests the desktop app and the AI bridge on macOS and
+Windows, and the Windows agent, with the passwords of a real keychain.
 
 GitHub Actions are named by commit, with their version in a comment: a tag can be moved to other
 code, a commit cannot. Dependabot updates both.

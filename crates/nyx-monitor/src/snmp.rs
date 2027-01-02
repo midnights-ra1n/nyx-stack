@@ -369,6 +369,32 @@ mod tests {
         assert!(parse_oid("1.3.x").is_err());
     }
 
+    #[tokio::test]
+    #[ignore = "needs the snmpd of dev/snmpd.sh: run by the CI"]
+    async fn a_real_agent_answers_every_version() {
+        let items = vec![item(|i| i.oid = SYS_UPTIME.into()), item(|i| { i.oid = "1.3.6.1.2.1.1.9.1.4".into(); i.walk = true; i.agg = "count".into() })];
+        let base = Config { items, ..Config::default() };
+        let plain = |v: &str| Config { version: v.into(), community: "public".into(), ..base.clone() };
+        let v3 = |user: &str, auth: &str, pass: &str, cipher: &str| Config {
+            version: "v3".into(), user: user.into(), auth_proto: auth.into(), auth_pass: pass.into(),
+            priv_proto: cipher.into(), priv_pass: "nyx-privacy".into(), ..base.clone()
+        };
+        let good = [
+            plain("v1"), plain("v2c"), v3("nyx-sha", "sha1", "nyx-password", "aes"),
+            // The algorithm left to Nyx: the first guess, then the third.
+            v3("nyx-sha", "", "nyx-password", ""), v3("nyx-sha256", "", "nyx-password", ""),
+        ];
+        for c in &good {
+            // Twice: the second reading is the one that reuses what the first learnt.
+            for _ in 0..2 {
+                let vals = poll("127.0.0.1:1161", c).await.unwrap_or_else(|e| panic!("{} {} {:?}: {e}", c.version, c.user, c.auth_proto));
+                assert!(matches!(vals[0], Val::Num(n) if n > 0.0), "{} {}: {vals:?}", c.version, c.user);
+                assert!(matches!(vals[1], Val::Num(n) if n > 1.0), "{} {}: {vals:?}", c.version, c.user);
+            }
+        }
+        assert!(poll("127.0.0.1:1161", &v3("nyx-sha", "sha1", "wrong-password", "aes")).await.is_err());
+    }
+
     #[test]
     fn text_and_missing_values_never_alert() {
         let r = readings(&[item(|i| i.warn = Some(1.0)), item(|i| i.warn = Some(1.0))], vec![Val::Text("up".into()), Val::Missing], &mut HashMap::new(), Instant::now());

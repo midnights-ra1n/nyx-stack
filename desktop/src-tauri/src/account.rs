@@ -423,4 +423,17 @@ mod tests {
         // An item written by hand, or damaged, reads as no account rather than an error.
         assert!(serde_json::from_str::<Vault>("{}").unwrap().accounts.is_empty());
     }
+
+    /// The item is written first by the system's own tool, as versions with keyring 3 left it.
+    #[test]
+    #[ignore = "needs a keychain with that item: run by the CI"]
+    fn an_item_saved_before_is_read_changed_and_removed() {
+        SERVICE.set("fr.ngrt.nyx.keychain-test".into()).unwrap();
+        let read = || entry().unwrap().get_password();
+        assert_eq!(read().unwrap(), "saved before");
+        entry().unwrap().set_password("{\"é\": \"p\\\"w\"}").unwrap();
+        assert_eq!(read().unwrap(), "{\"é\": \"p\\\"w\"}");
+        entry().unwrap().delete_credential().unwrap();
+        assert!(matches!(read(), Err(keyring_core::Error::NoEntry)));
+    }
 }

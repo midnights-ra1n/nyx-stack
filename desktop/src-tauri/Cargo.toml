@@ -16,11 +16,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2.12", features = ["tray-icon", "image-png", "unstable"] }
 tauri-plugin-autostart = "2"
-tauri-plugin-opener = "2"
-tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-updater = "2"
 semver = "1"
+# Links in the browser, the settings folder in the file manager.
+open = { version = "5", features = ["shellexecute-on-windows"] }
 # Native notifications that report a click, on all three systems.
 notify-rust = "4.19"
 sys-locale = "0.3"
@@ -42,7 +42,12 @@ strip = true
 # The main window's frame: its shadow without the system title bar (src/chrome.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+# One app at a time (src/single.rs), with the zbus of notify-rust.
+zbus = { version = "6", default-features = false, features = ["default-rt", "service"] }
 dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust", "vendored"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

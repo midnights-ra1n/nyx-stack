@@ -14,6 +14,7 @@
 mod account;
 mod chrome;
 mod i18n;
+mod single;
 mod status;
 mod update;
 mod watch;
@@ -30,7 +31,6 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, Webv
 #[cfg(target_os = "macos")]
 use tauri::RunEvent;
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
-use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::{AppHandleExt as _, StateFlags};
 
 /// What the window state plugin keeps: visibility stays ours, for the start in the tray.
@@ -338,9 +338,9 @@ fn open_about(app: &AppHandle) {
         .build();
 }
 
-fn open_link(app: &AppHandle, id: &str) {
+fn open_link(id: &str) {
     if let Some((_, path)) = LINKS.iter().find(|(k, _)| *k == id) {
-        open_external(app, &Url::parse(&format!("{REPO}{path}")).unwrap());
+        open_external(&Url::parse(&format!("{REPO}{path}")).unwrap());
     }
 }
 
@@ -389,10 +389,10 @@ fn set_zoom(app: &AppHandle, zoom: Option<f64>) {
     *state.0.lock().unwrap() = cfg;
 }
 
-fn open_external(app: &AppHandle, url: &Url) {
+fn open_external(url: &Url) {
     // Only web and mail links: a page must not launch other URL handlers of the system.
     if matches!(url.scheme(), "http" | "https" | "mailto") {
-        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+        let _ = open::that_detached(url.as_str());
     }
 }
 
@@ -402,7 +402,7 @@ fn main_window(app: &AppHandle, cfg: &Config, visible: bool) -> tauri::Result<Wi
         Some(_) => (WebviewUrl::App(HOME.into()), "Nyx"),
         None => (WebviewUrl::App("index.html?setup".into()), "Nyx"),
     };
-    let (handle, page_handle, nav_handle, title_handle) = (app.clone(), app.clone(), app.clone(), app.clone());
+    let (page_handle, nav_handle, title_handle) = (app.clone(), app.clone(), app.clone());
     let window = WindowBuilder::from_config(app, &chrome::config(name, visible))?.build()?;
     #[cfg(target_os = "linux")]
     chrome::linux_frame(&window);
@@ -435,8 +435,8 @@ fn main_window(app: &AppHandle, cfg: &Config, visible: bool) -> tauri::Result<Wi
         // then leaves its own out (web/src/ui/shell.tsx). No IPC comes with it.
         .initialization_script("document.documentElement.classList.add('nyx-desktop')")
         // Links that open a tab (docs, Proxmox console, a vendor page) go to the browser.
-        .on_new_window(move |url, _| {
-            open_external(&handle, &url);
+        .on_new_window(|url, _| {
+            open_external(&url);
             NewWindowResponse::Deny
         })
         // CSV and map exports land in the Downloads folder, as in a browser.
@@ -652,7 +652,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         "zoom_reset" => set_zoom(app, None),
         "browser" => {
             if let Some(url) = app.get_webview(chrome::PAGE).and_then(|w| w.url().ok()).filter(|u| !is_local(u)) {
-                open_external(app, &url);
+                open_external(&url);
             }
         }
         "fullscreen" => {
@@ -692,11 +692,11 @@ fn on_menu(app: &AppHandle, id: &str) {
         "config_dir" => {
             if let Some(dir) = config_file(app).and_then(|f| f.parent().map(|d| d.to_path_buf())) {
                 let _ = std::fs::create_dir_all(&dir);
-                let _ = app.opener().open_path(dir.to_string_lossy(), None::<&str>);
+                let _ = open::that_detached(&dir);
             }
         }
         "quit" => app.exit(0),
-        _ => open_link(app, id),
+        _ => open_link(id),
     }
 }
 
@@ -740,8 +740,8 @@ async fn about_info(app: AppHandle) -> serde_json::Value {
 }
 
 #[tauri::command]
-fn open_about_link(app: AppHandle, id: String) {
-    open_link(&app, &id);
+fn open_about_link(id: String) {
+    open_link(&id);
 }
 
 /// What the sidebar shows: the pages of each server set up, and the one on screen.
@@ -1078,9 +1078,8 @@ async fn save_config(app: AppHandle, webview: Webview, state: tauri::State<'_, S
 fn main() {
     tauri::Builder::default()
         // First: a second launch only brings the open window forward.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal_main(app)))
+        .plugin(single::plugin(reveal_main))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_FLAG])))
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Size and place of the main window, restored when it is created.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(KEPT).with_denylist(&["settings"]).build())

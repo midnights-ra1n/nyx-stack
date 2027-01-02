@@ -2469,6 +2469,7 @@ dependencies = [
  "gtk",
  "keyring-core",
  "notify-rust",
+ "open",
  "semver",
  "serde",
  "serde_json",
@@ -2476,12 +2477,12 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
- "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "ureq",
  "windows-native-keyring-store",
+ "zbus 6.12.0",
 ]
 
 [[package]]
@@ -4047,28 +4048,6 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.31",
-]
-
-[[package]]
-name = "tauri-plugin-opener"
-version = "2.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54592c6718b42ab198bf11bda6a428a3553ca2f2f8e506df56f6a063ec328331"
-dependencies = [
- "dunce",
- "glob",
- "objc2-app-kit",
- "objc2-foundation",
- "open",
- "schemars",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "thiserror 2.0.31",
- "url",
- "windows",
- "zbus 5.19.3",
 ]
 
 [[package]]
